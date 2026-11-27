@@ -195,7 +195,7 @@ export default defineInterface({
 				width: 'half',
 				interface: 'boolean',
 				options: { label: 'A long press opens the brushes' },
-				note: 'Holding the pointer down on the cells, or a right click, shows every state to pick as the brush. A click then gives a cell that state; the middle of the wheel puts the brush away.',
+				note: 'Holding the pointer down on the cells, or a right click, shows every state to pick as the brush. A click then gives a cell that state. A right click, or the middle of the wheel, puts the brush away.',
 			},
 			schema: { default_value: true },
 		},

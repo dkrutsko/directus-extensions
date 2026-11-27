@@ -140,9 +140,9 @@ export default collection('demo_mosaic', {
 			}),
 		]),
 
-		group('editing', 'Editing', { icon: 'touch_app', text: 'Without a brush a click steps to the next state. Hold the pointer down on the cells, or click them with the right button, for the selection wheel: the state picked there is the brush, which the legend shows, and the middle of the wheel puts it away.' }, [
+		group('editing', 'Editing', { icon: 'touch_app', text: 'Without a brush a click steps to the next state. Hold the pointer down on the cells, or click them with the right button, for the selection wheel: the state picked there is the brush, which the legend shows. A right click puts the brush away, and so does the middle of the wheel.' }, [
 			mosaic('wheel', 'The selection wheel', {
-				note: 'Three states stand in a triangle around the middle. Click one, and every cell clicked after that takes it. A click on the middle, or on the brush in the legend, goes back to stepping.',
+				note: 'Three states stand in a triangle around the middle. Click one, and every cell clicked after that takes it. A right click, or a click on the brush in the legend, goes back to stepping.',
 				width: 'half',
 				options: { shape: 'hexagon', cellSize: 32, gap: 3, states: HEALTH },
 				brief,

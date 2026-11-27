@@ -22,6 +22,9 @@ import { readOptions } from './options';
  * own, and a click anywhere else, Escape, a scroll or leaving the window closes it. The option `wheel` turns it
  * off, and the brush with it. The legend shows the brush and picks it too.
  *
+ * **With a brush, a right click puts it away** and opens nothing, and so does Escape on a cell: the quick way back
+ * to stepping. The long press still opens the wheel, to change one brush for another.
+ *
  * **A drag paints,** where the option `paint` is on: with the brush, or without one with the state of the cell the
  * drag began on.
  *
@@ -354,16 +357,20 @@ function pick(place: number) {
 	closeWheel();
 }
 
-// A right click beside the open wheel closes it, and opens it again where the click was when that is on the cells.
-// One on the wheel itself does nothing.
+// A right click beside the open wheel closes it. On the cells it then does what it does there without a wheel: it
+// puts the brush away, or without one opens the wheel again where the click was. One on the wheel itself does
+// nothing.
 function onVeilMenu(event: MouseEvent) {
 	if (event.target instanceof Element && event.target.closest('.ms-wheel')) return;
 
 	const box = surface.value?.getBoundingClientRect();
 	const inside = box && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+	const reopens = inside && brush.value === null;
 
-	closeWheel(!inside);
-	if (inside) openWheel(event.clientX, event.clientY, null);
+	closeWheel(!reopens);
+
+	if (reopens) openWheel(event.clientX, event.clientY, null);
+	else if (inside) picked.value = null;
 }
 
 function turnTo(place: number) {
@@ -553,13 +560,17 @@ function onClick(event: MouseEvent) {
 	act(index, event.shiftKey);
 }
 
-// A right click anywhere on the cells or between them opens the wheel. A long press of a finger asks for the menu
-// of the browser as well, which would lie over the wheel, so it is kept away wherever a wheel can open.
+// A right click anywhere on the cells or between them puts the brush away, or without one opens the wheel. A long
+// press of a finger asks for the menu of the browser as well, which would lie over the wheel, so it is kept away
+// wherever a wheel can open.
 function onMenu(event: MouseEvent) {
 	if (!picks.value) return;
 
 	event.preventDefault();
-	if (!open.value && !press) openWheel(event.clientX, event.clientY, indexOf(event.target));
+	if (open.value || press) return;
+
+	if (brush.value !== null) picked.value = null;
+	else openWheel(event.clientX, event.clientY, indexOf(event.target));
 }
 
 function onKey(event: KeyboardEvent) {
@@ -570,6 +581,15 @@ function onKey(event: KeyboardEvent) {
 	if (event.key === 'Enter' || event.key === ' ') {
 		event.preventDefault();
 		act(index, event.shiftKey);
+		return;
+	}
+
+	// Escape puts the brush away, and is then the mosaic's alone: it must not also close the drawer the form may be
+	// in. Without a brush it is none of the mosaic's business.
+	if (event.key === 'Escape' && brush.value !== null) {
+		event.preventDefault();
+		event.stopPropagation();
+		picked.value = null;
 		return;
 	}
 

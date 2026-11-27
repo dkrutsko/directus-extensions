@@ -154,17 +154,41 @@ test('a long press opens the wheel, which waits for a click; a choice is the bru
 	await cells.locator('.ms-cell[data-index="4"]').click();
 	await expect(legend(page, 'cells')).toHaveText(['Healthy4', 'Degraded0', 'Down2']);
 
-	// A right click beside the cells opens the wheel too, with the brush marked. Its middle puts the brush away.
-	await cells.locator('.ms-frame').click({ button: 'right', position: { x: 420, y: 12 } });
+	// With a brush a long press still opens the wheel, between the cells too, with the brush marked. Its middle puts
+	// the brush away.
+	const frame = await cells.locator('.ms-frame').boundingBox();
+	const beside = { x: frame!.x + 420, y: frame!.y + 12 };
+
+	await page.mouse.move(beside.x, beside.y);
+	await page.mouse.down();
 	await expect(wheel(page).getByRole('menuitemradio', { name: 'Down' })).toHaveAttribute('aria-checked', 'true');
+	await page.mouse.up();
 	await wheel(page).getByRole('menuitem', { name: 'No brush' }).click();
 	await expect(wheel(page)).toBeHidden();
 	await expect(cells.locator('.ms-picked')).toHaveCount(0);
 
+	// With a brush a right click puts it away and opens nothing, on a cell and beside the cells.
+	await cells.locator('button.ms-key', { hasText: 'Degraded' }).click();
+	await page.mouse.click(beside.x, beside.y, { button: 'right' });
+	await expect(cells.locator('.ms-picked')).toHaveCount(0);
+	await expect(wheel(page)).toBeHidden();
+
+	await cells.locator('button.ms-key', { hasText: 'Degraded' }).click();
+	await cells.locator('.ms-cell[data-index="2"]').click({ button: 'right' });
+	await expect(cells.locator('.ms-picked')).toHaveCount(0);
+	await expect(wheel(page)).toBeHidden();
+
+	// So does Escape on a cell, which stays in the form: the page is still the item's.
+	await cells.locator('button.ms-key', { hasText: 'Degraded' }).click();
+	await cells.locator('.ms-cell[data-index="0"]').click();
+	await page.keyboard.press('Escape');
+	await expect(cells.locator('.ms-picked')).toHaveCount(0);
+	await expect(legend(page, 'cells')).toHaveText(['Healthy3', 'Degraded1', 'Down2']);
+
 	// Without a brush a click steps on again.
 	await cells.locator('.ms-cell[data-index="1"]').click();
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(['ok', 'ok', 'ok', 'ok', 'down', 'ok']);
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(['warn', 'ok', 'ok', 'ok', 'down', 'ok']);
 });
 
 test('the wheel closes as a menu does, and the keys and the legend pick the brush as well', async ({ page, api }) => {
