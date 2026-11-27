@@ -20,7 +20,9 @@ import { readOptions } from './options';
  * brush away. It opens where the pointer is, anywhere on the cells or between them, on a long press, a right click
  * or Alt with the Down key, and it behaves like the menu a right click opens elsewhere: it waits for a click of its
  * own, and a click anywhere else, Escape, a scroll or leaving the window closes it. The option `wheel` turns it
- * off, and the brush with it. The legend shows the brush and picks it too.
+ * off, and the brush with it. The legend shows the brush and picks it too. An open wheel is gone at once with the
+ * next press beside it, and a wheel which opens always opens anew, with its animation: a right click or a long
+ * press on the cells beside an open wheel does not move that one, it opens another.
  *
  * **With a brush, a right click puts it away** and opens nothing, and so does Escape on a cell: the quick way back
  * to stepping. The long press still opens the wheel, to change one brush for another.
@@ -272,7 +274,10 @@ function act(index: number, back: boolean) {
 
 // The selection wheel: where its middle is in the window, the place the pointer or the keys are on, and the cell
 // the keyboard's focus goes back to.
-const open = ref<{ x: number; y: number; on: number | null; back: number | null } | null>(null);
+// `id` counts the wheels which were opened: a new one is a new element, so its animation plays again. `hidden`: a
+// press beside the wheel has begun, which takes the wheel away at once while the veil waits for the press to end.
+const open = ref<{ id: number; x: number; y: number; on: number | null; back: number | null; hidden: boolean } | null>(null);
+let opened = 0;
 
 const dial = computed(() => {
 	const drawn = drawing.value;
@@ -319,10 +324,12 @@ function openWheel(x: number, y: number, back: number | null) {
 	const within = (value: number, low: number, high: number) => (low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value)));
 
 	open.value = {
+		id: ++opened,
 		x: within(x, reach + 8, window.innerWidth - reach - 8),
 		y: within(y, reach + 8, window.innerHeight - reach - 40),
 		on: null,
 		back,
+		hidden: false,
 	};
 
 	window.addEventListener('scroll', shutWheel, true);
@@ -360,20 +367,94 @@ function pick(place: number) {
 	closeWheel();
 }
 
-// A right click beside the open wheel closes it. On the cells it then does what it does there without a wheel: it
-// puts the brush away, or without one opens the wheel again where the click was. One on the wheel itself does
-// nothing.
-function onVeilMenu(event: MouseEvent) {
-	if (event.target instanceof Element && event.target.closest('.ms-wheel')) return;
-
+/** Whether a point of the window is on the cells or between them. */
+function onCells(x: number, y: number): boolean {
 	const box = surface.value?.getBoundingClientRect();
-	const inside = box && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+	return box !== undefined && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+function onWheel(target: EventTarget | null): boolean {
+	return target instanceof Element && target.closest('.ms-wheel') !== null;
+}
+
+// A right click beside the open wheel closes it. On the cells it then does what it does there without a wheel: it
+// puts the brush away, or without one opens a new wheel where the click was. One on the wheel itself does nothing.
+function onVeilMenu(event: MouseEvent) {
+	if (onWheel(event.target)) return;
+
+	const inside = onCells(event.clientX, event.clientY);
 	const reopens = inside && brush.value === null;
 
+	endVeilPress();
 	closeWheel(!reopens);
 
 	if (reopens) openWheel(event.clientX, event.clientY, null);
 	else if (inside) picked.value = null;
+}
+
+// A press on the veil, beside the wheel. The wheel is gone the moment the press begins. The veil stays until the
+// press has ended and its click has landed on it, so that the click does nothing to what lies under it. A press
+// which holds still on the cells is a long press like any other: it opens a new wheel there, which the end of the
+// press then leaves alone.
+let veilPress: { pointer: number; x: number; y: number; timer: number | undefined; fallback: number | undefined; reopened: boolean } | null = null;
+
+function endVeilPress() {
+	if (!veilPress) return;
+
+	window.clearTimeout(veilPress.timer);
+	window.clearTimeout(veilPress.fallback);
+	veilPress = null;
+}
+
+function onVeilDown(event: PointerEvent) {
+	if (!open.value || event.button !== 0 || onWheel(event.target)) return;
+
+	endVeilPress();
+	open.value.hidden = true;
+	if (event.currentTarget instanceof Element) event.currentTarget.setPointerCapture(event.pointerId);
+
+	const { clientX: x, clientY: y } = event;
+	veilPress = { pointer: event.pointerId, x, y, timer: undefined, fallback: undefined, reopened: false };
+
+	if (picks.value && onCells(x, y)) {
+		veilPress.timer = window.setTimeout(() => {
+			if (!veilPress) return;
+
+			veilPress.reopened = true;
+			closeWheel(false);
+			openWheel(x, y, null);
+		}, LONG_PRESS);
+	}
+}
+
+function onVeilMove(event: PointerEvent) {
+	if (!veilPress || event.pointerId !== veilPress.pointer) return;
+	if (Math.hypot(event.clientX - veilPress.x, event.clientY - veilPress.y) > SLOP) window.clearTimeout(veilPress.timer);
+}
+
+// The click which follows the end of a press closes the veil. Where none follows, as after a press which was let
+// go outside the window, the veil must not stay behind unseen: it goes a moment later all the same.
+function onVeilUp(event: PointerEvent) {
+	if (!veilPress || event.pointerId !== veilPress.pointer) return;
+
+	window.clearTimeout(veilPress.timer);
+	veilPress.fallback = window.setTimeout(onVeilDone, 350);
+}
+
+function onVeilClick(event: MouseEvent) {
+	if (!onWheel(event.target)) onVeilDone();
+}
+
+function onVeilDone() {
+	const was = veilPress;
+	endVeilPress();
+
+	if (!was?.reopened) closeWheel();
+}
+
+function onVeilCancel() {
+	endVeilPress();
+	closeWheel(false);
 }
 
 function turnTo(place: number) {
@@ -644,6 +725,7 @@ watch([picks, () => drawing.value?.choices.length], () => closeWheel(false));
 onBeforeUnmount(() => {
 	observer?.disconnect();
 	endPress();
+	endVeilPress();
 	closeWheel(false);
 });
 </script>
@@ -757,8 +839,19 @@ onBeforeUnmount(() => {
 			</ul>
 
 			<Teleport to="body">
-				<div v-if="open && dial" ref="veil" class="ms-veil" @click.self="closeWheel()" @contextmenu.prevent="onVeilMenu" @keydown="onWheelKey">
-					<div class="ms-wheel" :style="{ left: `${open.x}px`, top: `${open.y}px` }">
+				<div
+					v-if="open && dial"
+					ref="veil"
+					class="ms-veil"
+					@pointerdown="onVeilDown"
+					@pointermove="onVeilMove"
+					@pointerup="onVeilUp"
+					@pointercancel="onVeilCancel"
+					@click="onVeilClick"
+					@contextmenu.prevent="onVeilMenu"
+					@keydown="onWheelKey"
+				>
+					<div v-show="!open.hidden" :key="open.id" class="ms-wheel" :style="{ left: `${open.x}px`, top: `${open.y}px` }">
 						<svg
 							:width="dial.reach * 2"
 							:height="dial.reach * 2"

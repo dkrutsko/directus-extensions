@@ -190,11 +190,45 @@ describe('marks', () => {
 		expect(slope(marks('square', 20).stripes)).toBeCloseTo(-1, 2);
 	});
 
-	it('crosses a hexagon and a diamond with three stripes, as thick as the gaps', () => {
-		// From side to side a hexagon is its size and a diamond its size over the root of two: three stripes, two
-		// gaps, and half a gap at either side.
-		expect(marks('hexagon', 30).stripeWidth).toBe(5);
-		expect(marks('diamond', 30).stripeWidth).toBeCloseTo(30 / Math.SQRT2 / 6, 2);
+	// How far the middle of each stripe is from the centre of the cell, the nearest first.
+	const offsets = (d: string) =>
+		d
+			.split('M')
+			.filter(Boolean)
+			.map((line) => line.match(/-?\d+(\.\d+)?/g)!.map(Number) as [number, number, number, number])
+			.map(([x1, y1, x2, y2]) => Math.hypot((x1 + x2) / 2, (y1 + y2) / 2))
+			.sort((one, other) => one - other);
+
+	it('crosses a hexagon and a diamond with four stripes, the outer two on its sides', () => {
+		// A hexagon of 35 is 35 from side to side: four stripes and three gaps of 5. The inner stripes have their
+		// middles 5 from the centre, the outer ones 15, and so end on the sides, 17.5 away.
+		const hexagon = marks('hexagon', 35);
+		expect(hexagon.stripeWidth).toBe(5);
+		expect(offsets(hexagon.stripes).slice(0, 4).map(Math.round)).toEqual([5, 5, 15, 15]);
+		expect(offsets(hexagon.stripes)[4]).toBeGreaterThan(17.5);
+
+		const diamond = marks('diamond', 35);
+		const side = 35 / Math.SQRT2 / 2;
+		expect(diamond.stripeWidth).toBeCloseTo(side / 3.5, 2);
+		expect(offsets(diamond.stripes)[3]! + diamond.stripeWidth / 2).toBeCloseTo(side, 1);
+	});
+
+	it('lays a stripe on the side of a triangle which the stripes run along, and one in the corner across', () => {
+		const size = 42;
+		const height = (size * Math.sqrt(3)) / 2;
+		const { stripes, stripeWidth } = marks('triangle', size);
+
+		// The side is a third of the height from the centre, the corner two thirds.
+		expect(stripeWidth).toBeCloseTo(height / 7, 2);
+		expect(offsets(stripes).some((offset) => Math.abs(offset + stripeWidth / 2 - height / 3) < 0.05)).toBe(true);
+		expect(offsets(stripes).some((offset) => Math.abs(offset + stripeWidth / 2 - (2 * height) / 3) < 0.05)).toBe(true);
+	});
+
+	it('passes three stripes through the middle of a square and a circle', () => {
+		for (const shape of ['square', 'rounded', 'circle'] as const) {
+			expect(marks(shape, 30).stripeWidth, shape).toBe(5);
+			expect(offsets(marks(shape, 30).stripes).slice(0, 3).map(Math.round), shape).toEqual([0, 10, 10]);
+		}
 	});
 
 	it('turns the stripes of a triangle over with the triangle', () => {

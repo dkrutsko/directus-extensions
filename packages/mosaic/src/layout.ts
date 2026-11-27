@@ -234,9 +234,11 @@ const LEAN: Record<Shape, { split: number; stripes: number }> = {
  * the smallest size to the largest; below about 10 pixels stripes run together, which the README says.
  *
  * The second colour of a split is the half below or to the right of the line. Stripes are as thick as the gaps
- * between them, and they are placed so that a side they are parallel to lies in the middle of a gap: a stripe
- * which only just reached over such a side would be a sliver along it. A triangle which points down has that side
- * across from where the one which points up has it, so its stripes are those of the other one, turned over.
+ * between them. Where they run along a side, a stripe lies on that side, so the pattern ends where the shape does
+ * and not in a strip of the first colour: four stripes and three gaps cross a hexagon and a diamond from side to
+ * side, and a triangle from its side to the corner across. A triangle which points down has that side across from
+ * where the one which points up has it, so its stripes are those of the other one, turned over. A square and a
+ * circle have no such side: there three stripes pass through the middle.
  */
 export function marks(shape: Shape, size: number, flipped = false): Marks {
 	// The largest circle around the centre which stays inside the outline.
@@ -256,10 +258,15 @@ export function marks(shape: Shape, size: number, flipped = false): Marks {
 		[-far * sx - far * sy, -far * sy + far * sx],
 	]);
 
-	// Three stripes cross a hexagon and a diamond from side to side, with half a gap at either side.
-	const period = shape === 'diamond' ? size / (3 * ROOT2) : size / 3;
+	// How far the shape reaches across its stripes, from a side they run along to the side or the corner across,
+	// and how far from the centre that side is. Four stripes and three gaps share the way.
+	const across = shape === 'hexagon' ? size : shape === 'diamond' ? size / ROOT2 : shape === 'triangle' ? (size * ROOT3) / 2 : null;
+	const thick = across === null ? size / 6 : across / 7;
+	const period = thick * 2;
+	const edge = shape === 'triangle' ? inside : (across ?? 0) / 2;
+	const first = across === null ? 0 : (shape === 'triangle' && flipped ? 1 : -1) * (edge - thick / 2);
+
 	const [dx, dy] = along(LEAN[shape].stripes);
-	const first = shape === 'triangle' ? (flipped ? 1 : -1) * (inside - period / 2) : 0;
 	const lines: string[] = [];
 
 	for (let line = -5; line <= 5; line++) {
@@ -272,7 +279,7 @@ export function marks(shape: Shape, size: number, flipped = false): Marks {
 	return {
 		split,
 		stripes: lines.join(''),
-		stripeWidth: round(period / 2),
+		stripeWidth: round(thick),
 		dot: round(inside * 0.5),
 		rim: round(Math.max(1, size * 0.12)),
 	};

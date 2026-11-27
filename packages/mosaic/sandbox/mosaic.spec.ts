@@ -210,13 +210,41 @@ test('the wheel closes as a menu does, and the keys and the legend pick the brus
 	await expect(wheel(page)).toBeHidden();
 	await expect(page).toHaveURL(new RegExp(`/content/${COLLECTION}/${id}$`));
 
-	// A right click on the cells moves the open wheel there; one anywhere else closes it.
+	// A right click on the cells beside an open wheel opens a new one there, with its animation: the old one is
+	// not moved, it is gone.
 	await first.click({ button: 'right' });
+	const old = await page.locator('.ms-wheel').elementHandle();
 	const before = await page.locator('.ms-wheel').boundingBox();
 	const frame = await cells.locator('.ms-frame').boundingBox();
 	await page.mouse.click(frame!.x + 400, frame!.y + 12, { button: 'right' });
 	await expect(wheel(page)).toBeVisible();
+	expect(await old!.evaluate((element) => element.isConnected)).toBe(false);
 	expect((await page.locator('.ms-wheel').boundingBox())!.x).toBeGreaterThan(before!.x);
+	expect(await page.locator('.ms-wheel').evaluate((element) => getComputedStyle(element).animationName)).not.toBe('none');
+
+	// So does a long press there: the open wheel is gone the moment the press begins, and a new one opens when the
+	// press has been held. Letting go leaves it open.
+	const second = await page.locator('.ms-wheel').elementHandle();
+	await page.mouse.move(frame!.x + 200, frame!.y + 12);
+	await page.mouse.down();
+	await expect(page.locator('.ms-wheel')).toBeHidden();
+	await expect(wheel(page)).toBeVisible();
+	expect(await second!.evaluate((element) => element.isConnected)).toBe(false);
+	await page.mouse.up();
+	await page.waitForTimeout(500);
+	await expect(wheel(page)).toBeVisible();
+
+	// A press beside the cells takes the wheel away at once too, and no long press brings one back there.
+	await page.mouse.move(5, 5);
+	await page.mouse.down();
+	await expect(page.locator('.ms-wheel')).toBeHidden();
+	await page.waitForTimeout(600);
+	await page.mouse.up();
+	await expect(page.locator('.ms-veil')).toHaveCount(0);
+	await expect(page).toHaveURL(new RegExp(`/content/${COLLECTION}/${id}$`));
+
+	// A right click beside the cells closes it as well.
+	await first.click({ button: 'right' });
 	await page.mouse.click(5, 5, { button: 'right' });
 	await expect(wheel(page)).toBeHidden();
 	await expect(legend(page, 'cells')).toHaveText(['Healthy3', 'Degraded0', 'Down0']);

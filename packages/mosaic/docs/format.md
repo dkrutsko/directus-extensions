@@ -85,7 +85,7 @@ A colour name (`red`), `rgb()` and a `var()` with a fallback are rejected, and t
 | `solid` | one | The cell in that colour. The same as writing the colour alone. |
 | `split` | two | The cell cut in two from corner to corner: the first colour at the top left, the second at the bottom right. In a hexagon the cut is also parallel to two of its sides. A diamond and a triangle are cut down the middle, with the second colour to the right. |
 | `dot` | two | The cell in the first colour, with a dot of the second in its middle. |
-| `stripes` | two | The cell in the first colour, with slanted stripes of the second. They run along a side of the shape where it has a slanted one (a hexagon, a triangle, a diamond), and from corner to corner in a square and a circle. |
+| `stripes` | two | The cell in the first colour, with slanted stripes of the second. They run along a side of the shape where it has a slanted one (a hexagon, a triangle, a diamond), with a stripe on that side, so four stripes cross a hexagon and the outer two lie on its sides. In a square and a circle three stripes run from corner to corner. |
 | `hollow` | one | Only the edge of the cell, with a faint tint inside. |
 
 Patterns scale with the cell. Below about 10 pixels stripes run together into a blend; the others still read.
