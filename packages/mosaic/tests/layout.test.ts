@@ -154,9 +154,63 @@ describe('marks', () => {
 		expect(marks('diamond', 30).dot).toBeLessThan(30 / (2 * Math.SQRT2));
 	});
 
-	it('splits a triangle down its middle and the others from corner to corner', () => {
-		expect(marks('triangle', 20).split).toBe('M0 -20H20V20H0Z');
-		expect(marks('square', 20).split).toBe('M20 -20V20H-20Z');
+	// The slope of the first line of a path, as "rise over run" on the screen, where down is positive.
+	const slope = (d: string) => {
+		const [x1, y1, x2, y2] = d.match(/-?\d+(\.\d+)?/g)!.slice(0, 4).map(Number) as [number, number, number, number];
+		return (y2 - y1) / (x2 - x1);
+	};
+
+	it('splits a square and a circle from corner to corner', () => {
+		for (const shape of ['square', 'rounded', 'circle'] as const) expect(slope(marks(shape, 20).split), shape).toBeCloseTo(-1, 2);
+	});
+
+	it('splits a hexagon through two of its corners, parallel to two of its sides', () => {
+		const split = marks('hexagon', 20).split;
+
+		// The corner to the upper right is 10 across and 5.77 up: the line through it and the centre.
+		expect(slope(split)).toBeCloseTo(-5.77 / 10, 2);
+		expect(split.startsWith('M-34.64 20L34.64 -20L')).toBe(true);
+	});
+
+	it('splits a triangle and a diamond down the middle, with the second colour to the right', () => {
+		for (const shape of ['triangle', 'diamond'] as const) {
+			expect(marks(shape, 20).split, shape).toBe('M0 40L0 -40L40 -40L40 40Z');
+		}
+	});
+
+	it('gives the second colour of a split the half below the line', () => {
+		expect(marks('square', 20).split).toBe('M-28.28 28.28L28.28 -28.28L56.57 0L0 56.57Z');
+	});
+
+	it('runs the stripes parallel to a side of the shape', () => {
+		expect(slope(marks('hexagon', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 6), 2);
+		expect(slope(marks('triangle', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
+		expect(slope(marks('triangle', 20, true).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
+		expect(slope(marks('diamond', 20).stripes)).toBeCloseTo(-1, 2);
+		expect(slope(marks('square', 20).stripes)).toBeCloseTo(-1, 2);
+	});
+
+	it('crosses a hexagon and a diamond with three stripes, as thick as the gaps', () => {
+		// From side to side a hexagon is its size and a diamond its size over the root of two: three stripes, two
+		// gaps, and half a gap at either side.
+		expect(marks('hexagon', 30).stripeWidth).toBe(5);
+		expect(marks('diamond', 30).stripeWidth).toBeCloseTo(30 / Math.SQRT2 / 6, 2);
+	});
+
+	it('turns the stripes of a triangle over with the triangle', () => {
+		const middles = (d: string) =>
+			d
+				.split('M')
+				.filter(Boolean)
+				.map((line) => line.match(/-?\d+(\.\d+)?/g)!.map(Number) as [number, number, number, number])
+				.map(([x1, y1, x2, y2]) => [(x1 + x2) / 2, (y1 + y2) / 2]);
+
+		const up = middles(marks('triangle', 30).stripes);
+		const down = middles(marks('triangle', 30, true).stripes);
+
+		// The same lines, mirrored in the centre: line for line from the other end.
+		expect(down.map(([x, y]) => [-x!, -y!]).reverse()).toEqual(up);
+		expect(marks('hexagon', 30, true)).toEqual(marks('hexagon', 30));
 	});
 
 	it('never draws the line of a hollow cell thinner than a pixel', () => {

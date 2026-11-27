@@ -114,7 +114,8 @@ const shapes = computed(() => {
 	return {
 		upright: outline(shape, size, false),
 		flipped: outline(shape, size, true),
-		marks: marks(shape, size),
+		marks: marks(shape, size, false),
+		marksFlipped: marks(shape, size, true),
 		// Room for the tallest outline around its centre: the corner of a hexagon is 0.58 of its width away.
 		box: `${-size * 0.6} ${-size * 0.6} ${size * 1.2} ${size * 1.2}`,
 	};
@@ -125,6 +126,7 @@ interface Tile {
 	fill: Fill;
 	outline: string;
 	clip: string;
+	marks: ReturnType<typeof marks>;
 }
 
 const drawing = computed(() => {
@@ -147,6 +149,7 @@ const drawing = computed(() => {
 				fill,
 				outline: flipped ? shapes.value.flipped : shapes.value.upright,
 				clip: `url(#${uid}-c${flipped ? 1 : 0})`,
+				marks: flipped ? shapes.value.marksFlipped : shapes.value.marks,
 			};
 			tiles.set(key, tile);
 		}
@@ -682,7 +685,7 @@ onBeforeUnmount(() => {
 								v-if="tile.fill.pattern === 'hollow'"
 								:d="tile.outline"
 								:clip-path="tile.clip"
-								:stroke-width="shapes.marks.rim * 2"
+								:stroke-width="tile.marks.rim * 2"
 								fill-opacity="0.15"
 								:style="{ fill: tile.fill.color, stroke: tile.fill.color }"
 							/>
@@ -690,16 +693,16 @@ onBeforeUnmount(() => {
 
 							<path
 								v-if="tile.fill.pattern === 'split'"
-								:d="shapes.marks.split"
+								:d="tile.marks.split"
 								:clip-path="tile.clip"
 								:style="{ fill: tile.fill.accent ?? undefined }"
 							/>
-							<circle v-else-if="tile.fill.pattern === 'dot'" :r="shapes.marks.dot" :style="{ fill: tile.fill.accent ?? undefined }" />
+							<circle v-else-if="tile.fill.pattern === 'dot'" :r="tile.marks.dot" :style="{ fill: tile.fill.accent ?? undefined }" />
 							<path
 								v-else-if="tile.fill.pattern === 'stripes'"
-								:d="shapes.marks.stripes"
+								:d="tile.marks.stripes"
 								:clip-path="tile.clip"
-								:stroke-width="shapes.marks.stripeWidth"
+								:stroke-width="tile.marks.stripeWidth"
 								fill="none"
 								:style="{ stroke: tile.fill.accent ?? undefined }"
 							/>

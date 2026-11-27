@@ -236,12 +236,14 @@ export default collection('demo_mosaic', {
 			}),
 		]),
 
-		group('patterns', 'Patterns', { icon: 'texture', text: 'A state is one colour, or a pattern of two. Each of these fields has the five patterns as its states.' }, [
+		group('patterns', 'Patterns', { icon: 'texture', text: 'A state is one colour, or a pattern of two. A split runs from corner to corner, and stripes run along a side of the shape. Each of these fields has the five patterns as its states.' }, [
 			...[
 				['square', 'Squares'],
 				['hexagon', 'Hexagons'],
 				['circle', 'Circles'],
 				['triangle', 'Triangles'],
+				['diamond', 'Diamonds'],
+				['rounded', 'Rounded squares'],
 			].map(([shape, name]) =>
 				mosaic(`pattern_${shape}`, name, {
 					width: 'half',

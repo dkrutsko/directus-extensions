@@ -210,26 +210,69 @@ export interface Marks {
 }
 
 /**
+ * The direction of the line which splits a cell in two, and of its stripes, in degrees (0 is to the right, -90 is
+ * up), so that both follow the shape and do not cut across it at an angle of their own.
+ *
+ * - **A split runs from corner to corner.** In a hexagon that line is also parallel to two of its sides. A diamond
+ *   is split between its top and its bottom corner. A triangle has no corner opposite a corner, so it is split
+ *   from its point to the middle of the side across.
+ * - **Stripes are parallel to a side** where the shape has a slanted one: 30 degrees in a hexagon, 60 in a triangle
+ *   (a side of the one which points up and of the one which points down alike), 45 in a diamond. A square and a
+ *   circle have none, so their stripes follow the split, from corner to corner.
+ */
+const LEAN: Record<Shape, { split: number; stripes: number }> = {
+	square: { split: -45, stripes: -45 },
+	rounded: { split: -45, stripes: -45 },
+	circle: { split: -45, stripes: -45 },
+	hexagon: { split: -30, stripes: -30 },
+	triangle: { split: -90, stripes: -60 },
+	diamond: { split: -90, stripes: -45 },
+};
+
+/**
  * What the patterns draw over a cell of a shape. All of it scales with the cell, so a pattern keeps its look from
  * the smallest size to the largest; below about 10 pixels stripes run together, which the README says.
  *
- * A split runs from corner to corner. A triangle has no such diagonal, so it is split down its middle.
+ * The second colour of a split is the half below or to the right of the line. Stripes are as thick as the gaps
+ * between them, and they are placed so that a side they are parallel to lies in the middle of a gap: a stripe
+ * which only just reached over such a side would be a sliver along it. A triangle which points down has that side
+ * across from where the one which points up has it, so its stripes are those of the other one, turned over.
  */
-export function marks(shape: Shape, size: number): Marks {
+export function marks(shape: Shape, size: number, flipped = false): Marks {
 	// The largest circle around the centre which stays inside the outline.
 	const inside = shape === 'triangle' ? size / (2 * ROOT3) : shape === 'diamond' ? size / (2 * ROOT2) : size / 2;
 
-	// The lines lean like a slash and are as far apart as they are thick.
-	const period = size / 2.5;
+	// Far enough to reach over any cell from any line through it.
+	const far = size * 2;
+
+	const along = (degrees: number): [number, number] => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+
+	// The half of the plane to the right of the line, seen along it: below it for a line which rises to the right.
+	const [sx, sy] = along(LEAN[shape].split);
+	const split = points([
+		[-far * sx, -far * sy],
+		[far * sx, far * sy],
+		[far * sx - far * sy, far * sy + far * sx],
+		[-far * sx - far * sy, -far * sy + far * sx],
+	]);
+
+	// Three stripes cross a hexagon and a diamond from side to side, with half a gap at either side.
+	const period = shape === 'diamond' ? size / (3 * ROOT2) : size / 3;
+	const [dx, dy] = along(LEAN[shape].stripes);
+	const first = shape === 'triangle' ? (flipped ? 1 : -1) * (inside - period / 2) : 0;
 	const lines: string[] = [];
-	for (let line = -3; line <= 3; line++) {
-		lines.push(`M${round(line * period - size)} ${round(size)}L${round(line * period + size)} ${round(-size)}`);
+
+	for (let line = -5; line <= 5; line++) {
+		// The middle of the stripe, moved off the centre across the direction of the stripes.
+		const x = -(first + line * period) * dy;
+		const y = (first + line * period) * dx;
+		lines.push(`M${round(x - far * dx)} ${round(y - far * dy)}L${round(x + far * dx)} ${round(y + far * dy)}`);
 	}
 
 	return {
-		split: shape === 'triangle' ? `M0 ${-size}H${size}V${size}H0Z` : `M${size} ${-size}V${size}H${-size}Z`,
+		split,
 		stripes: lines.join(''),
-		stripeWidth: round(period / (2 * ROOT2)),
+		stripeWidth: round(period / 2),
 		dot: round(inside * 0.5),
 		rim: round(Math.max(1, size * 0.12)),
 	};
