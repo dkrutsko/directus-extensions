@@ -1,0 +1,92 @@
+// Reads the options of a field. They arrive as the schema stores them, which a schema written by hand can fill
+// with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
+import { SHAPES, STAGGERABLE } from './layout';
+import type { Grid, Shape } from './layout';
+import { MAX_CELLS, MAX_COLUMNS, PATTERNS, isColor } from './mosaic';
+import type { Pattern, Preset } from './mosaic';
+
+export const DEFAULT_SHAPE: Shape = 'square';
+export const DEFAULT_SIZE = 20;
+export const MIN_SIZE = 6;
+export const MAX_SIZE = 96;
+export const DEFAULT_GAP = 2;
+export const MAX_GAP = 24;
+
+export const INPUTS = ['cycle', 'none'] as const;
+export type Input = (typeof INPUTS)[number];
+
+export interface Options {
+	grid: Grid;
+	/** The cells of one row. `null`: as many as fit the width. */
+	columns: number | null;
+	/** The shared cells every item of the field starts with. */
+	presets: Preset[];
+	/** How many cells a field without a value draws. */
+	count: number;
+	input: Input;
+	legend: boolean;
+}
+
+function whole(value: unknown, min: number, max: number): number | null {
+	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+	if (typeof number !== 'number' || !Number.isFinite(number)) return null;
+
+	return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T): T {
+	return typeof value === 'string' && (list as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+/**
+ * The rows of the States option, each a state by name, as shared cells of the value's format. A row without a name
+ * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and a pattern
+ * of two colours without a second one is drawn solid: the form should still draw while its settings are half typed.
+ */
+export function readStates(value: unknown): Preset[] {
+	if (!Array.isArray(value)) return [];
+
+	const presets: Preset[] = [];
+	const seen = new Set<string>();
+
+	for (const row of value as unknown[]) {
+		if (typeof row !== 'object' || row === null) continue;
+
+		const { name, label, color, pattern, accent } = row as Record<string, unknown>;
+		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
+		seen.add(name);
+
+		const cell: Record<string, unknown> = {};
+		const kind: Pattern = oneOf(pattern, PATTERNS, 'solid');
+
+		if (isColor(color)) {
+			if (kind === 'solid') cell['color'] = color;
+			else if (kind === 'hollow') cell['color'] = { type: kind, colors: [color] };
+			else cell['color'] = isColor(accent) ? { type: kind, colors: [color, accent] } : color;
+		}
+
+		cell['tip'] = typeof label === 'string' && label.trim() !== '' ? label : name;
+		presets.push({ name, cell });
+	}
+
+	return presets;
+}
+
+export function readOptions(raw: Record<string, unknown>): Options {
+	const shape = oneOf(raw['shape'], SHAPES, DEFAULT_SHAPE);
+
+	return {
+		grid: {
+			shape,
+			staggered: raw['staggered'] === true && STAGGERABLE.includes(shape),
+			size: whole(raw['cellSize'], MIN_SIZE, MAX_SIZE) ?? DEFAULT_SIZE,
+			gap: whole(raw['gap'], 0, MAX_GAP) ?? DEFAULT_GAP,
+		},
+		// 0 and an emptied input both mean that the width decides.
+		columns: whole(raw['columns'], 0, MAX_COLUMNS) || null,
+		presets: readStates(raw['states']),
+		count: whole(raw['cellCount'], 0, MAX_CELLS) ?? 0,
+		input: oneOf(raw['input'], INPUTS, 'cycle'),
+		legend: raw['legend'] !== false,
+	};
+}

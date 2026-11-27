@@ -18,6 +18,7 @@ on:
           - json-table
           - list-m2a-viewable
           - meter
+          - mosaic
           - node-graph
           - steps
           - switch

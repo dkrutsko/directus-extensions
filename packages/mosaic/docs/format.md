@@ -1,0 +1,108 @@
+# The value format
+
+This is the reference for whoever writes the value of a field which uses the **Mosaic** interface: a flow, a hook, a script that talks to the API, or a person with a JSON editor. The interface draws the cells it is given, in the order they are listed, and changes one only when someone clicks it.
+
+The format has a version, currently `1`.
+
+## At a glance
+
+```json
+{
+	"version": 1,
+	"data": {
+		"shared": {
+			"ok": { "color": "#2ECDA7", "tip": "Healthy" },
+			"warn": { "color": "#FFA439", "tip": "Degraded" },
+			"down": { "color": { "type": "stripes", "colors": ["#E35169", "#7A1F30"] }, "tip": "Down" }
+		},
+		"columns": 4,
+		"cells": ["ok", "ok", "warn", null, { "use": "down", "tip": "Rack 4, since Tuesday" }, "ok", { "color": "#6644FF" }]
+	}
+}
+```
+
+This draws seven places in rows of four: two green cells, an amber one, an empty place, a red striped one with a tooltip of its own, a green one and a purple one. A click on a green cell makes it amber, on an amber one red, on a red one green. The purple cell has no state and stays as it is.
+
+## The wrapper
+
+A field without a mosaic holds `null`. Any other value is an object with these fields:
+
+| Field | Value |
+|---|---|
+| `version` | Always the number `1`. |
+| `data` | The mosaic: an object. |
+
+Any other field next to these is ignored and kept when a click changes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
+
+## The mosaic
+
+| Field | Value |
+|---|---|
+| `cells` | Required. A list with one entry per place, from left to right and from the top down. |
+| `shared` | Optional. An object of cells by name: the states. See [Shared cells](#shared-cells). |
+| `columns` | Optional. The number of cells in a row, from 1 to 1,000. Without it the field's option decides, and without that the width of the form. |
+| `cycle` | Optional. A list of names of shared cells: the states a click steps through, in order. Without it a click steps through every shared cell. |
+
+A mosaic can have 10,000 cells. Other fields in `data` are ignored and kept.
+
+## Cells
+
+An entry of `cells` is one of three things:
+
+- **A string** is the name of a shared cell: `"ok"`. This is the usual form, and the one a click writes.
+- **An object** is a cell with fields of its own, all optional:
+
+  | Field | Value | Meaning |
+  |---|---|---|
+  | `use` | string | The name of a shared cell to start from. It is the state of the cell. |
+  | `color` | string or object | The [colour](#colours) of the cell, or a pattern of two. |
+  | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
+  | `locked` | boolean | `true`: a click does not change the cell. |
+
+- **`null`** is a place which is left empty. Nothing is drawn there, and the cells after it keep their places.
+
+A field set to `null` takes away what the shared cell had. Fields the format does not know are ignored.
+
+**Which cells a click changes.** A cell has a state when it names a shared cell, as a string or with `use`. A click replaces that name with the next of the cycle, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and a click leaves it alone. So does a locked cell.
+
+## Colours
+
+A colour takes one of two forms, and nothing else:
+
+- **A hex colour:** `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`. It is the same colour in the light and the dark theme, so check both.
+- **A theme variable** of the Data Studio, written `var(--theme--name)`, such as `var(--theme--primary)`, `var(--theme--success)`, `var(--theme--warning)`, `var(--theme--danger)` or `var(--theme--foreground-subdued)`. It follows the theme.
+
+A colour name (`red`), `rgb()` and a `var()` with a fallback are rejected, and the mosaic is then not drawn. A cell without a colour is a quiet grey of the theme.
+
+`color` is either one colour, or an object for a pattern:
+
+```json
+{ "type": "split", "colors": ["#2ECDA7", "#E35169"] }
+```
+
+| `type` | `colors` | What is drawn |
+|---|---|---|
+| `solid` | one | The cell in that colour. The same as writing the colour alone. |
+| `split` | two | The cell cut in two from corner to corner: the first colour at the top left, the second at the bottom right. A triangle is cut down its middle. |
+| `dot` | two | The cell in the first colour, with a dot of the second in its middle. |
+| `stripes` | two | The cell in the first colour, with slanted stripes of the second. |
+| `hollow` | one | Only the edge of the cell, with a faint tint inside. |
+
+Patterns scale with the cell. Below about 10 pixels stripes run together into a blend; the others still read.
+
+## Shared cells
+
+`shared` holds cells by name. They are the states of the mosaic: what the legend lists, and what a click steps through.
+
+- **The field has shared cells too:** its **States** option. The value's `shared` is laid over them by name. A name which both have is the value's; a name only the value has is added after the field's. So a value can name the field's states without defining any, change one for this item, or bring all of its own.
+- A shared cell can `use` another one, and its own fields win, field by field. A chain which leads back to itself is rejected, and so is one of more than 32.
+- A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not.
+- The order of the states is the order they are written in: the field's first. JSON keeps the order of an object's keys, except that names which are whole numbers (`"1"`, `"2"`) sort first in JavaScript: use `cycle` when the order matters and the names are numbers.
+
+## What a click writes
+
+The value as it was, with the one cell changed: the wrapper's other fields, `shared`, `columns`, `cycle` and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "version": 1, "data": { "cells": [...] } }` with every cell by the name of its state.
+
+## When a value is rejected
+
+A value which does not follow this page is not drawn. The field shows a notice which names the place, such as `Cell 12: there is no shared cell "ook".`

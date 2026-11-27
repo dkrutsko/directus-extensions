@@ -1,0 +1,261 @@
+// The geometry of a mosaic: where each cell stands and what its outline is. Plain numbers and strings, with no
+// Vue, DOM or Directus, so the unit tests run it in Node.
+
+export const SHAPES = ['square', 'rounded', 'circle', 'hexagon', 'triangle', 'diamond'] as const;
+export type Shape = (typeof SHAPES)[number];
+
+/** The shapes which stand in straight columns unless they are asked to be staggered. The others have one arrangement. */
+export const STAGGERABLE: readonly Shape[] = ['square', 'rounded', 'circle'];
+
+export interface Grid {
+	shape: Shape;
+	/** Every second row starts half a cell further along. Only read for the shapes of `STAGGERABLE`. */
+	staggered: boolean;
+	/** The width of one drawn cell, in pixels. */
+	size: number;
+	/** The distance between the edges of two neighbours, in pixels. */
+	gap: number;
+}
+
+export interface Place {
+	/** The centre of the cell. For a triangle that is its centroid. */
+	x: number;
+	y: number;
+	/** A triangle which points down. Always `false` for the other shapes. */
+	flipped: boolean;
+}
+
+export interface Frame {
+	width: number;
+	height: number;
+	columns: number;
+	rows: number;
+	places: Place[];
+}
+
+const ROOT2 = Math.SQRT2;
+const ROOT3 = Math.sqrt(3);
+
+/**
+ * How the cells of a shape repeat: the step along a row, the step from one row to the next, and how far every
+ * second row is shifted. The steps are those of a tiling whose tiles are `gap` apart on every side, so the gap is
+ * the same between any two neighbours: beside, above and across a corner.
+ *
+ * - Squares and circles in straight columns step by their width and the gap, both ways.
+ * - Staggered squares are laid like bricks. Staggered circles and hexagons are packed like a honeycomb, whose rows
+ *   are closer than its columns by the factor √3 / 2. A hexagon has a corner at its top and is `size` wide between
+ *   its flat sides.
+ * - Diamonds are squares on a corner, `size` across. Their rows are half a diamond apart, every second one shifted.
+ * - Triangles point up and down in turn, and each row starts with the other one. The steps are those of the larger
+ *   triangle which holds one cell and half the gap around it.
+ */
+function lattice(grid: Grid): { stepX: number; stepY: number; shift: number } {
+	const pitch = grid.size + grid.gap;
+
+	switch (grid.shape) {
+		case 'hexagon':
+			return { stepX: pitch, stepY: (pitch * ROOT3) / 2, shift: pitch / 2 };
+		case 'circle':
+			return grid.staggered ? { stepX: pitch, stepY: (pitch * ROOT3) / 2, shift: pitch / 2 } : { stepX: pitch, stepY: pitch, shift: 0 };
+		case 'diamond': {
+			const across = grid.size + grid.gap * ROOT2;
+			return { stepX: across, stepY: across / 2, shift: across / 2 };
+		}
+		case 'triangle': {
+			const side = grid.size + grid.gap * ROOT3;
+			return { stepX: side / 2, stepY: (side * ROOT3) / 2, shift: 0 };
+		}
+		default:
+			return { stepX: pitch, stepY: pitch, shift: grid.staggered ? pitch / 2 : 0 };
+	}
+}
+
+/** How far a cell reaches from its centre: to the left and right, up and down. */
+function reach(grid: Grid, flipped: boolean): { x: number; up: number; down: number } {
+	const half = grid.size / 2;
+
+	if (grid.shape === 'hexagon') return { x: half, up: grid.size / ROOT3, down: grid.size / ROOT3 };
+
+	if (grid.shape === 'triangle') {
+		const far = grid.size / ROOT3;
+		const near = grid.size / (2 * ROOT3);
+		return flipped ? { x: half, up: near, down: far } : { x: half, up: far, down: near };
+	}
+
+	return { x: half, up: half, down: half };
+}
+
+/**
+ * How many cells of a row fit into `available` pixels: at least one. A shifted row is counted in, so the answer
+ * does not change when the cells run into a second row.
+ */
+export function columnsThatFit(grid: Grid, available: number): number {
+	const { stepX, shift } = lattice(grid);
+	const fit = Math.floor((available - grid.size - shift) / stepX) + 1;
+
+	return Number.isFinite(fit) && fit > 1 ? fit : 1;
+}
+
+/**
+ * Where `count` cells stand in rows of `columns`, from left to right and from the top down, and the size of the
+ * drawing which holds them. The first cell touches the top and the left edge of it.
+ */
+export function frame(grid: Grid, columns: number, count: number): Frame {
+	const perRow = Math.max(1, Math.floor(columns));
+	const { stepX, stepY, shift } = lattice(grid);
+	const places: Place[] = [];
+
+	let left = Infinity;
+	let top = Infinity;
+	let right = -Infinity;
+	let bottom = -Infinity;
+
+	for (let index = 0; index < count; index++) {
+		const row = Math.floor(index / perRow);
+		const column = index % perRow;
+		const flipped = grid.shape === 'triangle' && (row + column) % 2 === 1;
+
+		// The centroid of a triangle is a third of its height from its base: a row holds both kinds, so the two
+		// stand at different heights within it.
+		const x = column * stepX + (row % 2 === 1 ? shift : 0);
+		const y = grid.shape === 'triangle' ? row * stepY + (flipped ? stepY / 3 : (2 * stepY) / 3) : row * stepY;
+
+		const extent = reach(grid, flipped);
+
+		left = Math.min(left, x - extent.x);
+		right = Math.max(right, x + extent.x);
+		top = Math.min(top, y - extent.up);
+		bottom = Math.max(bottom, y + extent.down);
+
+		places.push({ x, y, flipped });
+	}
+
+	if (places.length === 0) return { width: 0, height: 0, columns: perRow, rows: 0, places };
+
+	for (const place of places) {
+		place.x = round(place.x - left);
+		place.y = round(place.y - top);
+	}
+
+	return {
+		width: round(right - left),
+		height: round(bottom - top),
+		columns: perRow,
+		rows: Math.ceil(count / perRow),
+		places,
+	};
+}
+
+/** Two decimals are finer than a screen draws, and keep the drawing short. */
+function round(value: number): number {
+	return Math.round(value * 100) / 100;
+}
+
+function points(list: [number, number][]): string {
+	return `M${list.map(([x, y]) => `${round(x)} ${round(y)}`).join('L')}Z`;
+}
+
+/** The corners of a regular polygon around the origin, the first one at `start` degrees (0 is to the right, 90 is down). */
+function polygon(corners: number, radius: number, start: number): [number, number][] {
+	return Array.from({ length: corners }, (_, corner) => {
+		const angle = ((start + (360 / corners) * corner) * Math.PI) / 180;
+		return [radius * Math.cos(angle), radius * Math.sin(angle)];
+	});
+}
+
+/** The outline of one cell as the `d` of an SVG path, around the centre the cell is placed by. */
+export function outline(shape: Shape, size: number, flipped = false): string {
+	const half = size / 2;
+
+	switch (shape) {
+		case 'circle': {
+			const r = round(half);
+			return `M${-r} 0A${r} ${r} 0 1 0 ${r} 0A${r} ${r} 0 1 0 ${-r} 0Z`;
+		}
+		case 'rounded': {
+			const h = round(half);
+			const r = round(size / 4);
+			const inner = round(half - size / 4);
+			return (
+				`M${-inner} ${-h}H${inner}A${r} ${r} 0 0 1 ${h} ${-inner}V${inner}A${r} ${r} 0 0 1 ${inner} ${h}` +
+				`H${-inner}A${r} ${r} 0 0 1 ${-h} ${inner}V${-inner}A${r} ${r} 0 0 1 ${-inner} ${-h}Z`
+			);
+		}
+		case 'hexagon':
+			return points(polygon(6, size / ROOT3, -90));
+		case 'triangle':
+			return points(polygon(3, size / ROOT3, flipped ? 90 : -90));
+		case 'diamond':
+			return points(polygon(4, half, -90));
+		default:
+			return points([
+				[-half, -half],
+				[half, -half],
+				[half, half],
+				[-half, half],
+			]);
+	}
+}
+
+export interface Marks {
+	/** The part of a cell which a split fills with the second colour, before it is cut to the outline. */
+	split: string;
+	/** The lines of the stripes, before they are cut to the outline, and how thick they are drawn. */
+	stripes: string;
+	stripeWidth: number;
+	/** The radius of the dot. */
+	dot: number;
+	/** How thick the line of a hollow cell is. It is drawn twice as thick and cut to the outline, so it lies inside. */
+	rim: number;
+}
+
+/**
+ * What the patterns draw over a cell of a shape. All of it scales with the cell, so a pattern keeps its look from
+ * the smallest size to the largest; below about 10 pixels stripes run together, which the README says.
+ *
+ * A split runs from corner to corner. A triangle has no such diagonal, so it is split down its middle.
+ */
+export function marks(shape: Shape, size: number): Marks {
+	// The largest circle around the centre which stays inside the outline.
+	const inside = shape === 'triangle' ? size / (2 * ROOT3) : shape === 'diamond' ? size / (2 * ROOT2) : size / 2;
+
+	// The lines lean like a slash and are as far apart as they are thick.
+	const period = size / 2.5;
+	const lines: string[] = [];
+	for (let line = -3; line <= 3; line++) {
+		lines.push(`M${round(line * period - size)} ${round(size)}L${round(line * period + size)} ${round(-size)}`);
+	}
+
+	return {
+		split: shape === 'triangle' ? `M0 ${-size}H${size}V${size}H0Z` : `M${size} ${-size}V${size}H${-size}Z`,
+		stripes: lines.join(''),
+		stripeWidth: round(period / (2 * ROOT2)),
+		dot: round(inside * 0.5),
+		rim: round(Math.max(1, size * 0.12)),
+	};
+}
+
+/**
+ * The cell which an arrow key leads to from `index`, or `index` itself where there is none that way. Left and right
+ * follow the order of the cells and so run on into the next row; up and down keep the column.
+ */
+export function neighbour(index: number, key: string, columns: number, count: number): number {
+	const last = count - 1;
+
+	switch (key) {
+		case 'ArrowLeft':
+			return Math.max(0, index - 1);
+		case 'ArrowRight':
+			return Math.min(last, index + 1);
+		case 'ArrowUp':
+			return index - columns >= 0 ? index - columns : index;
+		case 'ArrowDown':
+			return index + columns <= last ? index + columns : index;
+		case 'Home':
+			return 0;
+		case 'End':
+			return last;
+		default:
+			return index;
+	}
+}
