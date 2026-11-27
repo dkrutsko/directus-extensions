@@ -1,6 +1,6 @@
 # The value format
 
-This is the reference for whoever writes the value of a field which uses the **Mosaic** interface: a flow, a hook, a script that talks to the API, or a person with a JSON editor. The interface draws the cells it is given, in the order they are listed, and changes one only when someone clicks it, picks a state for it from the selection wheel, or paints over it.
+This is the reference for whoever writes the value of a field which uses the **Mosaic** interface: a flow, a hook, a script that talks to the API, or a person with a JSON editor. The interface draws the cells it is given, in the order they are listed, and changes one only when someone clicks it or paints over it.
 
 The format has a version, currently `1`.
 
@@ -41,7 +41,7 @@ Any other field next to these is ignored and kept when a click changes the value
 | `cells` | Required. A list with one entry per place, from left to right and from the top down. |
 | `shared` | Optional. An object of cells by name: the states. See [Shared cells](#shared-cells). |
 | `columns` | Optional. The number of cells in a row, from 1 to 1,000. Without it the field's option decides, and without that the width of the form. |
-| `cycle` | Optional. A list of names of shared cells: the states a click steps through, in order, which are also the ones the selection wheel offers and a drag can paint with. Without it, every shared cell. |
+| `cycle` | Optional. A list of names of shared cells: the states a click steps through, in order, which are also the ones the selection wheel offers as the brush and a drag can paint with. Without it, every shared cell. |
 
 A mosaic can have 10,000 cells. Other fields in `data` are ignored and kept.
 
@@ -63,7 +63,7 @@ An entry of `cells` is one of three things:
 
 A field set to `null` takes away what the shared cell had. Fields the format does not know are ignored.
 
-**Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. A click replaces that name with the next of the cycle, the selection wheel with the one which is picked, and a drag with the state of the cell it began on; an object keeps its other fields. A cell without `use` is written out: it is drawn, and none of the three changes it. Neither do they change a locked cell. A state which is not in the cycle can only be written: nobody can give it to a cell by hand, and a drag from a cell in such a state paints nothing.
+**Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. A click replaces that name with the next of the cycle, or with the brush where one is picked; a drag with the brush, or without one with the state of the cell it began on. An object keeps its other fields. A cell without `use` is written out: it is drawn, and neither changes it. Nor do they change a locked cell. A state which is not in the cycle can only be written: nobody can give it to a cell by hand, and a drag from a cell in such a state paints nothing.
 
 ## Colours
 
@@ -101,7 +101,7 @@ Patterns scale with the cell. Below about 10 pixels stripes run together into a 
 
 ## What a change by hand writes
 
-The value as it was, with the one cell changed (a drag changes one cell after the other): the wrapper's other fields, `shared`, `columns`, `cycle` and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "version": 1, "data": { "cells": [...] } }` with every cell by the name of its state.
+The value as it was, with the one cell changed (a drag changes one cell after the other). The brush is not in the value: it belongs to the form which is open. the wrapper's other fields, `shared`, `columns`, `cycle` and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "version": 1, "data": { "cells": [...] } }` with every cell by the name of its state.
 
 ## When a value is rejected
 

@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/directus-extension-mosaic)](https://www.npmjs.com/package/directus-extension-mosaic)
 [![license](https://img.shields.io/npm/l/directus-extension-mosaic)](https://opensource.org/licenses/MIT)
 
-A mosaic interface for JSON fields in [Directus](https://directus.io): a cluster of small shapes, one per entry of the value, each in the colours of its state. It reads at a glance (the disks of an array, the seats of a room, the days of a year, the checks of a release), and the same field is also the control: a click moves a cell to the next state, a long press opens every state around the cell to pick from, and a drag can paint.
+A mosaic interface for JSON fields in [Directus](https://directus.io): a cluster of small shapes, one per entry of the value, each in the colours of its state. It reads at a glance (the disks of an array, the seats of a room, the days of a year, the checks of a release), and the same field is also the control: a click moves a cell to the next state, or gives it the state picked as the brush from a wheel which a right click or a long press opens, and a drag can paint.
 
 TODO: screenshots (`docs/images/`), linked by their full URL.
 
@@ -21,7 +21,7 @@ Choose one:
 2. Under **States** add the states a cell can be in: a name (`ok`), a label ("Healthy") and a colour each. Their order is the order a click steps through them.
 3. Set **Cells of an Empty Field** to the number of cells, say 48.
 
-The field now draws 48 cells in the first state. A click on one moves it to the next state, holding it down opens the selection wheel, and saving the item stores the cells. To make the field a reading which nobody changes by hand, tick **Readonly** in the field's settings. A flow or a script can write the value as well: [the format](https://github.com/dkrutsko/directus-extensions/blob/main/packages/mosaic/docs/format.md) is a list of the names of the states.
+The field now draws 48 cells in the first state. A click on one moves it to the next state, a right click opens the selection wheel to pick a brush, and saving the item stores the cells. To make the field a reading which nobody changes by hand, tick **Readonly** in the field's settings. A flow or a script can write the value as well: [the format](https://github.com/dkrutsko/directus-extensions/blob/main/packages/mosaic/docs/format.md) is a list of the names of the states.
 
 ```json
 { "version": 1, "data": { "cells": ["ok", "ok", "warn", "ok", "down"] } }
@@ -40,20 +40,26 @@ Every option is optional.
 | Cells per Row | `columns` | whole number | as many as fit | How many cells a row has. Empty or 0: as many as fit the width, so the rows follow the form. A value which sets `columns` wins. |
 | Cells of an Empty Field | `cellCount` | whole number, up to 10,000 | `0` | A field which holds no value draws this many cells in the first state, and the first click stores them. With 0 an empty field says "No cells". |
 | States | `states` | list of `{ "name", "label", "color", "pattern", "accent" }` | none | The states every item starts with, in the order a click steps through them. `pattern` is `solid`, `split`, `dot`, `stripes` or `hollow`; `accent` is the second colour of a split, a dot and stripes. A value can change them or add its own. |
-| Selection Wheel | `wheel` | on or off | on | A long press on a cell, or a right click, opens the states around it to pick from. Off: a cell only steps through its states. |
-| Paint | `paint` | on or off | off | A drag from one cell over others gives them the state of the first. |
-| Legend | `legend` | on or off | on | Lists the states under the cells, each with the number of cells in it. |
+| Selection Wheel | `wheel` | on or off | on | A long press or a right click on the cells opens the wheel of states, where one is picked as the brush: a click then gives a cell that state. Off: there is no brush, and a cell only steps through its states. |
+| Paint | `paint` | on or off | off | A drag paints the cells it crosses: with the brush, or without one with the state of the cell it began on. |
+| Legend | `legend` | on or off | on | Lists the states under the cells, each with the number of cells in it. It shows the brush, and a click on a state picks it. Off: only the brush is shown, while there is one. |
 
 A colour is a hex colour or a theme variable such as `var(--theme--success)`, which the text input of the colour picker also takes.
 
 ## Editing
 
-- **A click** moves a cell to the next state, and from the last back to the first. **Shift with a click** moves it back.
-- **A long press** opens the selection wheel: every state stands around the cell, and the label under the wheel names the one the pointer is on. Keep the button down, move onto a state and let go; or let go at once, and click one. A click beside the wheel, or Escape, closes it. **A right click** opens it without the wait.
-- **The wheel arranges itself.** Two states stand to the left and the right of the cell, three in a triangle, four in a square, and up to eight share one ring. More are spread over two or more rings with the same number on each, so no ring is left with a single state. A mosaic with one state has no wheel, and neither has one with more than 60.
-- **Painting,** where **Paint** is on: press on a cell and drag. Every cell the pointer crosses takes the state of the cell the drag began on. So set one cell with a click or the wheel, then paint with it. The first cell is not changed by the drag.
-- **The keys:** the Tab key reaches the mosaic, the arrow keys, Home and End move between its cells, Enter and Space change the cell, with Shift backwards. Alt with the Down key opens the wheel; there the arrow keys move between the states, Enter picks one and Escape closes it.
-- **What does not change,** by any of these: a cell which is written out with a colour of its own, a cell which is `locked`, and an empty place. A state which is not in the cycle is never given, and does not paint.
+A mosaic is edited in one of two modes, and the legend shows which: with a brush, its entry is framed and the pointer is a crosshair over the cells.
+
+- **Without a brush, a click steps.** It moves a cell to the next state, and from the last back to the first. **Shift with a click** moves it back.
+- **With a brush, a click gives the cell that state,** and nothing else: a cell which has it already stays as it is. The brush is one of the states. It belongs to the open form and is never stored.
+- **The selection wheel picks the brush.** A right click anywhere on the cells or between them opens it where the pointer is, and so does holding the button down for a moment. The states stand around a button with a cross; the label under the wheel names what the pointer is on. A click on a state makes it the brush. A click on the cross puts the brush away, which goes back to stepping.
+- **The wheel behaves like the menu of a right click.** It waits for a click of its own, so the button can be let go after a long press. A click anywhere else closes it and does nothing more, as do Escape, scrolling and leaving the window.
+- **The legend picks the brush too:** a click on a state takes it, a click on the brush puts it away. Where the **Legend** option is off, only the brush is shown, while there is one.
+- **The wheel arranges itself.** Two states stand to the left and the right of the middle, three in a triangle, four in a square, and up to eight share one ring. More are spread over two or more rings with the same number on each, so no ring is left with a single state. A mosaic with more than 60 states has no wheel.
+- **Painting,** where **Paint** is on: press and drag. With a brush, every cell the pointer crosses takes it, the first one included. Without a brush the cells take the state of the cell the drag began on, which itself stays as it is.
+- **The keys:** the Tab key reaches the mosaic, the arrow keys, Home and End move between its cells, and Enter and Space do what a click does. Alt with the Down key opens the wheel; there the arrow keys go round the states and through the middle, Enter picks and Escape closes.
+- **What does not change,** by any of these: a cell which is written out with a colour of its own, a cell which is `locked`, and an empty place. A state which is not in the cycle is never given: it is not in the wheel, and a drag from a cell in such a state paints nothing.
+- **Without the Selection Wheel** there is no brush: a cell only steps, and the legend is only a legend.
 - **A read-only field** takes no click, no press and no key. There is no option of the interface for it: tick **Readonly** in the field's settings.
 
 ## What a value can say

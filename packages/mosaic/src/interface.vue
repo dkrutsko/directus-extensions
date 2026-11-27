@@ -12,17 +12,22 @@ import { readOptions } from './options';
  * `<defs>`, and each cell is a `<use>` of one of them at its place, so a mosaic of some thousand cells is some
  * thousand elements and no more.
  *
- * A cell is changed in three ways, all of which store the value with that cell in another state:
+ * **Two modes.** Without a brush a click moves a cell to its next state (with Shift, to the one before), and so do
+ * Enter and Space. With a brush, which is one of the states, a click gives the cell that state and nothing else.
+ * The brush belongs to the open form: it is never stored.
  *
- * - **A click** moves it to its next state; with Shift, to the one before. So do Enter and Space.
- * - **A long press** (or a right click, or Alt with the Down key) opens the selection wheel: every state of the
- *   cycle around the cell. Keeping the button down, moving onto a choice and letting go picks it; letting go at
- *   once leaves the wheel open for a click. The option `wheel` turns it off.
- * - **A drag** from one cell over others paints them in the state of the first, where the option `paint` is on.
+ * **The selection wheel** is where the brush is picked: every state of the cycle around a button which puts the
+ * brush away. It opens where the pointer is, anywhere on the cells or between them, on a long press, a right click
+ * or Alt with the Down key, and it behaves like the menu a right click opens elsewhere: it waits for a click of its
+ * own, and a click anywhere else, Escape, a scroll or leaving the window closes it. The option `wheel` turns it
+ * off, and the brush with it. The legend shows the brush and picks it too.
  *
- * The pointer is followed by pointer events on the drawing, which captures the pointer: a press is only a click
- * once it ends on the cell it began on, without a long press or a painted cell in between. The `click` event is
- * left to what has no pointer, such as a screen reader which activates a cell.
+ * **A drag paints,** where the option `paint` is on: with the brush, or without one with the state of the cell the
+ * drag began on.
+ *
+ * The pointer is followed by pointer events on the frame around the drawing, which captures the pointer: a press
+ * is only a click once it ends on the cell it began on, without a long press or a painted cell in between. The
+ * `click` event is left to what has no pointer, such as a screen reader which activates a cell.
  *
  * The form passes `value`, `disabled`, `nonEditable` and the field itself (`fieldData`) to every interface, and the
  * field's options as further props. The options are typed as `unknown`: they arrive as the schema stores them, and
@@ -38,7 +43,8 @@ import { readOptions } from './options';
  * - The wheel is moved to the end of the page (`Teleport`), since the frame, a drawer or a group would cut it off,
  *   and laid over everything by a veil. A click outside the wheel closes it and ends on the veil, so it does
  *   nothing to what lies under it. The wheel takes the look of the app's menus from their tokens.
- * - Where the paintbrush is on, the drawing takes touches for itself (`touch-action: none`): a finger which drags
+ * - With a brush the pointer is a crosshair over the cells, and the brush's entry of the legend is framed.
+ * - Where the paintbrush is on, the frame takes touches for itself (`touch-action: none`): a finger which drags
  *   over it paints and does not scroll the page.
  */
 defineOptions({ inheritAttrs: false });
@@ -66,9 +72,12 @@ const emit = defineEmits<{ input: [value: unknown] }>();
 const LONG_PRESS = 400;
 /** How far a pointer may stray, in pixels, and still be holding still. */
 const SLOP = 8;
+/** The place of the button in the middle of the wheel, among the places of the choices around it. */
+const HUB = -1;
 
 const uid = useId();
 const root = ref<HTMLElement | null>(null);
+const surface = ref<HTMLElement | null>(null);
 const veil = ref<HTMLElement | null>(null);
 
 const options = computed(() => readOptions(props));
@@ -173,6 +182,8 @@ const drawing = computed(() => {
 			label: state.tip ?? state.name,
 			href: tileOf(state.fill, false),
 			count: counts.get(state.name) ?? 0,
+			// Only a state of the cycle can be given by hand, so only such a one can be the brush.
+			choice: current.cycle.includes(state.name),
 		}));
 
 	// What the wheel offers: the states of the cycle, in its order.
@@ -198,6 +209,22 @@ const summary = computed(() => {
 
 	const parts = drawn.legend.filter((entry) => entry.count > 0).map((entry) => `${entry.count} ${entry.label}`);
 	return `${fieldName.value}: ${drawn.cells.length} cells${parts.length > 0 ? `. ${parts.join(', ')}` : ''}`;
+});
+
+// Whether there is a brush to pick: the field can be changed, the wheel is not turned off, and the states are not
+// more than a wheel shows.
+const picks = computed(() => editable.value && options.value.wheel && (drawing.value?.choices.length ?? 0) <= MAX_CHOICES);
+
+// The brush as it was picked, and the brush which counts: a state which has left the cycle since, or a field which
+// lost its wheel, has none.
+const picked = ref<string | null>(null);
+const brush = computed(() => (picks.value && drawing.value?.choices.some((choice) => choice.name === picked.value) ? picked.value : null));
+
+// The legend lists every state, or, where the option turns it off, only the brush: a brush nobody can see would
+// make every click a surprise.
+const key = computed(() => {
+	const legend = drawing.value?.legend ?? [];
+	return options.value.legend ? legend : legend.filter((entry) => entry.name === brush.value);
 });
 
 // One cell is in the order of the Tab key, and the arrow keys move from there: the one last used, or the first.
@@ -228,42 +255,42 @@ function focusCell(index: number) {
 	root.value?.querySelector<SVGElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true });
 }
 
-function change(index: number, step: 1 | -1) {
-	if (!editable.value || !mosaic.value) return;
+/** What a click, Enter or Space does to a cell: the brush, or without one the next state (`back`: the one before). */
+function act(index: number, back: boolean) {
+	const current = mosaic.value;
+	if (!editable.value || !current) return;
 
-	const next = cycled(props.value, mosaic.value, index, step);
+	const next = brush.value !== null ? assigned(props.value, current, index, brush.value) : cycled(props.value, current, index, back ? -1 : 1);
 	if (next !== null) emit('input', next);
 }
 
-// The selection wheel: which cell it is open for, where its centre is in the window, and the choice the pointer
-// or the keys are on.
-const open = ref<{ index: number; x: number; y: number; on: number | null } | null>(null);
+// The selection wheel: where its middle is in the window, the place the pointer or the keys are on, and the cell
+// the keyboard's focus goes back to.
+const open = ref<{ x: number; y: number; on: number | null; back: number | null } | null>(null);
 
 const dial = computed(() => {
 	const drawn = drawing.value;
-	const at = open.value;
-	if (!drawn || !at) return null;
+	if (!drawn || !open.value) return null;
 
 	const { size } = options.value.grid;
 	const laid = wheelOf(drawn.choices.length, size);
-	const cell = drawn.byIndex.get(at.index);
-	const scale = laid.item / size;
+	const cross = laid.item * 0.17;
 
 	const choices = drawn.choices.map((choice, place) => ({
 		...choice,
 		x: laid.spots[place]?.x ?? 0,
 		y: laid.spots[place]?.y ?? 0,
-		current: cell?.state === choice.name,
+		current: choice.name === brush.value,
 	}));
 
 	return {
 		reach: laid.reach,
-		scale,
+		scale: laid.item / size,
 		halo: (laid.item + 6) / size,
-		hub: cell?.href ?? null,
+		hub: laid.item / 2,
+		cross: `M${-cross} ${-cross}L${cross} ${cross}M${cross} ${-cross}L${-cross} ${cross}`,
 		choices,
 		current: choices.findIndex((choice) => choice.current),
-		name: `${fieldName.value}: the state of cell ${at.index + 1}`,
 	};
 });
 
@@ -271,93 +298,88 @@ const dialLabel = computed(() => {
 	const shown = dial.value;
 	if (!shown || !open.value) return '';
 
-	return shown.choices[open.value.on ?? shown.current]?.label ?? '';
+	const on = open.value.on ?? (shown.current === -1 ? null : shown.current);
+	if (on === null) return '';
+
+	return on === HUB ? 'No brush' : (shown.choices[on]?.label ?? '');
 });
 
-/** A cell has a wheel when it can change and there is more than one state to pick from, and not too many. */
-function hasWheel(index: number): boolean {
+/** Opens the wheel around a point of the window, moved as far as it takes to stay in the window with its label. */
+function openWheel(x: number, y: number, back: number | null) {
 	const drawn = drawing.value;
-	if (!drawn || !editable.value || !options.value.wheel) return false;
+	if (!drawn || !picks.value) return;
 
-	return drawn.byIndex.get(index)?.fixed === false && drawn.choices.length > 1 && drawn.choices.length <= MAX_CHOICES;
-}
-
-function openWheel(index: number) {
-	const drawn = drawing.value;
-	const box = root.value?.querySelector(`[data-index="${index}"]`)?.getBoundingClientRect();
-	if (!drawn || !box || !hasWheel(index)) return;
-
-	// The wheel stands around its cell, moved as far as it takes to stay in the window with its label under it.
 	const { reach } = wheelOf(drawn.choices.length, options.value.grid.size);
 	const within = (value: number, low: number, high: number) => (low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value)));
 
-	active.value = index;
 	open.value = {
-		index,
-		x: within(box.left + box.width / 2, reach + 8, window.innerWidth - reach - 8),
-		y: within(box.top + box.height / 2, reach + 8, window.innerHeight - reach - 40),
+		x: within(x, reach + 8, window.innerWidth - reach - 8),
+		y: within(y, reach + 8, window.innerHeight - reach - 40),
 		on: null,
+		back,
 	};
 
 	window.addEventListener('scroll', shutWheel, true);
 	window.addEventListener('resize', shutWheel);
+	window.addEventListener('blur', shutWheel);
 
+	// The keys work in the wheel from the start: on the brush, or on the button in the middle.
 	void nextTick(() => {
-		const current = veil.value?.querySelector<SVGElement>('[aria-checked="true"]') ?? veil.value?.querySelector<SVGElement>('[data-choice]');
-		current?.focus({ preventScroll: true });
+		const first = veil.value?.querySelector<SVGElement>('[aria-checked="true"]') ?? veil.value?.querySelector<SVGElement>(`[data-choice="${HUB}"]`);
+		first?.focus({ preventScroll: true });
 	});
 }
 
 function closeWheel(refocus = true) {
-	const at = open.value;
-	if (!at) return;
+	const was = open.value;
+	if (!was) return;
 
 	open.value = null;
 	window.removeEventListener('scroll', shutWheel, true);
 	window.removeEventListener('resize', shutWheel);
+	window.removeEventListener('blur', shutWheel);
 
-	if (refocus) void nextTick(() => focusCell(at.index));
+	if (refocus) void nextTick(() => focusCell(was.back ?? tabStop.value));
 }
 
-// The wheel stands at a fixed place of the window, so it goes when the page under it moves.
+// The wheel stands at a fixed place of the window, so it goes when the page under it moves or the window is left,
+// as the menu of a right click does.
 function shutWheel() {
 	closeWheel(false);
 }
 
-function choose(place: number) {
-	const at = open.value;
-	const name = drawing.value?.choices[place]?.name;
-
-	if (at && name !== undefined && mosaic.value && editable.value) {
-		const next = assigned(props.value, mosaic.value, at.index, name);
-		if (next !== null) emit('input', next);
-	}
-
+/** A click on a place of the wheel: a choice becomes the brush, the middle puts the brush away. */
+function pick(place: number) {
+	picked.value = place === HUB ? null : (drawing.value?.choices[place]?.name ?? null);
 	closeWheel();
 }
 
-function choiceAt(x: number, y: number): number | null {
-	const element = document.elementFromPoint(x, y)?.closest('[data-choice]');
-	if (!element || !veil.value?.contains(element)) return null;
+// A right click beside the open wheel closes it, and opens it again where the click was when that is on the cells.
+// One on the wheel itself does nothing.
+function onVeilMenu(event: MouseEvent) {
+	if (event.target instanceof Element && event.target.closest('.ms-wheel')) return;
 
-	const place = Number(element.getAttribute('data-choice'));
-	return Number.isInteger(place) ? place : null;
+	const box = surface.value?.getBoundingClientRect();
+	const inside = box && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+
+	closeWheel(!inside);
+	if (inside) openWheel(event.clientX, event.clientY, null);
 }
 
 function turnTo(place: number) {
-	const count = dial.value?.choices.length ?? 0;
-	if (!open.value || count === 0) return;
+	if (!open.value) return;
 
-	const next = (place + count) % count;
-	open.value.on = next;
-	veil.value?.querySelector<SVGElement>(`[data-choice="${next}"]`)?.focus({ preventScroll: true });
+	open.value.on = place;
+	veil.value?.querySelector<SVGElement>(`[data-choice="${place}"]`)?.focus({ preventScroll: true });
 }
 
 function onWheelKey(event: KeyboardEvent) {
 	const shown = dial.value;
 	if (!open.value || !shown) return;
 
-	const on = open.value.on ?? Math.max(0, shown.current);
+	// The keys go round the choices and through the middle: the button there is one more place.
+	const last = shown.choices.length - 1;
+	const on = open.value.on ?? (shown.current === -1 ? HUB : shown.current);
 
 	switch (event.key) {
 		case 'Escape':
@@ -366,21 +388,21 @@ function onWheelKey(event: KeyboardEvent) {
 			break;
 		case 'ArrowRight':
 		case 'ArrowDown':
-			turnTo(on + 1);
+			turnTo(on === last ? HUB : on + 1);
 			break;
 		case 'ArrowLeft':
 		case 'ArrowUp':
-			turnTo(on - 1);
+			turnTo(on === HUB ? last : on - 1);
 			break;
 		case 'Home':
 			turnTo(0);
 			break;
 		case 'End':
-			turnTo(shown.choices.length - 1);
+			turnTo(last);
 			break;
 		case 'Enter':
 		case ' ':
-			choose(on);
+			pick(on);
 			break;
 		default:
 			return;
@@ -394,16 +416,16 @@ function onWheelKey(event: KeyboardEvent) {
 // A press which has not ended: where it began, what it would paint with, and what it has become.
 interface Press {
 	pointer: number;
-	origin: number;
+	target: Element | null;
+	/** The cell the press began on. `null`: between the cells. */
+	origin: number | null;
 	x: number;
 	y: number;
 	lastX: number;
 	lastY: number;
-	/** The state the drag paints with: that of the cell the press began on, where a click could give it too. */
-	brush: string | null;
+	/** The state a drag paints with: the brush, or without one that of the cell the press began on. */
+	ink: string | null;
 	painting: boolean;
-	/** The long press came, and the wheel is open under the pointer. */
-	held: boolean;
 	timer: number | undefined;
 	/** The value as the drag has painted it so far: the form hands the new value back later than the pointer moves. */
 	working: unknown;
@@ -411,68 +433,82 @@ interface Press {
 
 let press: Press | null = null;
 
-function endPress(event?: PointerEvent) {
+function endPress() {
 	if (!press) return;
 
 	window.clearTimeout(press.timer);
-	if (event && event.currentTarget instanceof Element && event.currentTarget.hasPointerCapture(press.pointer)) {
-		event.currentTarget.releasePointerCapture(press.pointer);
-	}
+	if (press.target?.hasPointerCapture(press.pointer)) press.target.releasePointerCapture(press.pointer);
 	press = null;
 }
 
 function onDown(event: PointerEvent) {
-	const index = indexOf(event.target);
 	const drawn = drawing.value;
-	if (index === null || !drawn || !editable.value || event.button !== 0 || press || open.value) return;
+	if (!drawn || !editable.value || event.button !== 0 || press || open.value) return;
 
-	const cell = drawn.byIndex.get(index);
-	if (!cell) return;
+	const index = indexOf(event.target);
+	const cell = index === null ? undefined : drawn.byIndex.get(index);
+	const target = event.currentTarget instanceof Element ? event.currentTarget : null;
 
-	active.value = index;
-	if (event.currentTarget instanceof Element) event.currentTarget.setPointerCapture(event.pointerId);
+	if (index !== null) active.value = index;
+	target?.setPointerCapture(event.pointerId);
+
+	let ink: string | null = null;
+	if (options.value.paint) {
+		ink = brush.value ?? (cell && cell.state !== null && mosaic.value?.cycle.includes(cell.state) ? cell.state : null);
+	}
 
 	press = {
 		pointer: event.pointerId,
+		target,
 		origin: index,
 		x: event.clientX,
 		y: event.clientY,
 		lastX: event.clientX,
 		lastY: event.clientY,
-		brush: options.value.paint && cell.state !== null && mosaic.value?.cycle.includes(cell.state) ? cell.state : null,
+		ink,
 		painting: false,
-		held: false,
 		timer: undefined,
 		working: props.value,
 	};
 
-	if (hasWheel(index)) {
+	// A press which holds still opens the wheel and is over: the wheel waits for a click of its own, so the button
+	// can be let go without picking anything.
+	if (picks.value) {
 		press.timer = window.setTimeout(() => {
 			if (!press || press.painting) return;
-			press.held = true;
-			openWheel(index);
+
+			const { x, y, origin } = press;
+			endPress();
+			openWheel(x, y, origin);
 		}, LONG_PRESS);
 	}
 }
 
-/** Paints every cell on the way from where the pointer was to where it is: a fast drag skips over cells otherwise. */
-function paintTo(x: number, y: number) {
+/** Gives the cell the state the drag paints with, on the value the drag has painted so far. */
+function dab(index: number | null): boolean {
 	const current = mosaic.value;
-	if (!press || press.brush === null || !current) return;
+	if (!press || press.ink === null || index === null || !current) return false;
+
+	const next = assigned(press.working, current, index, press.ink);
+	if (next === null) return false;
+
+	press.working = next;
+	return true;
+}
+
+/** Paints every cell on the way from where the pointer was to where it is: a fast drag skips over cells otherwise. */
+function paintTo(x: number, y: number, first: boolean) {
+	if (!press) return;
 
 	const { size, gap } = options.value.grid;
 	const steps = Math.min(400, Math.max(1, Math.ceil(Math.hypot(x - press.lastX, y - press.lastY) / ((size + gap) / 2))));
-	let changed = false;
+
+	// The cell the drag began on is painted too, which only changes it where there is a brush: without one, it is
+	// the cell the state comes from.
+	let changed = first && dab(press.origin);
 
 	for (let step = 1; step <= steps; step++) {
-		const index = cellAt(press.lastX + ((x - press.lastX) * step) / steps, press.lastY + ((y - press.lastY) * step) / steps);
-		if (index === null || index === press.origin) continue;
-
-		const next = assigned(press.working, current, index, press.brush);
-		if (next !== null) {
-			press.working = next;
-			changed = true;
-		}
+		changed = dab(cellAt(press.lastX + ((x - press.lastX) * step) / steps, press.lastY + ((y - press.lastY) * step) / steps)) || changed;
 	}
 
 	if (changed) emit('input', press.working);
@@ -481,24 +517,18 @@ function paintTo(x: number, y: number) {
 function onMove(event: PointerEvent) {
 	if (!press || event.pointerId !== press.pointer) return;
 
-	if (press.held) {
-		if (open.value) open.value.on = choiceAt(event.clientX, event.clientY);
-		return;
-	}
-
 	// A pointer which wanders off is not holding still: the long press is called off.
 	if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP) window.clearTimeout(press.timer);
 
-	if (press.brush !== null) {
-		if (!press.painting) {
-			const over = cellAt(event.clientX, event.clientY);
-			if (over !== null && over !== press.origin) {
-				press.painting = true;
-				window.clearTimeout(press.timer);
-			}
+	if (press.ink !== null) {
+		const starts = !press.painting && ((over) => over !== null && over !== press?.origin)(cellAt(event.clientX, event.clientY));
+
+		if (starts) {
+			press.painting = true;
+			window.clearTimeout(press.timer);
 		}
 
-		if (press.painting) paintTo(event.clientX, event.clientY);
+		if (press.painting) paintTo(event.clientX, event.clientY, starts);
 	}
 
 	press.lastX = event.clientX;
@@ -509,18 +539,9 @@ function onUp(event: PointerEvent) {
 	if (!press || event.pointerId !== press.pointer) return;
 
 	const ended = press;
-	endPress(event);
+	endPress();
 
-	if (ended.held) {
-		// Let go on a choice: that one. Let go where the press began: the wheel stays, for a click. Anywhere else
-		// is a change of mind.
-		const choice = choiceAt(event.clientX, event.clientY);
-		if (choice !== null) choose(choice);
-		else if (Math.hypot(event.clientX - ended.x, event.clientY - ended.y) > SLOP) closeWheel();
-		return;
-	}
-
-	if (!ended.painting && cellAt(event.clientX, event.clientY) === ended.origin) change(ended.origin, event.shiftKey ? -1 : 1);
+	if (!ended.painting && ended.origin !== null && cellAt(event.clientX, event.clientY) === ended.origin) act(ended.origin, event.shiftKey);
 }
 
 // A click without a pointer, as a screen reader sends it. A click of a pointer was dealt with when it was let go.
@@ -529,17 +550,16 @@ function onClick(event: MouseEvent) {
 	if (index === null || event.detail !== 0) return;
 
 	active.value = index;
-	change(index, event.shiftKey ? -1 : 1);
+	act(index, event.shiftKey);
 }
 
-// A right click opens the wheel. A long press of a finger asks for the menu of the browser as well, which would
-// lie over the wheel, so it is kept away wherever a wheel can open.
+// A right click anywhere on the cells or between them opens the wheel. A long press of a finger asks for the menu
+// of the browser as well, which would lie over the wheel, so it is kept away wherever a wheel can open.
 function onMenu(event: MouseEvent) {
-	const index = indexOf(event.target);
-	if (index === null || !hasWheel(index)) return;
+	if (!picks.value) return;
 
 	event.preventDefault();
-	if (!open.value && !press) openWheel(index);
+	if (!open.value && !press) openWheel(event.clientX, event.clientY, indexOf(event.target));
 }
 
 function onKey(event: KeyboardEvent) {
@@ -549,13 +569,15 @@ function onKey(event: KeyboardEvent) {
 
 	if (event.key === 'Enter' || event.key === ' ') {
 		event.preventDefault();
-		change(index, event.shiftKey ? -1 : 1);
+		act(index, event.shiftKey);
 		return;
 	}
 
 	if (event.altKey && event.key === 'ArrowDown') {
 		event.preventDefault();
-		openWheel(index);
+
+		const box = event.target instanceof Element ? event.target.getBoundingClientRect() : null;
+		if (box) openWheel(box.left + box.width / 2, box.top + box.height / 2, index);
 		return;
 	}
 
@@ -593,39 +615,40 @@ function onFocusIn(event: FocusEvent) {
 	ring.value = event.target instanceof Element && event.target.matches(':focus-visible');
 }
 
-// A field which turns read-only, or loses the cell or the states the wheel is open for, loses the wheel.
-watch([editable, () => drawing.value?.total, () => drawing.value?.choices.length], () => {
-	if (open.value && !hasWheel(open.value.index)) closeWheel(false);
-});
+// A field which turns read-only, or whose states change under the open wheel, loses the wheel.
+watch([picks, () => drawing.value?.choices.length], () => closeWheel(false));
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
-	window.clearTimeout(press?.timer);
+	endPress();
 	closeWheel(false);
 });
 </script>
 
 <template>
-	<div ref="root" class="mosaic" :class="{ 'ms-editable': editable }">
+	<div ref="root" class="mosaic" :class="{ 'ms-editable': editable, 'ms-brush': brush !== null }">
 		<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
 		<v-notice v-else-if="!drawing || drawing.total === 0">No cells</v-notice>
 
 		<template v-else>
-			<div class="ms-frame">
+			<div
+				ref="surface"
+				class="ms-frame"
+				:class="{ 'ms-paints': editable && options.paint }"
+				@pointerdown="onDown"
+				@pointermove="onMove"
+				@pointerup="onUp"
+				@pointercancel="endPress"
+				@contextmenu="onMenu"
+			>
 				<svg
 					class="ms-grid"
-					:class="{ 'ms-paints': editable && options.paint }"
 					:width="drawing.width"
 					:height="drawing.height"
 					:viewBox="`0 0 ${drawing.width} ${drawing.height}`"
 					:role="editable ? 'group' : 'img'"
 					:aria-label="editable ? fieldName : summary"
-					@pointerdown="onDown"
-					@pointermove="onMove"
-					@pointerup="onUp"
-					@pointercancel="endPress"
 					@click="onClick"
-					@contextmenu="onMenu"
 					@keydown="onKey"
 					@focusin="onFocusIn"
 					@focusout="ring = false"
@@ -676,7 +699,6 @@ onBeforeUnmount(() => {
 						:role="editable ? 'button' : undefined"
 						:aria-label="editable ? cell.label : undefined"
 						:aria-disabled="editable && cell.fixed ? 'true' : undefined"
-						:aria-haspopup="editable && !cell.fixed && options.wheel ? 'menu' : undefined"
 					>
 						<title v-if="cell.tip !== null">{{ cell.tip }}</title>
 					</use>
@@ -688,25 +710,53 @@ onBeforeUnmount(() => {
 				</svg>
 			</div>
 
-			<ul v-if="options.legend && drawing.legend.length > 0" class="ms-legend">
-				<li v-for="entry in drawing.legend" :key="entry.name">
-					<svg class="ms-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
-					<span v-text="entry.label" />
-					<span class="ms-count" v-text="entry.count" />
+			<ul v-if="key.length > 0" class="ms-legend">
+				<li v-for="entry in key" :key="entry.name">
+					<button
+						v-if="picks && entry.choice"
+						type="button"
+						class="ms-key"
+						:class="{ 'ms-picked': entry.name === brush }"
+						:aria-pressed="entry.name === brush"
+						:title="entry.name === brush ? 'Put the brush away' : 'Use as the brush'"
+						@click="picked = entry.name === brush ? null : entry.name"
+					>
+						<svg class="ms-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
+						<span v-text="entry.label" />
+						<span class="ms-count" v-text="entry.count" />
+					</button>
+					<span v-else class="ms-key">
+						<svg class="ms-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
+						<span v-text="entry.label" />
+						<span class="ms-count" v-text="entry.count" />
+					</span>
 				</li>
 			</ul>
 
 			<Teleport to="body">
-				<div v-if="open && dial" ref="veil" class="ms-veil" @click.self="closeWheel()" @contextmenu.prevent @keydown="onWheelKey">
+				<div v-if="open && dial" ref="veil" class="ms-veil" @click.self="closeWheel()" @contextmenu.prevent="onVeilMenu" @keydown="onWheelKey">
 					<div class="ms-wheel" :style="{ left: `${open.x}px`, top: `${open.y}px` }">
 						<svg
 							:width="dial.reach * 2"
 							:height="dial.reach * 2"
 							:viewBox="`${-dial.reach} ${-dial.reach} ${dial.reach * 2} ${dial.reach * 2}`"
 							role="menu"
-							:aria-label="dial.name"
+							:aria-label="`${fieldName}: the brush`"
 						>
-							<use v-if="dial.hub" :href="dial.hub" aria-hidden="true" />
+							<g
+								class="ms-hub"
+								:class="{ 'ms-idle': brush === null, 'ms-on': open.on === HUB }"
+								:data-choice="HUB"
+								role="menuitem"
+								aria-label="No brush"
+								tabindex="-1"
+								@click="pick(HUB)"
+								@pointerenter="open.on = HUB"
+								@pointerleave="open.on = null"
+							>
+								<circle class="ms-hub-disc" :r="dial.hub" />
+								<path class="ms-hub-cross" :d="dial.cross" />
+							</g>
 
 							<g
 								v-for="(choice, place) in dial.choices"
@@ -719,7 +769,7 @@ onBeforeUnmount(() => {
 								:aria-checked="choice.current"
 								:aria-label="choice.label"
 								tabindex="-1"
-								@click="choose(place)"
+								@click="pick(place)"
 								@pointerenter="open.on = place"
 								@pointerleave="open.on = null"
 							>
@@ -748,23 +798,27 @@ onBeforeUnmount(() => {
 	margin: -3px;
 	padding: 3px;
 	overflow-x: auto;
+	user-select: none;
+}
+
+.ms-frame.ms-paints {
+	touch-action: none;
+}
+
+.ms-brush .ms-frame {
+	cursor: crosshair;
 }
 
 .ms-grid {
 	display: block;
 	overflow: visible;
-	user-select: none;
-}
-
-.ms-grid.ms-paints {
-	touch-action: none;
 }
 
 .ms-cell {
 	outline: none;
 }
 
-.ms-editable .ms-cell:not(.ms-fixed) {
+.ms-editable:not(.ms-brush) .ms-cell:not(.ms-fixed) {
 	cursor: pointer;
 }
 
@@ -791,18 +845,38 @@ onBeforeUnmount(() => {
 .ms-legend {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.25rem 1rem;
-	margin: 0;
+	gap: 0.25rem 0.5rem;
+	margin: 0 -0.375rem;
 	padding: 0;
 	color: var(--theme--foreground-subdued);
 	line-height: 1.25rem;
 	list-style: none;
 }
 
-.ms-legend li {
+.ms-key {
 	display: flex;
 	gap: 0.375rem;
 	align-items: center;
+	padding: 0 0.375rem;
+	color: inherit;
+	font: inherit;
+	background: none;
+	border: var(--theme--border-width) solid transparent;
+	border-radius: var(--theme--border-radius);
+}
+
+button.ms-key {
+	cursor: pointer;
+}
+
+button.ms-key:hover {
+	border-color: var(--theme--form--field--input--border-color-hover);
+}
+
+button.ms-key.ms-picked {
+	color: var(--theme--foreground);
+	background-color: var(--theme--primary-background);
+	border-color: var(--theme--primary);
 }
 
 .ms-swatch {
@@ -836,7 +910,8 @@ onBeforeUnmount(() => {
 	overflow: visible;
 }
 
-.ms-choice {
+.ms-choice,
+.ms-hub {
 	outline: none;
 	cursor: pointer;
 }
@@ -854,6 +929,28 @@ onBeforeUnmount(() => {
 
 .ms-on .ms-halo,
 .ms-choice:focus-visible .ms-halo {
+	stroke: var(--theme--primary);
+}
+
+.ms-hub-disc {
+	fill: var(--theme--background-normal);
+	stroke: transparent;
+	stroke-width: 2;
+}
+
+.ms-hub-cross {
+	fill: none;
+	stroke: var(--theme--foreground);
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.ms-hub.ms-idle {
+	opacity: 0.45;
+}
+
+.ms-hub.ms-on .ms-hub-disc,
+.ms-hub:focus-visible .ms-hub-disc {
 	stroke: var(--theme--primary);
 }
 

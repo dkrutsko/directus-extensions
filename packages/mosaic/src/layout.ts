@@ -251,10 +251,11 @@ export interface Wheel {
 }
 
 /**
- * The selection wheel of `count` choices around a cell of `cellSize`: where each choice stands.
+ * The selection wheel of `count` choices for cells of `cellSize`: where each choice stands around the middle,
+ * which holds a button as large as a choice.
  *
  * - The choices of a ring are evenly spaced and mirror each other left and right: two stand to the left and the
- *   right of the cell, three in a triangle with its point up, four in a square, and so on, clockwise.
+ *   right of the middle, three in a triangle with its point up, four in a square, and so on, clockwise.
  * - Up to eight share one ring, which grows with them. More are spread over as few rings as hold them with eight
  *   each at most, like the shells of an atom in a textbook, and every ring gets the same number: where that does
  *   not divide, the outer rings, which have more room, get one more. So no ring is left with a lonely choice.
@@ -267,8 +268,8 @@ export function wheel(count: number, cellSize: number): Wheel {
 	const rings = Math.ceil(total / RING);
 	const spots: Wheel['spots'] = [];
 
-	// The first ring clears the cell in the middle, and is wide enough for the choices it holds.
-	let radius = cellSize / 2 + 8 + item / 2;
+	// The first ring clears the button in the middle, and is wide enough for the choices it holds.
+	let radius = pitch;
 
 	for (let ring = 0; ring < rings; ring++) {
 		// The remainder goes to the outer rings: with 13 choices in two rings, 6 inside and 7 outside.

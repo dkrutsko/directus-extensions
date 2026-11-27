@@ -84,7 +84,7 @@ export default collection('demo_mosaic', {
 	singleton: true,
 	about:
 		'**Mosaic** draws the cells of a JSON value as a cluster of small shapes, each in the colours of its state. ' +
-		'A click moves a cell to the next state, a long press opens every state around it to pick from, and a drag can paint.',
+		'A click moves a cell to the next state. A long press or a right click opens the selection wheel, where a state is picked as the brush: then a click gives a cell that state, and a drag can paint with it.',
 
 	fields: [
 		group('recipes', 'Recipes', { open: true, icon: 'menu_book', text: 'Click a cell to change its state. The states are set once, in the options of the field.' }, [
@@ -140,9 +140,9 @@ export default collection('demo_mosaic', {
 			}),
 		]),
 
-		group('editing', 'Editing', { icon: 'touch_app', text: 'A click steps to the next state. Hold a cell down, or click it with the right button, for the selection wheel.' }, [
+		group('editing', 'Editing', { icon: 'touch_app', text: 'Without a brush a click steps to the next state. Hold the pointer down on the cells, or click them with the right button, for the selection wheel: the state picked there is the brush, which the legend shows, and the middle of the wheel puts it away.' }, [
 			mosaic('wheel', 'The selection wheel', {
-				note: 'Three choices stand in a triangle around the cell. Keep the button down, move onto one and let go; or let go at once and click one.',
+				note: 'Three states stand in a triangle around the middle. Click one, and every cell clicked after that takes it. A click on the middle, or on the brush in the legend, goes back to stepping.',
 				width: 'half',
 				options: { shape: 'hexagon', cellSize: 32, gap: 3, states: HEALTH },
 				brief,
@@ -156,13 +156,13 @@ export default collection('demo_mosaic', {
 				value: value(Array.from({ length: 24 }, (_, index) => TWELVE[index % TWELVE.length].name)),
 			}),
 			mosaic('paint', 'Painting', {
-				note: 'Press on a cell and drag: the cells the pointer crosses take the state of the first one. Pick a state with a click or the wheel, then paint with it.',
+				note: 'Press and drag. With a brush the cells the pointer crosses take it; without one they take the state of the cell the drag began on.',
 				options: { cellSize: 16, paint: true, states: [...HEALTH, OFF] },
 				brief,
 				value: value([...Array.from({ length: 3 }, () => 'down'), ...Array.from({ length: 3 }, () => 'warn'), ...Array.from({ length: 234 }, () => 'ok')]),
 			}),
 			mosaic('plain', 'Clicks only', {
-				note: 'Without the wheel and the paintbrush, a cell only steps through its states.',
+				note: 'Without the wheel there is no brush: a cell only steps through its states, and the legend is only a legend.',
 				width: 'half',
 				options: { shape: 'rounded', cellSize: 24, wheel: false, states: HEALTH },
 				brief,

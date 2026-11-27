@@ -237,14 +237,15 @@ describe('wheel', () => {
 		}
 	});
 
-	it('keeps the choices apart from each other and from the cell', () => {
+	it('keeps the choices apart from each other and from the button in the middle', () => {
 		for (const size of [6, 20, 44, 96]) {
 			for (const count of [2, 5, 8, 9, 20, MAX_CHOICES]) {
 				const { item, spots, reach } = wheel(count, size);
 
 				for (const [at, spot] of spots.entries()) {
 					const fromCentre = Math.hypot(spot.x, spot.y);
-					expect(fromCentre, `${count} of ${size}`).toBeGreaterThanOrEqual(size / 2 + item / 2);
+					// Less the hundredth of a pixel which the places are rounded to.
+					expect(fromCentre, `${count} of ${size}`).toBeGreaterThanOrEqual(item + 8 - 0.01);
 					expect(fromCentre + item / 2, `${count} of ${size}`).toBeLessThan(reach);
 
 					for (const other of spots.slice(at + 1)) {
