@@ -267,24 +267,22 @@ function parse(input: unknown, presets: Preset[], count: number): Mosaic | null 
 }
 
 /**
- * What the field stores after a click on the cell at `index`: the value with that cell in the next state of the
- * cycle (`step` 1) or the one before (`step` -1), or `null` when the click changes nothing.
+ * What the field stores once the cell at `index` is in the state `name`, or `null` when that changes nothing. It
+ * is what the selection wheel and the paintbrush write, and what a click writes through `cycled`.
  *
  * - Only a cell which names a shared cell has a state to change. A cell which is written out, a locked one and an
  *   empty place stay as they are.
- * - A cell whose state is not in the cycle goes to the first state of it, or the last when stepping back.
+ * - Only a state of the cycle can be given: what a click cannot reach, nothing else reaches either.
  * - Everything else in the value is kept as it was written: the other cells, the value's own shared cells, and
  *   whatever a writer keeps beside them. A cell which is an object keeps its other fields.
- * - A field which held nothing gets a value of `count` cells, all in the first state but the one clicked.
+ * - A field which held nothing gets a value of all its cells, each by the name of its state.
+ *
+ * `mosaic` says which cells can change, and may be older than `input`: while a drag paints, every cell is written
+ * onto the value the one before left, and whether a cell can change does not depend on its state.
  */
-export function cycled(input: unknown, mosaic: Mosaic, index: number, step: 1 | -1): unknown {
+export function assigned(input: unknown, mosaic: Mosaic, index: number, name: string): unknown {
 	const cell = mosaic.cells[index];
-	if (!cell || cell.locked || cell.state === null || mosaic.cycle.length === 0) return null;
-
-	const at = mosaic.cycle.indexOf(cell.state);
-	const size = mosaic.cycle.length;
-	const next = mosaic.cycle[at === -1 ? (step === 1 ? 0 : size - 1) : (at + step + size) % size] as string;
-	if (next === cell.state) return null;
+	if (!cell || cell.locked || cell.state === null || !mosaic.cycle.includes(name)) return null;
 
 	let value: unknown;
 	try {
@@ -294,8 +292,10 @@ export function cycled(input: unknown, mosaic: Mosaic, index: number, step: 1 | 
 	}
 
 	if (value === null || value === undefined) {
+		if (cell.state === name) return null;
+
 		const cells: unknown[] = mosaic.cells.map((entry) => entry?.state ?? null);
-		cells[index] = next;
+		cells[index] = name;
 		return { version: VERSION, data: { cells } };
 	}
 
@@ -303,9 +303,27 @@ export function cycled(input: unknown, mosaic: Mosaic, index: number, step: 1 | 
 
 	const cells = [...value['data']['cells']];
 	const raw: unknown = cells[index];
-	cells[index] = isRecord(raw) ? { ...raw, use: next } : next;
+	if ((isRecord(raw) ? raw['use'] : raw) === name) return null;
+
+	cells[index] = isRecord(raw) ? { ...raw, use: name } : name;
 
 	return { ...value, data: { ...value['data'], cells } };
+}
+
+/**
+ * What the field stores after a click on the cell at `index`: the value with that cell in the next state of the
+ * cycle (`step` 1) or the one before (`step` -1), or `null` when the click changes nothing. A cell whose state is
+ * not in the cycle goes to the first state of it, or the last when stepping back.
+ */
+export function cycled(input: unknown, mosaic: Mosaic, index: number, step: 1 | -1): unknown {
+	const cell = mosaic.cells[index];
+	if (!cell || cell.state === null || mosaic.cycle.length === 0) return null;
+
+	const at = mosaic.cycle.indexOf(cell.state);
+	const size = mosaic.cycle.length;
+	const next = mosaic.cycle[at === -1 ? (step === 1 ? 0 : size - 1) : (at + step + size) % size] as string;
+
+	return assigned(input, mosaic, index, next);
 }
 
 /** How many cells are in each state, by name. */

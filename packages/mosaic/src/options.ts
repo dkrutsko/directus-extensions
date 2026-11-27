@@ -12,9 +12,6 @@ export const MAX_SIZE = 96;
 export const DEFAULT_GAP = 2;
 export const MAX_GAP = 24;
 
-export const INPUTS = ['cycle', 'none'] as const;
-export type Input = (typeof INPUTS)[number];
-
 export interface Options {
 	grid: Grid;
 	/** The cells of one row. `null`: as many as fit the width. */
@@ -23,7 +20,10 @@ export interface Options {
 	presets: Preset[];
 	/** How many cells a field without a value draws. */
 	count: number;
-	input: Input;
+	/** A long press on a cell opens its choices around it. */
+	wheel: boolean;
+	/** A drag from a cell gives its state to the cells it passes. */
+	paint: boolean;
 	legend: boolean;
 }
 
@@ -86,7 +86,8 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		columns: whole(raw['columns'], 0, MAX_COLUMNS) || null,
 		presets: readStates(raw['states']),
 		count: whole(raw['cellCount'], 0, MAX_CELLS) ?? 0,
-		input: oneOf(raw['input'], INPUTS, 'cycle'),
+		wheel: raw['wheel'] !== false,
+		paint: raw['paint'] === true,
 		legend: raw['legend'] !== false,
 	};
 }

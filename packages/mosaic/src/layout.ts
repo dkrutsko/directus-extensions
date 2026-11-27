@@ -235,6 +235,64 @@ export function marks(shape: Shape, size: number): Marks {
 	};
 }
 
+/** The most choices a selection wheel shows. A mosaic with more states has no wheel. */
+export const MAX_CHOICES = 60;
+
+/** The most choices of one ring: more than this, and the choices are spread over rings of equal numbers. */
+const RING = 8;
+
+export interface Wheel {
+	/** The width of one choice, in pixels. */
+	item: number;
+	/** How far the wheel reaches from its centre, the room around the outer ring included. */
+	reach: number;
+	/** Where each choice stands, from the centre of the wheel, in the order of the choices. */
+	spots: { x: number; y: number; ring: number }[];
+}
+
+/**
+ * The selection wheel of `count` choices around a cell of `cellSize`: where each choice stands.
+ *
+ * - The choices of a ring are evenly spaced and mirror each other left and right: two stand to the left and the
+ *   right of the cell, three in a triangle with its point up, four in a square, and so on, clockwise.
+ * - Up to eight share one ring, which grows with them. More are spread over as few rings as hold them with eight
+ *   each at most, like the shells of an atom in a textbook, and every ring gets the same number: where that does
+ *   not divide, the outer rings, which have more room, get one more. So no ring is left with a lonely choice.
+ * - A choice is drawn at the size of a cell, but not smaller than a finger can pick or larger than a wheel needs.
+ */
+export function wheel(count: number, cellSize: number): Wheel {
+	const item = Math.min(44, Math.max(26, cellSize));
+	const pitch = item + 8;
+	const total = Math.max(0, Math.min(MAX_CHOICES, Math.floor(count)));
+	const rings = Math.ceil(total / RING);
+	const spots: Wheel['spots'] = [];
+
+	// The first ring clears the cell in the middle, and is wide enough for the choices it holds.
+	let radius = cellSize / 2 + 8 + item / 2;
+
+	for (let ring = 0; ring < rings; ring++) {
+		// The remainder goes to the outer rings: with 13 choices in two rings, 6 inside and 7 outside.
+		const here = Math.floor(total / rings) + (ring >= rings - (total % rings) ? 1 : 0);
+
+		radius = Math.max(radius, (here * pitch) / (2 * Math.PI));
+
+		// One choice at the top for an odd number, and the top between two choices for an even one. Every second
+		// ring does it the other way round, so its choices stand between those of the ring inside it and not in
+		// spokes behind them. Either way a ring mirrors itself left and right.
+		const step = 360 / here;
+		const start = (here % 2 === 1) !== (ring % 2 === 1) ? -90 : -90 - step / 2;
+
+		for (let place = 0; place < here; place++) {
+			const angle = ((start + step * place) * Math.PI) / 180;
+			spots.push({ x: round(radius * Math.cos(angle)), y: round(radius * Math.sin(angle)), ring });
+		}
+
+		radius += pitch;
+	}
+
+	return { item, reach: round(rings === 0 ? 0 : radius - pitch + item / 2 + 10), spots };
+}
+
 /**
  * The cell which an arrow key leads to from `index`, or `index` itself where there is none that way. Left and right
  * follow the order of the cells and so run on into the next row; up and down keep the column.

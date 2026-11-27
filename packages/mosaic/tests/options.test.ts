@@ -8,15 +8,16 @@ describe('readOptions', () => {
 			columns: null,
 			presets: [],
 			count: 0,
-			input: 'cycle',
+			wheel: true,
+			paint: false,
 			legend: true,
 		});
 	});
 
 	it('reads what the form stores', () => {
-		const options = readOptions({ shape: 'circle', staggered: true, cellSize: 12, gap: 0, columns: 24, cellCount: 48, input: 'none', legend: false });
+		const options = readOptions({ shape: 'circle', staggered: true, cellSize: 12, gap: 0, columns: 24, cellCount: 48, wheel: false, paint: true, legend: false });
 
-		expect(options).toMatchObject({ grid: { shape: 'circle', staggered: true, size: 12, gap: 0 }, columns: 24, count: 48, input: 'none', legend: false });
+		expect(options).toMatchObject({ grid: { shape: 'circle', staggered: true, size: 12, gap: 0 }, columns: 24, count: 48, wheel: false, paint: true, legend: false });
 	});
 
 	it('keeps numbers within their limits', () => {
@@ -33,9 +34,10 @@ describe('readOptions', () => {
 	});
 
 	it('falls back for what it does not know', () => {
-		expect(readOptions({ shape: 'star', input: 'paint', cellSize: 'big', legend: null })).toMatchObject({
+		expect(readOptions({ shape: 'star', cellSize: 'big', legend: null, wheel: null, paint: 'yes' })).toMatchObject({
 			grid: { shape: 'square', size: 20 },
-			input: 'cycle',
+			wheel: true,
+			paint: false,
 			legend: true,
 		});
 	});

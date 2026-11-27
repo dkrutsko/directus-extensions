@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/directus-extension-mosaic)](https://www.npmjs.com/package/directus-extension-mosaic)
 [![license](https://img.shields.io/npm/l/directus-extension-mosaic)](https://opensource.org/licenses/MIT)
 
-A mosaic interface for JSON fields in [Directus](https://directus.io): a cluster of small shapes, one per entry of the value, each in the colours of its state. It reads at a glance (the disks of an array, the seats of a room, the days of a year, the checks of a release), and a click moves a cell to the next state, so the same field is also the control.
+A mosaic interface for JSON fields in [Directus](https://directus.io): a cluster of small shapes, one per entry of the value, each in the colours of its state. It reads at a glance (the disks of an array, the seats of a room, the days of a year, the checks of a release), and the same field is also the control: a click moves a cell to the next state, a long press opens every state around the cell to pick from, and a drag can paint.
 
 TODO: screenshots (`docs/images/`), linked by their full URL.
 
@@ -21,7 +21,7 @@ Choose one:
 2. Under **States** add the states a cell can be in: a name (`ok`), a label ("Healthy") and a colour each. Their order is the order a click steps through them.
 3. Set **Cells of an Empty Field** to the number of cells, say 48.
 
-The field now draws 48 cells in the first state. A click on one moves it to the next state, and saving the item stores the cells. A flow or a script can write the value as well: [the format](https://github.com/dkrutsko/directus-extensions/blob/main/packages/mosaic/docs/format.md) is a list of the names of the states.
+The field now draws 48 cells in the first state. A click on one moves it to the next state, holding it down opens the selection wheel, and saving the item stores the cells. To make the field a reading which nobody changes by hand, tick **Readonly** in the field's settings. A flow or a script can write the value as well: [the format](https://github.com/dkrutsko/directus-extensions/blob/main/packages/mosaic/docs/format.md) is a list of the names of the states.
 
 ```json
 { "version": 1, "data": { "cells": ["ok", "ok", "warn", "ok", "down"] } }
@@ -40,7 +40,8 @@ Every option is optional.
 | Cells per Row | `columns` | whole number | as many as fit | How many cells a row has. Empty or 0: as many as fit the width, so the rows follow the form. A value which sets `columns` wins. |
 | Cells of an Empty Field | `cellCount` | whole number, up to 10,000 | `0` | A field which holds no value draws this many cells in the first state, and the first click stores them. With 0 an empty field says "No cells". |
 | States | `states` | list of `{ "name", "label", "color", "pattern", "accent" }` | none | The states every item starts with, in the order a click steps through them. `pattern` is `solid`, `split`, `dot`, `stripes` or `hollow`; `accent` is the second colour of a split, a dot and stripes. A value can change them or add its own. |
-| Input Method | `input` | `cycle`, `none` | `cycle` | `cycle`: a click moves a cell to its next state. `none`: the mosaic is only a reading. |
+| Selection Wheel | `wheel` | on or off | on | A long press on a cell, or a right click, opens the states around it to pick from. Off: a cell only steps through its states. |
+| Paint | `paint` | on or off | off | A drag from one cell over others gives them the state of the first. |
 | Legend | `legend` | on or off | on | Lists the states under the cells, each with the number of cells in it. |
 
 A colour is a hex colour or a theme variable such as `var(--theme--success)`, which the text input of the colour picker also takes.
@@ -48,9 +49,12 @@ A colour is a hex colour or a theme variable such as `var(--theme--success)`, wh
 ## Editing
 
 - **A click** moves a cell to the next state, and from the last back to the first. **Shift with a click** moves it back.
-- **The keys:** the Tab key reaches the mosaic, the arrow keys, Home and End move between its cells, Enter and Space change the cell, with Shift backwards.
-- **What does not change:** a cell which is written out with a colour of its own, a cell which is `locked`, and an empty place.
-- A read-only field, and one whose **Input Method** is "None", takes no click and no key.
+- **A long press** opens the selection wheel: every state stands around the cell, and the label under the wheel names the one the pointer is on. Keep the button down, move onto a state and let go; or let go at once, and click one. A click beside the wheel, or Escape, closes it. **A right click** opens it without the wait.
+- **The wheel arranges itself.** Two states stand to the left and the right of the cell, three in a triangle, four in a square, and up to eight share one ring. More are spread over two or more rings with the same number on each, so no ring is left with a single state. A mosaic with one state has no wheel, and neither has one with more than 60.
+- **Painting,** where **Paint** is on: press on a cell and drag. Every cell the pointer crosses takes the state of the cell the drag began on. So set one cell with a click or the wheel, then paint with it. The first cell is not changed by the drag.
+- **The keys:** the Tab key reaches the mosaic, the arrow keys, Home and End move between its cells, Enter and Space change the cell, with Shift backwards. Alt with the Down key opens the wheel; there the arrow keys move between the states, Enter picks one and Escape closes it.
+- **What does not change,** by any of these: a cell which is written out with a colour of its own, a cell which is `locked`, and an empty place. A state which is not in the cycle is never given, and does not paint.
+- **A read-only field** takes no click, no press and no key. There is no option of the interface for it: tick **Readonly** in the field's settings.
 
 ## What a value can say
 
@@ -58,7 +62,8 @@ The value lists the cells, and can do more than name the field's states: bring s
 
 ## Limits
 
-- 10,000 cells in a mosaic, 500 states.
+- 10,000 cells in a mosaic, 500 states, 60 states in the wheel.
+- On a touch screen a mosaic with **Paint** on does not scroll the page when a finger drags over it: the drag paints.
 - Stripes run together below a cell size of about 10 pixels.
 - There is no display for layouts yet: in a table the field shows what Directus shows for JSON.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SHAPES, columnsThatFit, frame, marks, neighbour, outline } from '../src/layout';
+import { MAX_CHOICES, SHAPES, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
 import type { Grid } from '../src/layout';
 
 const grid = (over: Partial<Grid> = {}): Grid => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
@@ -161,6 +161,109 @@ describe('marks', () => {
 
 	it('never draws the line of a hollow cell thinner than a pixel', () => {
 		expect(marks('square', 6).rim).toBe(1);
+	});
+});
+
+describe('wheel', () => {
+	const rings = (count: number) => {
+		const counts: number[] = [];
+		for (const spot of wheel(count, 20).spots) counts[spot.ring] = (counts[spot.ring] ?? 0) + 1;
+		return counts;
+	};
+
+	it('puts two choices to the left and the right of the cell', () => {
+		const [left, right] = wheel(2, 20).spots;
+
+		expect(left!.x).toBeLessThan(0);
+		expect(right!.x).toBe(-left!.x);
+		expect(Math.abs(left!.y)).toBe(0);
+		expect(Math.abs(right!.y)).toBe(0);
+	});
+
+	it('puts three in a triangle with its point up', () => {
+		const [top, right, left] = wheel(3, 20).spots;
+
+		expect(Math.abs(top!.x)).toBe(0);
+		expect(top!.y).toBeLessThan(0);
+		expect(right!.x).toBeGreaterThan(0);
+		expect(left!.x).toBe(-right!.x);
+		expect(left!.y).toBe(right!.y);
+		expect(right!.y).toBeGreaterThan(0);
+	});
+
+	it('puts four in a square', () => {
+		const spots = wheel(4, 20).spots;
+		const far = Math.abs(spots[0]!.x);
+
+		expect(spots.map(({ x, y }) => [Math.sign(x), Math.sign(y)])).toEqual([
+			[-1, -1],
+			[1, -1],
+			[1, 1],
+			[-1, 1],
+		]);
+		for (const { x, y } of spots) {
+			expect(Math.abs(x)).toBeCloseTo(far, 1);
+			expect(Math.abs(y)).toBeCloseTo(far, 1);
+		}
+	});
+
+	it('keeps up to eight choices on one ring', () => {
+		for (let count = 1; count <= 8; count++) expect(rings(count), String(count)).toEqual([count]);
+	});
+
+	it('spreads more over rings of the same number, the outer ones first where it does not divide', () => {
+		expect(rings(9)).toEqual([4, 5]);
+		expect(rings(13)).toEqual([6, 7]);
+		expect(rings(16)).toEqual([8, 8]);
+		expect(rings(17)).toEqual([5, 6, 6]);
+		expect(rings(24)).toEqual([8, 8, 8]);
+		expect(rings(25)).toEqual([6, 6, 6, 7]);
+	});
+
+	it('sets the choices of a ring between those of the ring inside it', () => {
+		const spots = wheel(12, 20).spots;
+		const angle = ({ x, y }: { x: number; y: number }) => Math.round((Math.atan2(y, x) * 180) / Math.PI);
+
+		// Six and six: the inner ring has the top between two choices, the outer one has a choice at the top.
+		expect(spots.slice(0, 6).map(angle)).toEqual([-120, -60, 0, 60, 120, 180]);
+		expect(spots.slice(6).map(angle)).toEqual([-90, -30, 30, 90, 150, -150]);
+	});
+
+	it('leaves no ring with a lonely choice', () => {
+		for (let count = 9; count <= MAX_CHOICES; count++) {
+			const counts = rings(count);
+			expect(Math.max(...counts) - Math.min(...counts), String(count)).toBeLessThanOrEqual(1);
+			expect(counts.reduce((sum, here) => sum + here, 0), String(count)).toBe(count);
+		}
+	});
+
+	it('keeps the choices apart from each other and from the cell', () => {
+		for (const size of [6, 20, 44, 96]) {
+			for (const count of [2, 5, 8, 9, 20, MAX_CHOICES]) {
+				const { item, spots, reach } = wheel(count, size);
+
+				for (const [at, spot] of spots.entries()) {
+					const fromCentre = Math.hypot(spot.x, spot.y);
+					expect(fromCentre, `${count} of ${size}`).toBeGreaterThanOrEqual(size / 2 + item / 2);
+					expect(fromCentre + item / 2, `${count} of ${size}`).toBeLessThan(reach);
+
+					for (const other of spots.slice(at + 1)) {
+						expect(Math.hypot(spot.x - other.x, spot.y - other.y), `${count} of ${size}`).toBeGreaterThanOrEqual(item);
+					}
+				}
+			}
+		}
+	});
+
+	it('draws a choice no smaller than a finger can pick and no larger than a wheel needs', () => {
+		expect(wheel(3, 6).item).toBe(26);
+		expect(wheel(3, 30).item).toBe(30);
+		expect(wheel(3, 96).item).toBe(44);
+	});
+
+	it('shows no more choices than its limit, and nothing for none', () => {
+		expect(wheel(500, 20).spots).toHaveLength(MAX_CHOICES);
+		expect(wheel(0, 20)).toEqual({ item: 26, reach: 0, spots: [] });
 	});
 });
 

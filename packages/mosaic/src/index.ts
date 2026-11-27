@@ -4,8 +4,7 @@ import { SHAPES, STAGGERABLE } from './layout';
 import type { Shape } from './layout';
 import { MAX_CELLS, MAX_COLUMNS, PATTERNS } from './mosaic';
 import type { Pattern } from './mosaic';
-import { DEFAULT_GAP, DEFAULT_SHAPE, DEFAULT_SIZE, INPUTS, MAX_GAP, MAX_SIZE, MIN_SIZE } from './options';
-import type { Input } from './options';
+import { DEFAULT_GAP, DEFAULT_SHAPE, DEFAULT_SIZE, MAX_GAP, MAX_SIZE, MIN_SIZE } from './options';
 
 // What the form calls each choice. A record has to name every one of them, so a new one cannot be left without a
 // name here.
@@ -26,14 +25,15 @@ const PATTERN_NAMES: Record<Pattern, string> = {
 	hollow: 'Hollow',
 };
 
-const INPUT_NAMES: Record<Input, string> = { cycle: 'Click to cycle', none: 'None' };
-
 /**
  * Mosaic
  *
  * An interface for `json` fields. It draws the cells which the value lists as a cluster of small shapes, each in
  * the colours of its state, and a click moves a cell to the next state. The format of the value is declared in
  * mosaic.ts and described in docs/format.md; options.ts reads the options below for the component.
+ *
+ * There is no option which turns the editing off: a field which is only a reading is a read-only field, which the
+ * field's own settings make it.
  *
  * The id and the option keys are stored in the schema of every project which uses the interface: never rename
  * them. Two keys are longer than they might be, `cellSize` and `cellCount`, because the form passes its own `width`,
@@ -188,16 +188,28 @@ export default defineInterface({
 			},
 		},
 		{
-			field: 'input',
-			name: 'Input Method',
-			type: 'string',
+			field: 'wheel',
+			name: 'Selection Wheel',
+			type: 'boolean',
 			meta: {
 				width: 'half',
-				interface: 'select-dropdown',
-				options: { choices: INPUTS.map((value) => ({ text: INPUT_NAMES[value], value })) },
-				note: 'None: the mosaic is only a reading.',
+				interface: 'boolean',
+				options: { label: 'A long press opens the choices' },
+				note: 'Holding a cell down, or a right click, shows every state around it to pick from.',
 			},
-			schema: { default_value: 'cycle' },
+			schema: { default_value: true },
+		},
+		{
+			field: 'paint',
+			name: 'Paint',
+			type: 'boolean',
+			meta: {
+				width: 'half',
+				interface: 'boolean',
+				options: { label: 'A drag paints the cells it passes' },
+				note: 'Dragging from a cell gives its state to every cell the pointer crosses.',
+			},
+			schema: { default_value: false },
 		},
 		{
 			field: 'legend',

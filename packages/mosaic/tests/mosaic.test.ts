@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CELLS, NEUTRAL, cleanText, cycled, isColor, read, tally } from '../src/mosaic';
+import { MAX_CELLS, NEUTRAL, assigned, cleanText, cycled, isColor, read, tally } from '../src/mosaic';
 import type { Mosaic, Preset } from '../src/mosaic';
 
 const PRESETS: Preset[] = [
@@ -226,6 +226,56 @@ describe('cycled', () => {
 
 	it('stores an object for a value which arrived as text', () => {
 		expect(step(JSON.stringify(value(['ok'])), 0)).toEqual(value(['warn']));
+	});
+});
+
+describe('assigned', () => {
+	const give = (input: unknown, index: number, name: string, presets = PRESETS, count = 0) => assigned(input, drawn(input, presets, count), index, name);
+
+	it('puts a cell into the state which is named', () => {
+		expect(give(value(['ok', 'ok']), 1, 'down')).toEqual(value(['ok', 'down']));
+		expect(give(value([{ use: 'ok', tip: 'Rack 4' }]), 0, 'down')).toEqual(value([{ use: 'down', tip: 'Rack 4' }]));
+	});
+
+	it('changes nothing for the state a cell is in already', () => {
+		expect(give(value(['ok']), 0, 'ok')).toBeNull();
+		expect(give(value([{ use: 'warn' }]), 0, 'warn')).toBeNull();
+		expect(give(null, 0, 'ok', PRESETS, 2)).toBeNull();
+	});
+
+	it('gives only a state of the cycle', () => {
+		expect(give(value(['ok'], { cycle: ['ok', 'warn'] }), 0, 'down')).toBeNull();
+		expect(give(value(['ok']), 0, 'nope')).toBeNull();
+	});
+
+	it('leaves alone a cell which is written out, a locked one and an empty place', () => {
+		const input = value([{ color: '#111' }, { use: 'ok', locked: true }, null]);
+
+		expect(give(input, 0, 'warn')).toBeNull();
+		expect(give(input, 1, 'warn')).toBeNull();
+		expect(give(input, 2, 'warn')).toBeNull();
+	});
+
+	it('stores every cell of an empty field with the first one which is given a state', () => {
+		expect(give(null, 2, 'down', PRESETS, 3)).toEqual(value(['ok', 'ok', 'down']));
+	});
+
+	it('paints onto the value the cell before left, with the mosaic the drag began with', () => {
+		const start = value(['ok', 'ok', 'ok']);
+		const mosaic = drawn(start);
+
+		const first = assigned(start, mosaic, 0, 'down');
+		const second = assigned(first, mosaic, 2, 'down');
+
+		expect(second).toEqual(value(['down', 'ok', 'down']));
+		expect(assigned(second, mosaic, 2, 'down')).toBeNull();
+	});
+
+	it('paints an empty field from its first cell on', () => {
+		const mosaic = drawn(null, PRESETS, 3);
+
+		const first = assigned(null, mosaic, 0, 'warn');
+		expect(assigned(first, mosaic, 1, 'warn')).toEqual(value(['warn', 'warn', 'ok']));
 	});
 });
 

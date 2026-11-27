@@ -48,6 +48,11 @@ const PATTERNS = [
 	{ name: 'hollow', label: 'Hollow', color: '#6644FF', pattern: 'hollow' },
 ];
 
+/** Twelve states, more than one ring of the wheel holds. */
+const TWELVE = ['#E35169', '#F0703C', '#FFA439', '#E8C53A', '#A8D04B', '#2ECDA7', '#27B5B0', '#3399FF', '#3B5FD9', '#6644FF', '#A259D9', '#D94FA5'].map(
+	(color, index) => ({ name: `c${index + 1}`, label: `Colour ${index + 1}`, color }),
+);
+
 const brief = { states: (states) => states.map((state) => `\`${state.name}\``).join(', ') };
 
 const health = (count, seed) => scatter(count, [['ok', 10], ['warn', 2], ['down', 1]], seed);
@@ -79,7 +84,7 @@ export default collection('demo_mosaic', {
 	singleton: true,
 	about:
 		'**Mosaic** draws the cells of a JSON value as a cluster of small shapes, each in the colours of its state. ' +
-		'A click moves a cell to the next state, and Shift with a click to the one before.',
+		'A click moves a cell to the next state, a long press opens every state around it to pick from, and a drag can paint.',
 
 	fields: [
 		group('recipes', 'Recipes', { open: true, icon: 'menu_book', text: 'Click a cell to change its state. The states are set once, in the options of the field.' }, [
@@ -112,8 +117,9 @@ export default collection('demo_mosaic', {
 				value: value(seats(6), { columns: 13 }),
 			}),
 			mosaic('honeycomb', 'A dense honeycomb, as a reading', {
-				note: '1,400 hexagons of 9 pixels. The value brings its own states and is not edited.',
-				options: { shape: 'hexagon', cellSize: 9, gap: 1, input: 'none' },
+				note: '1,400 hexagons of 9 pixels. The value brings its own states, and the field is read-only.',
+				readonly: true,
+				options: { shape: 'hexagon', cellSize: 9, gap: 1 },
 				value: value(scatter(1400, [['used', 60], ['spare', 6], ['hot', 1], ['new', 1]], 3), {
 					shared: {
 						used: { color: '#A259D9', tip: 'In use' },
@@ -125,11 +131,50 @@ export default collection('demo_mosaic', {
 			}),
 			mosaic('heatmap', 'A heatmap of a fixed width', {
 				note: 'The value sets 48 cells to a row, and eight shades as its own states.',
-				options: { cellSize: 12, gap: 1, input: 'none', legend: false },
+				readonly: true,
+				options: { cellSize: 12, gap: 1, legend: false },
 				value: value(heat(48, 10), {
 					columns: 48,
 					shared: Object.fromEntries(SHADES.map((color, index) => [`h${index}`, { color }])),
 				}),
+			}),
+		]),
+
+		group('editing', 'Editing', { icon: 'touch_app', text: 'A click steps to the next state. Hold a cell down, or click it with the right button, for the selection wheel.' }, [
+			mosaic('wheel', 'The selection wheel', {
+				note: 'Three choices stand in a triangle around the cell. Keep the button down, move onto one and let go; or let go at once and click one.',
+				width: 'half',
+				options: { shape: 'hexagon', cellSize: 32, gap: 3, states: HEALTH },
+				brief,
+				value: value(health(18, 21)),
+			}),
+			mosaic('rings', 'A wheel of two rings', {
+				note: 'Twelve states are more than one ring holds, so they stand on two, six on each.',
+				width: 'half',
+				options: { shape: 'circle', cellSize: 28, gap: 4, states: TWELVE },
+				brief,
+				value: value(Array.from({ length: 24 }, (_, index) => TWELVE[index % TWELVE.length].name)),
+			}),
+			mosaic('paint', 'Painting', {
+				note: 'Press on a cell and drag: the cells the pointer crosses take the state of the first one. Pick a state with a click or the wheel, then paint with it.',
+				options: { cellSize: 16, paint: true, states: [...HEALTH, OFF] },
+				brief,
+				value: value([...Array.from({ length: 3 }, () => 'down'), ...Array.from({ length: 3 }, () => 'warn'), ...Array.from({ length: 234 }, () => 'ok')]),
+			}),
+			mosaic('plain', 'Clicks only', {
+				note: 'Without the wheel and the paintbrush, a cell only steps through its states.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 24, wheel: false, states: HEALTH },
+				brief,
+				value: value(health(24, 30)),
+			}),
+			mosaic('reading', 'Read-only', {
+				note: 'A read-only field takes no click, no press and no key.',
+				width: 'half',
+				readonly: true,
+				options: { shape: 'circle', cellSize: 24, gap: 4, states: HEALTH },
+				brief,
+				value: value(health(16, 6)),
 			}),
 		]),
 
@@ -248,14 +293,6 @@ export default collection('demo_mosaic', {
 					'down',
 					'ok',
 				]),
-			}),
-			mosaic('reading', 'Read-only', {
-				note: 'A read-only field takes no click and no key.',
-				width: 'half',
-				readonly: true,
-				options: { shape: 'circle', cellSize: 24, gap: 4, states: HEALTH },
-				brief,
-				value: value(health(16, 6)),
 			}),
 			mosaic('broken', 'A value which is not a mosaic', {
 				note: 'A value which does not follow the format is not drawn, and the notice names the place.',
