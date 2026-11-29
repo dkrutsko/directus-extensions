@@ -380,12 +380,12 @@ export default collection('demo_status_grid', {
 				value: value(patterns(126)),
 			}),
 			...[
-				['square', 'Angles in squares', 'Flat and upright follow the sides, 45 and 135 the corners.'],
-				['hexagon', 'Angles in hexagons', 'The sides stand upright and lean at 30 and 150: there a stripe lies on each side. At 0, 60 and 120 the stripes cross the sides.'],
-				['flat-hexagon', 'Angles in flat hexagons', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 the stripes cross the sides.'],
-				['diamond', 'Angles in diamonds', 'The sides lean at 45 and 135; flat and upright go from corner to corner.'],
-				['triangle', 'Angles in triangles', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 a split halves the triangle.'],
-				['circle', 'Angles in circles', 'A circle has no sides: every angle is as good as another.'],
+				['square', 'Angles in squares', 'Flat and upright follow the sides, 45 and 135 the corners. A square has no other angle: 30 and 60 are drawn at 45, 120 and 150 at 135.'],
+				['hexagon', 'Angles in hexagons', 'The sides stand upright and lean at 30 and 150: there a stripe lies on each side. At 0, 60 and 120 the stripes cross the sides. 45 is drawn at 30 and 135 at 150.'],
+				['flat-hexagon', 'Angles in flat hexagons', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 the stripes cross the sides. 45 is drawn at 60 and 135 at 120.'],
+				['diamond', 'Angles in diamonds', 'The sides lean at 45 and 135; flat and upright go from corner to corner. 30 and 60 are drawn at 45, 120 and 150 at 135.'],
+				['triangle', 'Angles in triangles', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 a split halves the triangle. 45 is drawn at 60 and 135 at 120.'],
+				['circle', 'Angles in circles', 'A circle has no sides: it draws every angle as it is asked for.'],
 			].map(([shape, name, note]) =>
 				grid(`angle_${shape.replace('-', '_')}`, name, {
 					note: `A split and stripes at 0, 30, 45, 60, 90, 120, 135 and 150 degrees, each a state of the value. ${note}`,

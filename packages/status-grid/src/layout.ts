@@ -263,6 +263,48 @@ export const DEFAULT_ANGLE: Record<Shape, { split: number; stripes: number }> = 
 };
 
 /**
+ * The angles a split and stripes can have in a shape: those which run along one of its sides, and those which run
+ * from corner to corner or straight across its sides. A circle has no sides, so it has every angle.
+ */
+export const ANGLES: Record<Shape, { along: readonly number[]; across: readonly number[] } | null> = {
+	square: { along: [0, 90], across: [45, 135] },
+	rounded: { along: [0, 90], across: [45, 135] },
+	circle: null,
+	hexagon: { along: [30, 90, 150], across: [0, 60, 120] },
+	'flat-hexagon': { along: [0, 60, 120], across: [30, 90, 150] },
+	triangle: { along: [0, 60, 120], across: [30, 90, 150] },
+	diamond: { along: [45, 135], across: [0, 90] },
+};
+
+/**
+ * The angle a shape draws for the angle a fill names: the nearest one the shape has. A fill is written for a value
+ * and the shape is set for a field, so a value may name an angle its shape has not, such as 30 degrees in a
+ * square, which is drawn at 45. An angle halfway between two goes to the one along a side: 45 degrees in a hexagon
+ * is drawn at 30 and 135 at 150, so two which mirror each other still do.
+ */
+export function aligned(shape: Shape, angle: number | null): number | null {
+	const angles = ANGLES[shape];
+	if (angle === null || !Number.isFinite(angle)) return null;
+
+	const turn = ((angle % 180) + 180) % 180;
+	if (!angles) return turn;
+
+	let nearest = turn;
+	let least = Infinity;
+
+	for (const candidate of [...angles.along, ...angles.across]) {
+		const apart = Math.min(Math.abs(turn - candidate), 180 - Math.abs(turn - candidate));
+
+		if (apart < least - 1e-9) {
+			nearest = candidate;
+			least = apart;
+		}
+	}
+
+	return nearest;
+}
+
+/**
  * How many fields of a checkerboard lie along one side of a shape. A square has that many rows and columns. A
  * hexagon is cut into triangles, that many along each of its sides, and a triangle into smaller ones.
  */
@@ -348,7 +390,8 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
  * the smallest size to the largest; below about 10 pixels stripes run together, which the README says.
  *
  * `angle` turns the split and the stripes: degrees as a protractor reads them, from 0 up to 180. Without one, both
- * have the angle of the shape (`DEFAULT_ANGLE`). Any angle is drawn as it is asked for.
+ * have the angle of the shape (`DEFAULT_ANGLE`). One the shape does not have is drawn at the nearest it has
+ * (`aligned`); only a circle draws any angle as it is asked for.
  *
  * **A split** is cut through the centre. Its second colour is the half below the line, or to the right of a line
  * which stands upright.
@@ -362,10 +405,13 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
  *   the other one, turned over.
  * - Where they run along no side, the shape ends in a corner on both sides of them. A stripe then passes through
  *   the middle between the two corners, and the others follow at the same distance: three across a square from
- *   corner to corner, with the tips of two more in the corners.
+ *   corner to corner, with the tips of two more in the corners. The layout is worked out from the corners of the
+ *   shape, whatever the angle, so it does not depend on the list of angles a shape has.
  * - A circle has three stripes at any angle.
  */
-export function marks(shape: Shape, size: number, flipped = false, angle: number | null = null): Marks {
+export function marks(shape: Shape, size: number, flipped = false, asked: number | null = null): Marks {
+	const angle = aligned(shape, asked);
+
 	// The largest circle around the centre which stays inside the outline.
 	const inside =
 		shape === 'triangle' ? size / (2 * ROOT3) : shape === 'diamond' ? size / (2 * ROOT2) : shape === 'flat-hexagon' ? (size * ROOT3) / 4 : size / 2;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHECKS, DEFAULT_ANGLE, MAX_CHOICES, SHAPES, checker, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
+import { ANGLES, CHECKS, DEFAULT_ANGLE, MAX_CHOICES, SHAPES, aligned, checker, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
 import type { Tiling } from '../src/layout';
 
 const tiling = (over: Partial<Tiling> = {}): Tiling => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
@@ -313,7 +313,10 @@ describe('marks', () => {
 
 	it('gives the second colour of a split the lower half, or the right one of a line which stands upright', () => {
 		for (const shape of SHAPES) {
-			for (const angle of [0, 10, 30, 45, 60, 89, 91, 120, 135, 150, 179]) {
+			// Every angle the shape has but the upright one, and for a circle some of its own.
+			const angles = ANGLES[shape];
+
+			for (const angle of angles ? [...angles.along, ...angles.across].filter((one) => one !== 90) : [0, 10, 30, 45, 60, 89, 91, 120, 135, 150, 179]) {
 				// The far corners of the part are well on its side of the line: the middle between them is below the centre.
 				const [, , third, fourth] = corners(marks(shape, 20, false, angle).split);
 				expect((third![1] + fourth![1]) / 2, `${shape} at ${angle}`).toBeGreaterThan(0);
@@ -323,6 +326,34 @@ describe('marks', () => {
 			expect((third![0] + fourth![0]) / 2, shape).toBeGreaterThan(0);
 			expect((third![1] + fourth![1]) / 2, shape).toBeCloseTo(0, 5);
 		}
+	});
+
+	it('draws an angle the shape has not at the nearest one it has', () => {
+		// A square has flat, upright and the two from corner to corner.
+		expect([0, 30, 45, 60, 90, 120, 135, 150].map((angle) => aligned('square', angle))).toEqual([0, 45, 45, 45, 90, 135, 135, 135]);
+		expect([10, 80, 100, 170, 179].map((angle) => aligned('rounded', angle))).toEqual([0, 90, 90, 0, 0]);
+		expect([0, 30, 45, 60, 90, 120, 135, 150].map((angle) => aligned('diamond', angle))).toEqual([0, 45, 45, 45, 90, 135, 135, 135]);
+
+		// The hexagons and the triangle have every 30 degrees. Halfway between two, the one along a side wins, so
+		// the two diagonals of a square stay mirrors of each other.
+		expect([0, 30, 60, 90, 120, 150].map((angle) => aligned('hexagon', angle))).toEqual([0, 30, 60, 90, 120, 150]);
+		expect([45, 135].map((angle) => aligned('hexagon', angle))).toEqual([30, 150]);
+		expect([45, 135].map((angle) => aligned('flat-hexagon', angle))).toEqual([60, 120]);
+		expect([45, 135].map((angle) => aligned('triangle', angle))).toEqual([60, 120]);
+		expect([40, 50, 14, 16].map((angle) => aligned('hexagon', angle))).toEqual([30, 60, 0, 30]);
+		expect([22.5, 67.5].map((angle) => aligned('square', angle))).toEqual([0, 90]);
+		expect([22.5, 67.5].map((angle) => aligned('diamond', angle))).toEqual([45, 45]);
+
+		// A circle has every angle, and no angle stays none.
+		expect(aligned('circle', 77)).toBe(77);
+		expect(aligned('circle', 200)).toBe(20);
+		expect(aligned('square', null)).toBeNull();
+
+		// What is drawn is what the nearest angle draws.
+		expect(marks('square', 30, false, 30)).toEqual(marks('square', 30, false, 45));
+		expect(marks('hexagon', 30, false, 45)).toEqual(marks('hexagon', 30, false, 30));
+		expect(marks('flat-hexagon', 30, false, 135)).toEqual(marks('flat-hexagon', 30, false, 120));
+		expect(marks('triangle', 30, true, 45)).toEqual(marks('triangle', 30, true, 60));
 	});
 
 	it('runs the stripes at the angle it is given', () => {

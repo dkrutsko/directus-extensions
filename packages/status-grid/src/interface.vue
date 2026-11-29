@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { MAX_CHOICES, columnsThatFit, frame, marks, neighbour, outline, reach, wheel as wheelOf } from './layout';
+import { MAX_CHOICES, aligned, columnsThatFit, frame, marks, neighbour, outline, reach, wheel as wheelOf } from './layout';
 import { SCALE_STEP, assigned, dragged, read, scaled, sizeText, tally } from './grid';
 import type { Fill } from './grid';
 import { readOptions } from './options';
@@ -187,7 +187,9 @@ const drawing = computed(() => {
 	const tiles = new Map<string, Tile>();
 
 	function tileOf(fill: Fill, flipped: boolean): string {
-		const key = `${fill.pattern} ${fill.color} ${fill.accent ?? ''} ${fill.angle ?? ''} ${flipped ? 1 : 0}`;
+		// The angle as the shape draws it: two which are drawn alike are one look.
+		const angle = aligned(tiling.shape, fill.angle);
+		const key = `${fill.pattern} ${fill.color} ${fill.accent ?? ''} ${angle ?? ''} ${flipped ? 1 : 0}`;
 		let tile = tiles.get(key);
 
 		if (!tile) {
@@ -196,7 +198,7 @@ const drawing = computed(() => {
 				fill,
 				outline: flipped ? shapes.value.flipped : shapes.value.upright,
 				clip: `url(#${uid}-c${flipped ? 1 : 0})`,
-				marks: shapes.value.marks(flipped, fill.angle),
+				marks: shapes.value.marks(flipped, angle),
 			};
 			tiles.set(key, tile);
 		}

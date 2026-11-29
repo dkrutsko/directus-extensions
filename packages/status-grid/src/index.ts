@@ -28,8 +28,8 @@ const PATTERN_NAMES: Record<Pattern, string> = {
 };
 
 // The angles the form offers for a split and for stripes: those which follow a side or a corner of one of the
-// shapes. A row of States does not know the shape of its field, so the list is the same for all of them; a value
-// can name any other angle.
+// shapes. A row of States does not know the shape of its field, so the list is the same for all of them, and a
+// shape draws an angle it does not have at the nearest one it has: 30 degrees in a square is drawn at 45.
 const ANGLES: { text: string; value: number }[] = [
 	{ text: '0\u00b0 (flat)', value: 0 },
 	{ text: '30\u00b0', value: 30 },
@@ -208,7 +208,7 @@ export default defineInterface({
 								width: 'half',
 								interface: 'select-dropdown',
 								options: { choices: ANGLES, allowNone: true, placeholder: 'That of the shape' },
-								note: 'Which way a split is cut and stripes run. Empty: from corner to corner, or along a side.',
+								note: 'Which way a split is cut and stripes run. Drawn at the nearest angle the shape of the field has.',
 								hidden: true,
 								conditions: [{ name: 'A pattern with a direction', rule: { pattern: { _in: ['split', 'stripes'] } }, hidden: false }],
 							},
