@@ -220,7 +220,7 @@ export default defineInterface({
 							meta: {
 								width: 'half',
 								interface: 'select-color',
-								note: 'Behind a cell of this state which is drawn smaller than its place. Empty: that of the field.',
+								note: 'Behind a cell of this state: around one which is drawn smaller, and through a tint. Empty: that of the field.',
 							},
 						},
 						{
@@ -307,7 +307,7 @@ export default defineInterface({
 			meta: {
 				width: 'half-right',
 				interface: 'select-color',
-				note: 'Behind a cell which is drawn smaller than its place, so its place still shows. Empty: none.',
+				note: 'Behind every cell: it shows around a cell which is drawn smaller than its place, and through a tint. Empty: none.',
 			},
 		},
 		// The texts around the size of a cell in its tooltip, as the Meter of this repository has them around its

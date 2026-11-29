@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { MAX_CHOICES, aligned, columnsThatFit, frame, marks, neighbour, outline, reach, wheel as wheelOf } from './layout';
-import { SCALE_STEP, assigned, dragged, read, scaled, sizeText, tally } from './grid';
+import { SCALE_STEP, assigned, dragged, read, scaled, seeThrough, sizeText, tally } from './grid';
 import type { Fill } from './grid';
 import { readOptions } from './options';
 
@@ -11,7 +11,8 @@ import { readOptions } from './options';
  * One SVG drawing. Every look a cell can have (a fill, and for triangles the way it points) is drawn once, in
  * `<defs>`, and each cell is a `<use>` of one of them at its place, so a status grid of some thousand cells is some
  * thousand elements and no more. A cell which is drawn smaller than its place is two elements: the outline of the
- * place, which is what the pointer meets and what the keys focus, and the look, scaled around the centre.
+ * place, which is what the pointer meets and what the keys focus, and the look, scaled around the centre. So is a
+ * cell whose background shows through it.
  *
  * **States are painted.** One of the states is picked as the brush. A click then gives a cell that state, and so
  * do Enter and Space, and a drag gives it to every cell it passes, the first one included. Without a brush a click
@@ -56,9 +57,9 @@ import { readOptions } from './options';
  * - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer as
  *   theirs does where the field can be changed, and to the focus of the keys alone: a click must not light it. A notice stands without the box. The width the
  *   cells may take is that of the element inside the box (`root`), which has no padding of its own.
- * - A cell which is smaller than its place is the outline of the place with the look in it. That outline has no
- *   fill of its own: it takes the one of the cell (`fill` is inherited into what a `<use>` draws), which is
- *   see-through unless the cell has a background.
+ * - A cell which is smaller than its place, or which has a background that shows through it, is the outline of
+ *   the place with the look in it. That outline has no fill of its own: it takes the one of the cell (`fill` is
+ *   inherited into what a `<use>` draws), which is see-through unless the cell has a background.
  * - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
  *   margin, leaves room for the focus ring of a cell at the edge.
  * - The focus ring is a path of its own in the outline of the cell, on a wider line in the colour of the page, so
@@ -232,17 +233,23 @@ const drawing = computed(() => {
 		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix) : null;
 		const look = tileOf(cell.fill, place.flipped);
 
+		// The background is behind the cell at any size. It is left out only where none of it would show: behind a
+		// cell at its full size which is not see-through. Drawn there, it would edge the cell with a faint line.
+		const background = cell.background !== null && (!whole || seeThrough(cell.fill)) ? cell.background : null;
+
+		// A cell at its full size, with nothing behind it, is its look. Any other is the outline of its place, in
+		// the colour of its background, with the look in it.
+		const seated = !whole || background !== null;
+
 		cells.push({
 			index,
 			x: place.x,
 			y: place.y,
 			flipped: place.flipped,
-			// A cell at its full size is its look. A smaller one is the outline of its place with the look in it.
-			href: whole ? look : `#${uid}-h${place.flipped ? 1 : 0}`,
-			look: whole || cell.scale <= 0 ? null : look,
+			href: seated ? `#${uid}-h${place.flipped ? 1 : 0}` : look,
+			look: !seated || cell.scale <= 0 ? null : look,
 			scale: cell.scale,
-			// The background shows around a cell which is smaller than its place, and nowhere else.
-			background: whole ? null : cell.background,
+			background,
 			tip: cell.tip,
 			size,
 			label: `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}`,

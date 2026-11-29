@@ -75,7 +75,7 @@ test.beforeAll(async ({ api }) => {
 			backed: {
 				version: 1,
 				data: {
-					cells: ['ok', { use: 'ok', scale: 0.5 }, { use: 'lit', scale: 0.5 }, { use: 'ok', scale: 0.5, background: '#112233' }, { use: 'ok', scale: 0.5, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 0.5 }],
+					cells: ['ok', { use: 'ok', scale: 0.5 }, { use: 'lit', scale: 0.5 }, { use: 'ok', scale: 0.5, background: '#112233' }, { use: 'ok', scale: 0.5, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 0.5 }, { color: { type: 'hollow', colors: '#6644FF' } }, { color: '#6644FF80' }],
 				},
 			},
 			seven: { version: 1, data: { cells: ['s1', 's2', 's3'] } },
@@ -737,7 +737,7 @@ test('a cell which is smaller than its place shows its background: that of the f
 	const backed = field(page, 'backed');
 	const fill = (index: number) => cell(page, 'backed', index).evaluate((element) => getComputedStyle(element).fill);
 
-	// A cell at its full size shows none: it covers its place.
+	// A cell at its full size which is not see-through has none drawn: it covers its place.
 	expect(await fill(0)).toBe('rgba(0, 0, 0, 0)');
 	// A smaller one shows the background of the field, or the one of its state, or its own. `null` takes it away.
 	expect(await fill(1)).toBe('rgb(221, 221, 221)');
@@ -747,7 +747,13 @@ test('a cell which is smaller than its place shows its background: that of the f
 	// A cell at nothing is its place alone, and a cell which is written out has the background of the field too.
 	expect(await fill(5)).toBe('rgb(221, 221, 221)');
 	expect(await fill(6)).toBe('rgb(221, 221, 221)');
-	await expect(backed.locator('.sg-look')).toHaveCount(5);
+
+	// A cell at its full size which is see-through has its background behind it: a pattern of one colour, whose
+	// second is a tint, and a colour with an alpha. Its look is drawn over its place at the full size.
+	expect(await fill(7)).toBe('rgb(221, 221, 221)');
+	expect(await fill(8)).toBe('rgb(221, 221, 221)');
+	await expect(backed.locator('.sg-cell[data-index="7"] + .sg-look')).toHaveAttribute('transform', /scale\(1\)$/);
+	await expect(backed.locator('.sg-look')).toHaveCount(7);
 
 	// The place is as large as a cell, whatever the size of the look in it.
 	const box = (await cell(page, 'backed', 1).boundingBox())!;
@@ -761,6 +767,15 @@ test('a cell which is smaller than its place shows its background: that of the f
 	await page.mouse.move(from.x - 60, from.y, { steps: 5 });
 	await page.mouse.up();
 	await expect.poll(() => fill(0)).toBe('rgb(221, 221, 221)');
+
+	// The see-through cell keeps its background from the full size down: it does not come in with the first step.
+	const tinted = await middle(page, 'backed', 7);
+	await page.mouse.move(tinted.x, tinted.y);
+	await page.mouse.down();
+	await page.mouse.move(tinted.x - 30, tinted.y, { steps: 3 });
+	await page.mouse.up();
+	await expect(backed.locator('.sg-cell[data-index="7"] + .sg-look')).toHaveAttribute('transform', /scale\(0\.8\)$/);
+	expect(await fill(7)).toBe('rgb(221, 221, 221)');
 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.data.cells[0]).toEqual({ use: 'ok', scale: 0.52 });

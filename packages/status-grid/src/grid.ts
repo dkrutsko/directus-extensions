@@ -39,8 +39,8 @@ export interface Cell {
 	fill: Fill;
 	tip: string | null;
 	/**
-	 * The colour of the place of the cell, which shows around a cell that is drawn smaller than its place. `null`:
-	 * none.
+	 * The colour of the place of the cell, behind the cell: it shows around a cell that is drawn smaller than its
+	 * place, and through a cell which is see-through. `null`: none.
 	 */
 	background: string | null;
 	/** The name of the shared cell this one names, which is its state. `null` for a cell which is written out. */
@@ -90,6 +90,19 @@ const THEME = /^var\(--theme--[a-z0-9-]+\)$/;
 /** A hex colour or a variable of the theme, and nothing else: the string goes into a style as it is. */
 export function isColor(value: unknown): value is string {
 	return typeof value === 'string' && (HEX.test(value) || THEME.test(value));
+}
+
+const SHEER = /^#(?:[0-9a-f]{4}|[0-9a-f]{8})$/i;
+
+/**
+ * Whether a fill lets what is behind the cell show through it: a pattern of one colour, whose second is a tint,
+ * or a hex colour which is written with an alpha. A colour of the theme is taken to be solid.
+ *
+ * A cell at its full size which is not see-through covers its background, so the background need not be drawn.
+ */
+export function seeThrough(fill: Fill): boolean {
+	if (fill.pattern !== 'solid' && fill.accent === null) return true;
+	return SHEER.test(fill.color) || (fill.accent !== null && SHEER.test(fill.accent));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

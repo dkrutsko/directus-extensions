@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CELLS, NEUTRAL, assigned, cleanText, dragged, isColor, read, scaled, sizeText, tally } from '../src/grid';
+import { MAX_CELLS, NEUTRAL, assigned, cleanText, dragged, isColor, read, scaled, seeThrough, sizeText, tally } from '../src/grid';
 import type { StatusGrid, Preset } from '../src/grid';
 
 const PRESETS: Preset[] = [
@@ -476,6 +476,35 @@ describe('scaled', () => {
 
 		expect(scaled(first, grid, 0, 0.6)).toEqual({ version: 1, stamp: 'kept', data: { columns: 2, cells: [{ use: 'ok', scale: 0.6 }, 'ok'] } });
 		expect(start.data.cells[0]).toBe('ok');
+	});
+});
+
+describe('seeThrough', () => {
+	const fill = (color: unknown) => {
+		const reading = read({ version: 1, data: { cells: [{ color }] } });
+		if (!reading.ok || !reading.grid) throw new Error('not read');
+		return reading.grid.cells[0]!.fill;
+	};
+
+	it('is a pattern of one colour, whose second is a tint', () => {
+		for (const type of ['split', 'dot', 'stripes', 'checker', 'hollow']) {
+			expect(seeThrough(fill({ type, colors: '#111111' })), type).toBe(true);
+			expect(seeThrough(fill({ type, colors: ['#111111', '#222222'] })), type).toBe(false);
+		}
+	});
+
+	it('is a hex colour with an alpha, the first or the second', () => {
+		expect(seeThrough(fill('#11111180'))).toBe(true);
+		expect(seeThrough(fill('#1118'))).toBe(true);
+		expect(seeThrough(fill({ type: 'split', colors: ['#111111', '#22222280'] }))).toBe(true);
+	});
+
+	it('is not a solid colour, a colour of the theme or a solid cell with a second colour', () => {
+		expect(seeThrough(fill('#111111'))).toBe(false);
+		expect(seeThrough(fill('#111'))).toBe(false);
+		expect(seeThrough(fill('var(--theme--primary)'))).toBe(false);
+		expect(seeThrough(fill({ type: 'solid', colors: ['#111111', '#22222280'] }))).toBe(false);
+		expect(seeThrough(fill(null))).toBe(false);
 	});
 });
 

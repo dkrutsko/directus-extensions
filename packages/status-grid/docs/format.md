@@ -56,7 +56,7 @@ An entry of `cells` is one of three things:
   |---|---|---|
   | `use` | string | The name of a shared cell to start from. It is the state of the cell. |
   | `color` | string or object | The [colour](#colours) of the cell, or a pattern of one colour or two. |
-  | `background` | string | The [colour](#colours) of the cell's place, which shows around a cell that is drawn smaller than its place. See [the background of a cell](#the-background-of-a-cell). |
+  | `background` | string | The [colour](#colours) of the cell's place, behind the cell: it shows around a cell that is drawn smaller than its place, and through a see-through one. See [the background of a cell](#the-background-of-a-cell). |
   | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
   | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
   | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
@@ -102,7 +102,7 @@ A pattern:
 { "type": "stripes", "colors": "#E35169" }
 ```
 
-**With one colour, a faint tint of it takes the place of the second:** the other half of a split, the dot, the stripes, every second field of a checkerboard, the inside of a hollow cell. The tint is see-through, so it shows what lies behind the cell, which is the form or the cell's [background](#the-background-of-a-cell). No colour and more than two are rejected.
+**With one colour, a faint tint of it takes the place of the second:** the other half of a split, the dot, the stripes, every second field of a checkerboard, the inside of a hollow cell. The tint is see-through, so it shows what lies behind the cell: the cell's [background](#the-background-of-a-cell) where it has one, and the form where it has none. No colour and more than two are rejected.
 
 Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripes and a checkerboard run together into a blend; the others still read.
 
@@ -139,7 +139,12 @@ So every shape but the triangle has four: flat, upright and two which lean.
 
 ## The background of a cell
 
-`background` is one [colour](#colours), not a pattern. It fills the place of the cell, in the shape of a cell at its full size, and the cell is drawn over it. So **it shows only around a cell which is smaller than its place**, one with a `scale` below 1, where it keeps the place in sight; a cell at `scale` 0 is its background alone. A cell at its full size shows none, not through a tint either.
+`background` is one [colour](#colours), not a pattern. It fills the place of the cell, in the shape of a cell at its full size, and the cell is drawn over it, at any size. So **it shows wherever the cell does not cover it:**
+
+- around a cell which is smaller than its place, one with a `scale` below 1, where it keeps the place in sight. A cell at `scale` 0 is its background alone.
+- through a cell which is see-through, at its full size too: a pattern of one colour, whose second is a tint, and a hex colour written with an alpha (`#RRGGBBAA`). The tint is then a tint over the background, and stays the same as the cell is made smaller.
+
+A cell at its full size in solid colours covers its background.
 
 It is handed down like every other field of a cell, and each step can set another or take it away with `null`:
 
