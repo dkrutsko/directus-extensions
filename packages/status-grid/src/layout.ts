@@ -174,6 +174,34 @@ function polygon(corners: number, radius: number, start: number): [number, numbe
 	});
 }
 
+/**
+ * The corners of one cell around its centre, in the order of its outline. A circle has none, and a rounded square
+ * has those of the square it is cut from.
+ */
+function cornersOf(shape: Shape, size: number, flipped: boolean): [number, number][] | null {
+	const half = size / 2;
+
+	switch (shape) {
+		case 'circle':
+			return null;
+		case 'hexagon':
+			return polygon(6, size / ROOT3, -90);
+		case 'flat-hexagon':
+			return polygon(6, half, 0);
+		case 'triangle':
+			return polygon(3, size / ROOT3, flipped ? 90 : -90);
+		case 'diamond':
+			return polygon(4, half, -90);
+		default:
+			return [
+				[-half, -half],
+				[half, -half],
+				[half, half],
+				[-half, half],
+			];
+	}
+}
+
 /** The outline of one cell as the `d` of an SVG path, around the centre the cell is placed by. */
 export function outline(shape: Shape, size: number, flipped = false): string {
 	const half = size / 2;
@@ -192,21 +220,8 @@ export function outline(shape: Shape, size: number, flipped = false): string {
 				`H${-inner}A${r} ${r} 0 0 1 ${-h} ${inner}V${-inner}A${r} ${r} 0 0 1 ${-inner} ${-h}Z`
 			);
 		}
-		case 'hexagon':
-			return points(polygon(6, size / ROOT3, -90));
-		case 'flat-hexagon':
-			return points(polygon(6, half, 0));
-		case 'triangle':
-			return points(polygon(3, size / ROOT3, flipped ? 90 : -90));
-		case 'diamond':
-			return points(polygon(4, half, -90));
 		default:
-			return points([
-				[-half, -half],
-				[half, -half],
-				[half, half],
-				[-half, half],
-			]);
+			return points(cornersOf(shape, size, flipped) ?? []);
 	}
 }
 
@@ -216,6 +231,8 @@ export interface Marks {
 	/** The lines of the stripes, before they are cut to the outline, and how thick they are drawn. */
 	stripes: string;
 	stripeWidth: number;
+	/** The fields of a checkerboard which are in the second colour, before they are cut to the outline. */
+	checker: string;
 	/** The radius of the dot. */
 	dot: number;
 	/** How thick the line of a hollow cell is. It is drawn twice as thick and cut to the outline, so it lies inside. */
@@ -223,8 +240,9 @@ export interface Marks {
 }
 
 /**
- * The direction of the line which splits a cell in two, and of its stripes, in degrees (0 is to the right, -90 is
- * up), so that both follow the shape and do not cut across it at an angle of their own.
+ * The angle of the line which splits a cell in two, and of its stripes, where a fill names none. In degrees as a
+ * protractor reads them: 0 lies flat, 45 rises to the right, 90 stands upright, 135 rises to the left. Both follow
+ * the shape and do not cut across it at an angle of their own.
  *
  * - **A split runs from corner to corner.** In a hexagon that line is also parallel to two of its sides. A diamond
  *   is split between its top and its bottom corner. A triangle has no corner opposite a corner, so it is split
@@ -234,28 +252,120 @@ export interface Marks {
  *   (a side of the one which points up and of the one which points down alike), 45 in a diamond. A square and a
  *   circle have none, so their stripes follow the split, from corner to corner.
  */
-const LEAN: Record<Shape, { split: number; stripes: number }> = {
-	square: { split: -45, stripes: -45 },
-	rounded: { split: -45, stripes: -45 },
-	circle: { split: -45, stripes: -45 },
-	hexagon: { split: -30, stripes: -30 },
-	'flat-hexagon': { split: -60, stripes: -60 },
-	triangle: { split: -90, stripes: -60 },
-	diamond: { split: -90, stripes: -45 },
+export const DEFAULT_ANGLE: Record<Shape, { split: number; stripes: number }> = {
+	square: { split: 45, stripes: 45 },
+	rounded: { split: 45, stripes: 45 },
+	circle: { split: 45, stripes: 45 },
+	hexagon: { split: 30, stripes: 30 },
+	'flat-hexagon': { split: 60, stripes: 60 },
+	triangle: { split: 90, stripes: 60 },
+	diamond: { split: 90, stripes: 45 },
 };
+
+/**
+ * How many fields of a checkerboard lie along one side of a shape. A square has that many rows and columns. A
+ * hexagon is cut into triangles, that many along each of its sides, and a triangle into smaller ones.
+ */
+export const CHECKS: Record<Shape, number> = {
+	square: 3,
+	rounded: 3,
+	circle: 3,
+	diamond: 3,
+	hexagon: 2,
+	'flat-hexagon': 2,
+	triangle: 3,
+};
+
+/**
+ * The fields of a checkerboard which are in the second colour, with `checks` fields along a side. It follows the
+ * sides of the shape, so it has one direction and takes no angle.
+ *
+ * - A square, a rounded square and a circle have rows and columns, the field at the top left in the first colour.
+ * - A diamond has the same board, turned on its corner with it.
+ * - A hexagon has no board of squares which follows six sides: it is cut into triangles along its sides, each in
+ *   the other colour than its neighbours. With one field along a side these are the six which meet in the middle,
+ *   with two there are 24.
+ * - A triangle is cut into smaller triangles, and those which point the other way are in the second colour.
+ */
+export function checker(shape: Shape, size: number, flipped = false, checks = CHECKS[shape]): string {
+	const count = Math.max(1, Math.floor(checks));
+	const fields: [number, number][][] = [];
+
+	if (shape === 'hexagon' || shape === 'flat-hexagon') {
+		// The triangles of the lattice whose points are the corners and the centre of a hexagon with a corner to the
+		// right, which a flat hexagon is. The other hexagon is that one turned by 30 degrees.
+		const radius = shape === 'hexagon' ? size / ROOT3 : size / 2;
+		const side = radius / count;
+		const inside = (radius * ROOT3) / 2;
+		const turn = shape === 'hexagon' ? Math.PI / 6 : 0;
+		const at = (i: number, j: number): [number, number] => [side * (i + j / 2), (side * j * ROOT3) / 2];
+
+		for (let i = -2 * count; i < 2 * count; i++) {
+			for (let j = -2 * count; j < 2 * count; j++) {
+				const field = [at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+				const x = (field[0]![0] + field[1]![0] + field[2]![0]) / 3;
+				const y = (field[0]![1] + field[1]![1] + field[2]![1]) / 3;
+
+				// Its middle lies within the three pairs of sides.
+				if (Math.max(Math.abs(y), Math.abs((x * ROOT3) / 2 + y / 2), Math.abs((x * ROOT3) / 2 - y / 2)) >= inside) continue;
+
+				fields.push(field.map(([px, py]): [number, number] => [px * Math.cos(turn) - py * Math.sin(turn), px * Math.sin(turn) + py * Math.cos(turn)]));
+			}
+		}
+	} else if (shape === 'triangle') {
+		const [a, b, c] = cornersOf(shape, size, flipped) as [[number, number], [number, number], [number, number]];
+		const at = (i: number, j: number): [number, number] => [
+			a[0] + ((b[0] - a[0]) * i + (c[0] - a[0]) * j) / count,
+			a[1] + ((b[1] - a[1]) * i + (c[1] - a[1]) * j) / count,
+		];
+
+		for (let i = 0; i < count; i++) {
+			for (let j = 0; i + j < count - 1; j++) fields.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+		}
+	} else {
+		// A board over the square, or over the square a diamond is: that one is turned by 45 degrees afterwards.
+		const turned = shape === 'diamond';
+		const board = turned ? size / ROOT2 : size;
+		const step = board / count;
+		const place = ([x, y]: [number, number]): [number, number] => (turned ? [(x - y) / ROOT2, (x + y) / ROOT2] : [x, y]);
+
+		for (let row = 0; row < count; row++) {
+			for (let column = 0; column < count; column++) {
+				if ((row + column) % 2 === 0) continue;
+
+				const left = -board / 2 + column * step;
+				const top = -board / 2 + row * step;
+				fields.push([place([left, top]), place([left + step, top]), place([left + step, top + step]), place([left, top + step])]);
+			}
+		}
+	}
+
+	return fields.map(points).join('');
+}
 
 /**
  * What the patterns draw over a cell of a shape. All of it scales with the cell, so a pattern keeps its look from
  * the smallest size to the largest; below about 10 pixels stripes run together, which the README says.
  *
- * The second colour of a split is the half below or to the right of the line. Stripes are as thick as the gaps
- * between them. Where they run along a side, a stripe lies on that side, so the pattern ends where the shape does
- * and not in a strip of the first colour: four stripes and three gaps cross a hexagon and a diamond from side to
- * side, and a triangle from its side to the corner across. A triangle which points down has that side across from
- * where the one which points up has it, so its stripes are those of the other one, turned over. A square and a
- * circle have no such side: there three stripes pass through the middle.
+ * `angle` turns the split and the stripes: degrees as a protractor reads them, from 0 up to 180. Without one, both
+ * have the angle of the shape (`DEFAULT_ANGLE`). Any angle is drawn as it is asked for.
+ *
+ * **A split** is cut through the centre. Its second colour is the half below the line, or to the right of a line
+ * which stands upright.
+ *
+ * **Stripes** are as thick as the gaps between them, and laid out by how the shape lies across them:
+ *
+ * - Where they run along a side, a stripe lies on that side, so the pattern ends where the shape does and not in a
+ *   strip of the first colour. Four stripes and three gaps share the way to the side or the corner across: they
+ *   cross a hexagon and a diamond from side to side, and a triangle from its side to the corner across. A triangle
+ *   which points down has that side across from where the one which points up has it, so its stripes are those of
+ *   the other one, turned over.
+ * - Where they run along no side, the shape ends in a corner on both sides of them. A stripe then passes through
+ *   the middle between the two corners, and the others follow at the same distance: three across a square from
+ *   corner to corner, with the tips of two more in the corners.
+ * - A circle has three stripes at any angle.
  */
-export function marks(shape: Shape, size: number, flipped = false): Marks {
+export function marks(shape: Shape, size: number, flipped = false, angle: number | null = null): Marks {
 	// The largest circle around the centre which stays inside the outline.
 	const inside =
 		shape === 'triangle' ? size / (2 * ROOT3) : shape === 'diamond' ? size / (2 * ROOT2) : shape === 'flat-hexagon' ? (size * ROOT3) / 4 : size / 2;
@@ -263,10 +373,14 @@ export function marks(shape: Shape, size: number, flipped = false): Marks {
 	// Far enough to reach over any cell from any line through it.
 	const far = size * 2;
 
-	const along = (degrees: number): [number, number] => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+	// The direction of a line at an angle: on a screen, up is the lesser y.
+	const along = (degrees: number): [number, number] => [Math.cos((-degrees * Math.PI) / 180), Math.sin((-degrees * Math.PI) / 180)];
 
-	// The half of the plane to the right of the line, seen along it: below it for a line which rises to the right.
-	const [sx, sy] = along(LEAN[shape].split);
+	// The half of the plane to the right of the line, seen along it. The line is taken in the direction which puts
+	// that half below it, or to its right where it stands upright.
+	let [sx, sy] = along(angle ?? DEFAULT_ANGLE[shape].split);
+	if (sx < -1e-9 || (Math.abs(sx) <= 1e-9 && sy > 0)) [sx, sy] = [-sx, -sy];
+
 	const split = points([
 		[-far * sx, -far * sy],
 		[far * sx, far * sy],
@@ -274,22 +388,34 @@ export function marks(shape: Shape, size: number, flipped = false): Marks {
 		[-far * sx - far * sy, -far * sy + far * sx],
 	]);
 
-	// How far the shape reaches across its stripes, from a side they run along to the side or the corner across,
-	// and how far from the centre that side is. Four stripes and three gaps share the way.
-	const across =
-		shape === 'hexagon'
-			? size
-			: shape === 'diamond'
-				? size / ROOT2
-				: shape === 'triangle' || shape === 'flat-hexagon'
-					? (size * ROOT3) / 2
-					: null;
-	const thick = across === null ? size / 6 : across / 7;
-	const period = thick * 2;
-	const edge = shape === 'triangle' ? inside : (across ?? 0) / 2;
-	const first = across === null ? 0 : (shape === 'triangle' && flipped ? 1 : -1) * (edge - thick / 2);
+	// How far the shape reaches across its stripes, to both sides of its centre, and whether it ends there in a
+	// side which the stripes run along or in a corner.
+	const [dx, dy] = along(angle ?? DEFAULT_ANGLE[shape].stripes);
+	const corners = cornersOf(shape, size, flipped);
 
-	const [dx, dy] = along(LEAN[shape].stripes);
+	let thick = size / 6;
+	let first = 0;
+
+	if (corners) {
+		const across = corners.map(([x, y]) => -x * dy + y * dx);
+		const low = Math.min(...across);
+		const high = Math.max(...across);
+		const close = size * 1e-6;
+		const lowSide = across.filter((value) => value - low < close).length > 1;
+		const highSide = across.filter((value) => high - value < close).length > 1;
+
+		if (lowSide || highSide) {
+			// Four stripes and three gaps share the way, the first stripe on the side.
+			thick = (high - low) / 7;
+			first = lowSide ? low + thick / 2 : high - thick / 2;
+		} else {
+			// As thick as across a square from corner to corner, where it is a sixth of the side.
+			thick = (high - low) / (6 * ROOT2);
+			first = (low + high) / 2;
+		}
+	}
+
+	const period = thick * 2;
 	const lines: string[] = [];
 
 	for (let line = -5; line <= 5; line++) {
@@ -303,6 +429,7 @@ export function marks(shape: Shape, size: number, flipped = false): Marks {
 		split,
 		stripes: lines.join(''),
 		stripeWidth: round(thick),
+		checker: checker(shape, size, flipped),
 		dot: round(inside * 0.5),
 		rim: round(Math.max(1, size * 0.12)),
 	};

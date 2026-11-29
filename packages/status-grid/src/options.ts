@@ -2,7 +2,7 @@
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Tiling, Shape } from './layout';
-import { DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, isColor } from './grid';
+import { DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, TURNABLE, isColor } from './grid';
 import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
@@ -31,6 +31,8 @@ export interface Options {
 	/** The text after it, as it was typed. A percent sign where none is set. */
 	sizeSuffix: string;
 	legend: boolean;
+	/** A cell shows its tooltip. Off: there is none, not while a cell is resized either. */
+	tooltip: boolean;
 }
 
 function whole(value: unknown, min: number, max: number): number | null {
@@ -58,7 +60,8 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
  * The rows of the States option, each a state by name, as shared cells of the value's format. A row without a name
  * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and a pattern
  * of two colours without a second one is drawn solid: the form should still draw while its settings are half typed.
- * A row which is ticked as reserved is a state the brush cannot be.
+ * A hollow cell takes the second colour for its inside where there is one. The angle of a row counts for a split
+ * and for stripes. A row which is ticked as reserved is a state the brush cannot be.
  */
 export function readStates(value: unknown): Preset[] {
 	if (!Array.isArray(value)) return [];
@@ -69,7 +72,7 @@ export function readStates(value: unknown): Preset[] {
 	for (const row of value as unknown[]) {
 		if (typeof row !== 'object' || row === null) continue;
 
-		const { name, label, color, pattern, accent, reserved } = row as Record<string, unknown>;
+		const { name, label, color, pattern, accent, angle, reserved } = row as Record<string, unknown>;
 		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
 		seen.add(name);
 
@@ -77,9 +80,13 @@ export function readStates(value: unknown): Preset[] {
 		const kind: Pattern = oneOf(pattern, PATTERNS, 'solid');
 
 		if (isColor(color)) {
+			// The dropdown of the form stores a number, a schema written by hand may hold it as text.
+			const degrees = typeof angle === 'string' && angle.trim() !== '' ? Number(angle) : angle;
+			const turned = TURNABLE.includes(kind) && typeof degrees === 'number' && Number.isFinite(degrees) ? { angle: degrees } : {};
+
 			if (kind === 'solid') cell['color'] = color;
-			else if (kind === 'hollow') cell['color'] = { type: kind, colors: [color] };
-			else cell['color'] = isColor(accent) ? { type: kind, colors: [color, accent] } : color;
+			else if (kind === 'hollow') cell['color'] = { type: kind, colors: isColor(accent) ? [color, accent] : [color] };
+			else cell['color'] = isColor(accent) ? { type: kind, colors: [color, accent], ...turned } : color;
 		}
 
 		cell['tip'] = typeof label === 'string' && label.trim() !== '' ? label : name;
@@ -110,5 +117,6 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		sizePrefix: affix(raw['sizePrefix']) ?? '',
 		sizeSuffix: affix(raw['sizeSuffix']) ?? DEFAULT_SUFFIX,
 		legend: raw['legend'] !== false,
+		tooltip: raw['tooltip'] !== false,
 	};
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CHOICES, SHAPES, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
+import { CHECKS, DEFAULT_ANGLE, MAX_CHOICES, SHAPES, checker, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
 import type { Tiling } from '../src/layout';
 
 const tiling = (over: Partial<Tiling> = {}): Tiling => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
@@ -286,6 +286,130 @@ describe('marks', () => {
 
 	it('never draws the line of a hollow cell thinner than a pixel', () => {
 		expect(marks('square', 6).rim).toBe(1);
+	});
+
+	it('draws a fill without an angle at the angle of its shape', () => {
+		for (const shape of SHAPES) {
+			expect(marks(shape, 30, false, DEFAULT_ANGLE[shape].split).split, shape).toBe(marks(shape, 30).split);
+			expect(marks(shape, 30, false, DEFAULT_ANGLE[shape].stripes).stripes, shape).toBe(marks(shape, 30).stripes);
+		}
+	});
+
+	// The corners of the part a split fills, as numbers.
+	const corners = (d: string) => {
+		const numbers = d.match(/-?\d+(\.\d+)?/g)!.map(Number);
+		return [0, 2, 4, 6].map((at) => [numbers[at]!, numbers[at + 1]!] as const);
+	};
+
+	it('cuts a split at the angle it is given, as a protractor reads it', () => {
+		// Flat, rising to the right, upright, rising to the left: on a screen a line which rises has a falling y.
+		expect(slope(marks('square', 20, false, 0).split)).toBeCloseTo(0, 5);
+		expect(slope(marks('square', 20, false, 45).split)).toBeCloseTo(-1, 2);
+		expect(Math.abs(slope(marks('square', 20, false, 90).split))).toBeGreaterThan(1e6);
+		expect(slope(marks('square', 20, false, 135).split)).toBeCloseTo(1, 2);
+		expect(slope(marks('hexagon', 20, false, 150).split)).toBeCloseTo(Math.tan(Math.PI / 6), 2);
+		expect(slope(marks('circle', 20, false, 10).split)).toBeCloseTo(-Math.tan(Math.PI / 18), 2);
+	});
+
+	it('gives the second colour of a split the lower half, or the right one of a line which stands upright', () => {
+		for (const shape of SHAPES) {
+			for (const angle of [0, 10, 30, 45, 60, 89, 91, 120, 135, 150, 179]) {
+				// The far corners of the part are well on its side of the line: the middle between them is below the centre.
+				const [, , third, fourth] = corners(marks(shape, 20, false, angle).split);
+				expect((third![1] + fourth![1]) / 2, `${shape} at ${angle}`).toBeGreaterThan(0);
+			}
+
+			const [, , third, fourth] = corners(marks(shape, 20, false, 90).split);
+			expect((third![0] + fourth![0]) / 2, shape).toBeGreaterThan(0);
+			expect((third![1] + fourth![1]) / 2, shape).toBeCloseTo(0, 5);
+		}
+	});
+
+	it('runs the stripes at the angle it is given', () => {
+		expect(slope(marks('square', 20, false, 0).stripes)).toBeCloseTo(0, 5);
+		expect(Math.abs(slope(marks('square', 20, false, 90).stripes))).toBeGreaterThan(1e6);
+		expect(slope(marks('square', 20, false, 135).stripes)).toBeCloseTo(1, 2);
+		expect(slope(marks('hexagon', 20, false, 60).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
+	});
+
+	it('lays a stripe on both sides which the stripes run along, at any of their angles', () => {
+		// A square lies flat and stands upright: 35 from side to side, four stripes and three gaps of 5.
+		for (const angle of [0, 90]) {
+			const square = marks('square', 35, false, angle);
+			expect(square.stripeWidth, `square at ${angle}`).toBe(5);
+			expect(offsets(square.stripes).slice(0, 4).map(Math.round), `square at ${angle}`).toEqual([5, 5, 15, 15]);
+		}
+
+		// The sides of a hexagon stand upright and lean at 30 and 150; those of a flat one lie flat and lean at 60 and 120.
+		for (const angle of [30, 90, 150]) {
+			const hexagon = marks('hexagon', 35, false, angle);
+			expect(hexagon.stripeWidth, `hexagon at ${angle}`).toBe(5);
+			expect(offsets(hexagon.stripes).slice(0, 4).map(Math.round), `hexagon at ${angle}`).toEqual([5, 5, 15, 15]);
+		}
+
+		const half = (35 * Math.sqrt(3)) / 4;
+		for (const angle of [0, 60, 120]) {
+			const flat = marks('flat-hexagon', 35, false, angle);
+			expect(offsets(flat.stripes)[3]! + flat.stripeWidth / 2, `flat hexagon at ${angle}`).toBeCloseTo(half, 1);
+		}
+	});
+
+	it('passes a stripe through the middle where the stripes run along no side', () => {
+		// Across a hexagon from corner to corner, and across a square at an angle of its own.
+		expect(offsets(marks('hexagon', 35, false, 0).stripes)[0]).toBeCloseTo(0, 5);
+		expect(offsets(marks('flat-hexagon', 35, false, 90).stripes)[0]).toBeCloseTo(0, 5);
+		expect(offsets(marks('diamond', 35, false, 0).stripes)[0]).toBeCloseTo(0, 5);
+		expect(offsets(marks('square', 35, false, 135).stripes).slice(0, 3)).toEqual(offsets(marks('square', 35).stripes).slice(0, 3));
+
+		// A circle has the same three at any angle.
+		expect(marks('circle', 30, false, 77).stripeWidth).toBe(5);
+		expect(offsets(marks('circle', 30, false, 77).stripes).slice(0, 3).map(Math.round)).toEqual([0, 10, 10]);
+	});
+
+	it('lays a stripe on the side of a triangle which lies flat, the one which points up and the one which points down', () => {
+		const size = 42;
+		const height = (size * Math.sqrt(3)) / 2;
+
+		for (const flipped of [false, true]) {
+			const { stripes, stripeWidth } = marks('triangle', size, flipped, 0);
+			expect(stripeWidth).toBeCloseTo(height / 7, 2);
+			expect(offsets(stripes).some((offset) => Math.abs(offset + stripeWidth / 2 - height / 3) < 0.05), String(flipped)).toBe(true);
+		}
+	});
+});
+
+describe('checker', () => {
+	// How many fields a path draws, and how many corners each has.
+	const fields = (d: string) => d.split('M').filter(Boolean).map((field) => field.split('L').length);
+
+	it('gives a square every second field of its rows and columns, and leaves the first one out', () => {
+		expect(checker('square', 30, false, 2)).toBe('M0 -15L15 -15L15 0L0 0ZM-15 0L0 0L0 15L-15 15Z');
+		expect(fields(checker('square', 30, false, 3))).toEqual([4, 4, 4, 4]);
+		expect(fields(checker('circle', 30, false, 4))).toHaveLength(8);
+	});
+
+	it('turns the board of a diamond on its corner, the first field at the top', () => {
+		// The fields to the right and to the left of the middle, each from the centre to a corner.
+		expect(checker('diamond', 20, false, 2)).toBe('M5 -5L10 0L5 5L0 0ZM-5 -5L0 0L-5 5L-10 0Z');
+	});
+
+	it('cuts a hexagon into triangles along its sides, every second one in the second colour', () => {
+		for (const shape of ['hexagon', 'flat-hexagon'] as const) {
+			expect(fields(checker(shape, 30, false, 1)), shape).toEqual([3, 3, 3]);
+			expect(fields(checker(shape, 30, false, 2)), shape).toHaveLength(12);
+			expect(fields(checker(shape, 30, false, 3)), shape).toHaveLength(27);
+		}
+	});
+
+	it('cuts a triangle into smaller ones, those which point the other way in the second colour', () => {
+		expect(fields(checker('triangle', 30, false, 2))).toEqual([3]);
+		expect(fields(checker('triangle', 30, false, 3))).toEqual([3, 3, 3]);
+		expect(fields(checker('triangle', 30, true, 3))).toEqual([3, 3, 3]);
+		expect(checker('triangle', 30, true, 2)).not.toBe(checker('triangle', 30, false, 2));
+	});
+
+	it('is what the patterns of a shape draw, with the fields the shape has along a side', () => {
+		for (const shape of SHAPES) expect(marks(shape, 30).checker, shape).toBe(checker(shape, 30, false, CHECKS[shape]));
 	});
 });
 

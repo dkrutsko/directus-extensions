@@ -23,8 +23,23 @@ const PATTERN_NAMES: Record<Pattern, string> = {
 	split: 'Split in two',
 	dot: 'Dot',
 	stripes: 'Stripes',
+	checker: 'Checkerboard',
 	hollow: 'Hollow',
 };
+
+// The angles the form offers for a split and for stripes: those which follow a side or a corner of one of the
+// shapes. A row of States does not know the shape of its field, so the list is the same for all of them; a value
+// can name any other angle.
+const ANGLES: { text: string; value: number }[] = [
+	{ text: '0\u00b0 (flat)', value: 0 },
+	{ text: '30\u00b0', value: 30 },
+	{ text: '45\u00b0 (rising to the right)', value: 45 },
+	{ text: '60\u00b0', value: 60 },
+	{ text: '90\u00b0 (upright)', value: 90 },
+	{ text: '120\u00b0', value: 120 },
+	{ text: '135\u00b0 (rising to the left)', value: 135 },
+	{ text: '150\u00b0', value: 150 },
+];
 
 /**
  * Status Grid
@@ -182,7 +197,20 @@ export default defineInterface({
 							meta: {
 								width: 'half',
 								interface: 'select-color',
-								note: 'For a split, a dot and stripes.',
+								note: 'For a split, a dot, stripes and a checkerboard, and for the inside of a hollow cell.',
+							},
+						},
+						{
+							field: 'angle',
+							name: 'Angle',
+							type: 'integer',
+							meta: {
+								width: 'half',
+								interface: 'select-dropdown',
+								options: { choices: ANGLES, allowNone: true, placeholder: 'That of the shape' },
+								note: 'Which way a split is cut and stripes run. Empty: from corner to corner, or along a side.',
+								hidden: true,
+								conditions: [{ name: 'A pattern with a direction', rule: { pattern: { _in: ['split', 'stripes'] } }, hidden: false }],
 							},
 						},
 						{
@@ -250,6 +278,18 @@ export default defineInterface({
 				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
 			},
 		},
+		{
+			field: 'tooltip',
+			name: 'Tooltip',
+			type: 'boolean',
+			meta: {
+				width: 'half-left',
+				interface: 'boolean',
+				options: { label: 'Show the tooltip' },
+				note: 'Over the cell the pointer is on: its text, and its size where sizes say something.',
+			},
+			schema: { default_value: true },
+		},
 		// The texts around the size of a cell in its tooltip, as the Meter of this repository has them around its
 		// value: kept as typed, so the space of " GB" is the user's to type. Their sides are named: the form lays
 		// plain halves left and right in turn over the fields it shows, so while Sensitivity is hidden the prefix
@@ -263,6 +303,7 @@ export default defineInterface({
 				interface: 'system-input-translated-string',
 				options: { trim: false },
 				note: 'Before the size of a cell in its tooltip, as typed: "Load: " needs its space.',
+				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
 		{
@@ -274,6 +315,7 @@ export default defineInterface({
 				interface: 'system-input-translated-string',
 				options: { placeholder: DEFAULT_SUFFIX, trim: false },
 				note: 'After the size, which is a number from 0 to 100. A percent sign unless another text is set.',
+				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
 	],

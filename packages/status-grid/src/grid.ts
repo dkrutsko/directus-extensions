@@ -3,11 +3,14 @@
 
 export const VERSION = 1;
 
-export const PATTERNS = ['solid', 'split', 'dot', 'stripes', 'hollow'] as const;
+export const PATTERNS = ['solid', 'split', 'dot', 'stripes', 'checker', 'hollow'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
-/** The patterns which draw a second colour. */
-const TWO_COLORS: readonly Pattern[] = ['split', 'dot', 'stripes'];
+/** The patterns which need a second colour. A hollow cell can have one, for its inside. */
+const TWO_COLORS: readonly Pattern[] = ['split', 'dot', 'stripes', 'checker'];
+
+/** The patterns which have a direction, and so take an angle. */
+export const TURNABLE: readonly Pattern[] = ['split', 'stripes'];
 
 export const MAX_CELLS = 10_000;
 export const MAX_COLUMNS = 1_000;
@@ -22,8 +25,13 @@ export const NEUTRAL = 'var(--theme--background-accent)';
 export interface Fill {
 	pattern: Pattern;
 	color: string;
-	/** The second colour, for the patterns which have one. */
+	/** The second colour, for the patterns which have one. For a hollow cell it is the inside, where one is set. */
 	accent: string | null;
+	/**
+	 * The angle of a split and of stripes, in degrees as a protractor reads them, from 0 up to 180. `null`: the
+	 * angle of the shape, and for every pattern which has no direction.
+	 */
+	angle: number | null;
 }
 
 export interface Cell {
@@ -92,7 +100,7 @@ export function cleanText(value: string): string {
 function readFill(value: unknown, where: string): Fill {
 	if (typeof value === 'string') {
 		if (!isColor(value)) throw new Refusal(`${where}: "${cleanText(value)}" is not a hex color or a theme variable.`);
-		return { pattern: 'solid', color: value, accent: null };
+		return { pattern: 'solid', color: value, accent: null, angle: null };
 	}
 
 	if (!isRecord(value)) throw new Refusal(`${where}: "color" must be a color or an object with "type" and "colors".`);
@@ -105,14 +113,24 @@ function readFill(value: unknown, where: string): Fill {
 	const colors = value['colors'];
 	const wanted = TWO_COLORS.includes(pattern as Pattern) ? 2 : 1;
 	if (!Array.isArray(colors) || colors.length < wanted || colors.length > 2) {
-		throw new Refusal(`${where}: "${pattern}" needs ${wanted === 2 ? 'two colors' : 'one color'} in "colors".`);
+		const count = wanted === 2 ? 'two colors' : pattern === 'hollow' ? 'one color or two' : 'one color';
+		throw new Refusal(`${where}: "${pattern}" needs ${count} in "colors".`);
 	}
 
 	for (const color of colors) {
 		if (!isColor(color)) throw new Refusal(`${where}: "${cleanText(String(color))}" is not a hex color or a theme variable.`);
 	}
 
-	return { pattern: pattern as Pattern, color: colors[0], accent: wanted === 2 ? colors[1] : null };
+	// The angle counts only where the pattern has a direction. A line at 200 degrees is the line at 20.
+	let angle: number | null = null;
+	if (TURNABLE.includes(pattern as Pattern) && value['angle'] !== undefined && value['angle'] !== null) {
+		if (typeof value['angle'] !== 'number' || !Number.isFinite(value['angle'])) throw new Refusal(`${where}: "angle" must be a number of degrees.`);
+		angle = (((Math.round(value['angle'] * 100) / 100) % 180) + 180) % 180;
+	}
+
+	const second = wanted === 2 || (pattern === 'hollow' && colors.length === 2);
+
+	return { pattern: pattern as Pattern, color: colors[0], accent: second ? colors[1] : null, angle };
 }
 
 /**
@@ -122,7 +140,7 @@ function readFill(value: unknown, where: string): Fill {
 function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, where: string): Omit<Cell, 'state'> {
 	const cell = { ...base };
 
-	if (raw['color'] === null) cell.fill = { pattern: 'solid', color: NEUTRAL, accent: null };
+	if (raw['color'] === null) cell.fill = { pattern: 'solid', color: NEUTRAL, accent: null, angle: null };
 	else if (raw['color'] !== undefined) cell.fill = readFill(raw['color'], where);
 
 	if (raw['tip'] === null) cell.tip = null;
@@ -149,7 +167,7 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 	return cell;
 }
 
-const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null }, tip: null, lockState: false, lockScale: false, scale: 1 };
+const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null }, tip: null, lockState: false, lockScale: false, scale: 1 };
 
 /**
  * Reads what a field holds into what is drawn.

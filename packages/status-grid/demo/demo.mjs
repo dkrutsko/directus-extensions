@@ -45,7 +45,9 @@ const PATTERNS = [
 	{ name: 'split', label: 'Split in two', color: '#2ECDA7', pattern: 'split', accent: '#E35169' },
 	{ name: 'dot', label: 'Dot', color: '#3399FF', pattern: 'dot', accent: '#FFFFFF' },
 	{ name: 'stripes', label: 'Stripes', color: '#FFA439', pattern: 'stripes', accent: '#172940' },
+	{ name: 'checker', label: 'Checkerboard', color: '#2ECDA7', pattern: 'checker', accent: '#172940' },
 	{ name: 'hollow', label: 'Hollow', color: '#6644FF', pattern: 'hollow' },
+	{ name: 'filled', label: 'Hollow, with a second colour inside', color: '#6644FF', pattern: 'hollow', accent: '#FFA439' },
 ];
 
 /** Twelve states, more than one ring of the wheel holds. */
@@ -57,6 +59,19 @@ const brief = { states: (states) => states.map((state) => `\`${state.name}\``).j
 
 const health = (count, seed) => scatter(count, [['ok', 10], ['warn', 2], ['down', 1]], seed);
 const patterns = (count) => Array.from({ length: count }, (_, index) => PATTERNS[index % PATTERNS.length].name);
+
+/**
+ * A value with a split and stripes at each of the angles the options form offers: a row of splits over a row of
+ * stripes, each a state of the value's own.
+ */
+const ANGLES = [0, 30, 45, 60, 90, 120, 135, 150];
+const turned = () => {
+	const shared = {};
+	for (const angle of ANGLES) shared[`split_${angle}`] = { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle }, tip: `Split at ${angle}°` };
+	for (const angle of ANGLES) shared[`stripes_${angle}`] = { color: { type: 'stripes', colors: ['#FFA439', '#172940'], angle }, tip: `Stripes at ${angle}°` };
+
+	return value(Object.keys(shared), { columns: ANGLES.length, shared });
+};
 
 /** A heatmap: a wave of eight shades over `columns` by `rows`, each cell written by the name of its shade. */
 const SHADES = ['#2B1B5E', '#3B3FA8', '#2E7FD0', '#27B5B0', '#5ED06B', '#C9DC3F', '#FFA439', '#E35169'];
@@ -218,6 +233,13 @@ export default collection('demo_status_grid', {
 					{ columns: 6 },
 				),
 			}),
+			grid('quiet', 'No tooltip', {
+				note: 'With Tooltip off no cell shows one, and a drag which resizes shows no size.',
+				width: 'half',
+				options: { shape: 'circle', cellSize: 32, gap: 4, resize: true, tooltip: false, states: HEALTH },
+				brief,
+				value: value(bubbles(18, 9)),
+			}),
 			grid('plain', 'Not painted', {
 				note: 'With Paint States off there is no brush and no wheel: the legend is only a legend. The tooltips are still there.',
 				width: 'half',
@@ -334,7 +356,7 @@ export default collection('demo_status_grid', {
 			}),
 		]),
 
-		group('patterns', 'Patterns', { icon: 'texture', text: 'A state is one colour, or a pattern of two. A split runs from corner to corner, and stripes run along a side of the shape. Each of these fields has the five patterns as its states.' }, [
+		group('patterns', 'Patterns', { icon: 'texture', text: 'A state is one colour, or a pattern of two. A split runs from corner to corner, and stripes run along a side of the shape, unless the state names an angle. A checkerboard follows the sides of the shape. Each of the first fields has the seven patterns as its states.' }, [
 			...[
 				['square', 'Squares'],
 				['hexagon', 'Hexagons'],
@@ -348,15 +370,29 @@ export default collection('demo_status_grid', {
 					width: 'half',
 					options: { shape, cellSize: 36, gap: 4, states: PATTERNS },
 					brief,
-					value: value(patterns(15)),
+					value: value(patterns(21)),
 				}),
 			),
 			grid('pattern_small', 'The patterns at 12 pixels', {
-				note: 'A split, a dot and a hollow cell still read. Stripes run together below about 10 pixels.',
+				note: 'A split, a dot and a hollow cell still read. Stripes and a checkerboard run together below about 10 pixels.',
 				options: { shape: 'rounded', cellSize: 12, states: PATTERNS },
 				brief,
-				value: value(patterns(120)),
+				value: value(patterns(126)),
 			}),
+			...[
+				['square', 'Angles in squares', 'Flat and upright follow the sides, 45 and 135 the corners.'],
+				['hexagon', 'Angles in hexagons', 'The sides stand upright and lean at 30 and 150: there a stripe lies on each side. At 0, 60 and 120 the stripes cross the sides.'],
+				['flat-hexagon', 'Angles in flat hexagons', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 the stripes cross the sides.'],
+				['diamond', 'Angles in diamonds', 'The sides lean at 45 and 135; flat and upright go from corner to corner.'],
+				['triangle', 'Angles in triangles', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 a split halves the triangle.'],
+				['circle', 'Angles in circles', 'A circle has no sides: every angle is as good as another.'],
+			].map(([shape, name, note]) =>
+				grid(`angle_${shape.replace('-', '_')}`, name, {
+					note: `A split and stripes at 0, 30, 45, 60, 90, 120, 135 and 150 degrees, each a state of the value. ${note}`,
+					options: { shape, cellSize: 40, gap: 6, legend: false },
+					value: turned(),
+				}),
+			),
 		]),
 
 		group('values', 'What a value can say', { icon: 'data_object', text: 'The format is in `docs/format.md` of the package.' }, [

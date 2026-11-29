@@ -55,7 +55,7 @@ describe('read', () => {
 	it('reads a name as the shared cell of that name', () => {
 		const [first, second] = drawn(value(['ok', 'down'])).cells;
 
-		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null }, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 1 });
+		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null, angle: null }, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 1 });
 		expect(second?.state).toBe('down');
 	});
 
@@ -80,7 +80,7 @@ describe('read', () => {
 	it('reads a cell which is written out, without a state', () => {
 		const [cell] = drawn(value([{ color: { type: 'split', colors: ['#111', '#222'] }, tip: 'Own' }])).cells;
 
-		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222' }, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 1 });
+		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222', angle: null }, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 1 });
 	});
 
 	it('keeps an empty place', () => {
@@ -114,7 +114,7 @@ describe('read', () => {
 
 		expect(grid.choices).toEqual(['ok', 'warn', 'down']);
 		expect(grid.states.map((state) => [state.name, state.reserved])).toEqual([['ok', false], ['warn', false], ['down', false], ['lost', true]]);
-		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null }, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 1 });
+		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null, angle: null }, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 1 });
 		expect(drawn(value([], { choices: ['lost', 'ok'] }), presets).choices).toEqual(['ok']);
 	});
 
@@ -153,11 +153,43 @@ describe('read', () => {
 		).cells;
 
 		expect(cells.map((cell) => cell?.fill)).toEqual([
-			{ pattern: 'solid', color: '#111', accent: null },
-			{ pattern: 'hollow', color: '#111', accent: null },
-			{ pattern: 'dot', color: '#111', accent: 'var(--theme--background)' },
-			{ pattern: 'stripes', color: '#111', accent: '#222' },
+			{ pattern: 'solid', color: '#111', accent: null, angle: null },
+			{ pattern: 'hollow', color: '#111', accent: null, angle: null },
+			{ pattern: 'dot', color: '#111', accent: 'var(--theme--background)', angle: null },
+			{ pattern: 'stripes', color: '#111', accent: '#222', angle: null },
 		]);
+	});
+
+	it('reads the angle of a split and of stripes, as the angle of a line', () => {
+		const angle = (color: unknown) => drawn(value([{ color }])).cells[0]?.fill.angle;
+
+		expect(angle({ type: 'split', colors: ['#111', '#222'], angle: 90 })).toBe(90);
+		expect(angle({ type: 'stripes', colors: ['#111', '#222'], angle: 0 })).toBe(0);
+		expect(angle({ type: 'stripes', colors: ['#111', '#222'], angle: 22.5 })).toBe(22.5);
+		expect(angle({ type: 'split', colors: ['#111', '#222'] })).toBeNull();
+		expect(angle({ type: 'split', colors: ['#111', '#222'], angle: null })).toBeNull();
+
+		// A line at 200 degrees is the line at 20, one at 180 lies flat, and one at -45 rises to the left.
+		expect(angle({ type: 'split', colors: ['#111', '#222'], angle: 200 })).toBe(20);
+		expect(angle({ type: 'split', colors: ['#111', '#222'], angle: 180 })).toBe(0);
+		expect(angle({ type: 'split', colors: ['#111', '#222'], angle: -45 })).toBe(135);
+		expect(angle({ type: 'split', colors: ['#111', '#222'], angle: 179.999 })).toBe(0);
+
+		// The patterns without a direction have none, whatever they are given.
+		expect(angle({ type: 'dot', colors: ['#111', '#222'], angle: 90 })).toBeNull();
+		expect(angle({ type: 'checker', colors: ['#111', '#222'], angle: 'up' })).toBeNull();
+		expect(refusal(value([{ color: { type: 'split', colors: ['#111', '#222'], angle: '90' } }]))).toBe('Cell 1: "angle" must be a number of degrees.');
+		expect(refusal(value([{ color: { type: 'stripes', colors: ['#111', '#222'], angle: Infinity } }]))).toBe('Cell 1: "angle" must be a number of degrees.');
+	});
+
+	it('reads a checkerboard of two colours, and a hollow cell with a colour of its own inside', () => {
+		const fill = (color: unknown) => drawn(value([{ color }])).cells[0]?.fill;
+
+		expect(fill({ type: 'checker', colors: ['#111', '#222'] })).toEqual({ pattern: 'checker', color: '#111', accent: '#222', angle: null });
+		expect(fill({ type: 'hollow', colors: ['#111', '#222'] })).toEqual({ pattern: 'hollow', color: '#111', accent: '#222', angle: null });
+		expect(fill({ type: 'hollow', colors: ['#111'] })).toEqual({ pattern: 'hollow', color: '#111', accent: null, angle: null });
+		expect(refusal(value([{ color: { type: 'checker', colors: ['#111'] } }]))).toBe('Cell 1: "checker" needs two colors in "colors".');
+		expect(refusal(value([{ color: { type: 'hollow', colors: [] } }]))).toBe('Cell 1: "hollow" needs one color or two in "colors".');
 	});
 
 	it('ignores what the format does not know', () => {
@@ -173,7 +205,7 @@ describe('read', () => {
 		expect(refusal(value(['ok', 'missing']))).toBe('Cell 2: there is no shared cell "missing".');
 		expect(refusal(value([7]))).toBe('Cell 1 must be the name of a shared cell, an object or null.');
 		expect(refusal(value([{ color: 'red' }]))).toBe('Cell 1: "red" is not a hex color or a theme variable.');
-		expect(refusal(value([{ color: { type: 'zebra', colors: ['#111'] } }]))).toContain('must be one of solid, split, dot, stripes, hollow');
+		expect(refusal(value([{ color: { type: 'zebra', colors: ['#111'] } }]))).toContain('must be one of solid, split, dot, stripes, checker, hollow');
 		expect(refusal(value([{ color: { type: 'split', colors: ['#111'] } }]))).toBe('Cell 1: "split" needs two colors in "colors".');
 		expect(refusal(value([{ tip: 4 }]))).toBe('Cell 1: "tip" must be text.');
 		expect(refusal(value([{ lockState: 'yes' }]))).toBe('Cell 1: "lockState" must be true or false.');

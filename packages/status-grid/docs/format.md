@@ -81,18 +81,45 @@ A colour name (`red`), `rgb()` and a `var()` with a fallback are rejected, and t
 `color` is either one colour, or an object for a pattern:
 
 ```json
-{ "type": "split", "colors": ["#2ECDA7", "#E35169"] }
+{ "type": "split", "colors": ["#2ECDA7", "#E35169"], "angle": 90 }
 ```
 
 | `type` | `colors` | What is drawn |
 |---|---|---|
 | `solid` | one | The cell in that colour. The same as writing the colour alone. |
-| `split` | two | The cell cut in two from corner to corner: the first colour at the top left, the second at the bottom right. In a hexagon of either kind the cut is also parallel to two of its sides. A diamond and a triangle are cut down the middle, with the second colour to the right. |
+| `split` | two | The cell cut in two through its middle: the first colour above the cut, the second below it. A cut which stands upright has the first colour to its left. Takes an `angle`. |
 | `dot` | two | The cell in the first colour, with a dot of the second in its middle. |
-| `stripes` | two | The cell in the first colour, with slanted stripes of the second. They run along a side of the shape where it has a slanted one (a hexagon of either kind, a triangle, a diamond), with a stripe on that side, so four stripes cross a hexagon and the outer two lie on its sides. In a square and a circle three stripes run from corner to corner. |
-| `hollow` | one | Only the edge of the cell, with a faint tint inside. |
+| `stripes` | two | The cell in the first colour, with stripes of the second, as thick as the gaps between them. Takes an `angle`. |
+| `checker` | two | A checkerboard which follows the sides of the shape, the first colour at the top left. A square, a rounded square and a circle have three rows and columns, a diamond the same board on its corner. A hexagon of either kind is cut into 24 triangles along its sides, and a triangle into nine smaller ones, each in the other colour than its neighbours. |
+| `hollow` | one or two | Only the edge of the cell, in the first colour. With one colour the inside is a faint tint of it; a second colour is the inside. |
 
-Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripes run together into a blend; the others still read.
+Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripes and a checkerboard run together into a blend; the others still read.
+
+### The angle of a split and of stripes
+
+`angle` is a number of degrees, read as on a protractor: **`0` lies flat, `45` rises to the right ( / ), `90` stands upright, `135` rises to the left ( \ ).** It is the angle of the cut of a split, and of the stripes. A line has no direction, so 200 is the line at 20, and -45 the one at 135. Any angle is drawn as it is asked for. The other patterns have no direction and ignore it.
+
+Without an `angle` both follow the shape:
+
+| Shape | Split | Stripes |
+|---|---|---|
+| Square, rounded square, circle | 45, from corner to corner | 45 |
+| Hexagon | 30, through two corners | 30, along two sides |
+| Flat hexagon | 60, through two corners | 60, along two sides |
+| Diamond | 90, from the top corner to the bottom one | 45, along two sides |
+| Triangle | 90, from the point to the middle of the side across | 60, along a side |
+
+The angles which follow a shape, for those who want to choose among them:
+
+| Shape | Along a side | From corner to corner, or across the sides |
+|---|---|---|
+| Square, rounded square | 0, 90 | 45, 135 |
+| Diamond | 45, 135 | 0, 90 |
+| Hexagon (a corner at the top) | 30, 90, 150 | 0, 60, 120 |
+| Flat hexagon (a side at the top) | 0, 60, 120 | 30, 90, 150 |
+| Triangle | 0, 60, 120 | 30, 90, 150, which halve it |
+
+**Stripes** are laid out by how the shape lies across them. Where they run along a side, a stripe lies on that side and the pattern ends where the shape does: four stripes and three gaps cross a square, a diamond and a hexagon from side to side, and a triangle from its side to the corner across. At any other angle a stripe passes through the middle and the others follow at equal distances, so the shape ends in the tip of a stripe or of a gap.
 
 ## Shared cells
 

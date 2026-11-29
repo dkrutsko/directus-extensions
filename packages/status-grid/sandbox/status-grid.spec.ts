@@ -36,6 +36,16 @@ test.beforeAll(async ({ api }) => {
 			grid('plain', { paint: false }),
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
 			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
+			grid('quiet', { resize: true, cellSize: 40, gap: 6, tooltip: false }),
+			grid('looks', {
+				cellSize: 40,
+				states: [
+					{ name: 'upright', label: 'Upright', color: '#2ECDA7', pattern: 'split', accent: '#172940', angle: 90 },
+					{ name: 'flat', label: 'Flat', color: '#2ECDA7', pattern: 'stripes', accent: '#172940', angle: 0 },
+					{ name: 'board', label: 'Board', color: '#2ECDA7', pattern: 'checker', accent: '#172940' },
+					{ name: 'ring', label: 'Ring', color: '#6644FF', pattern: 'hollow', accent: '#FFA439' },
+				],
+			}),
 			grid('flat', { shape: 'flat-hexagon', cellSize: 30, columns: 3 }),
 			grid('kept', { states: [...STATES, { name: 'lost', label: 'Lost', color: '#888888', reserved: true }] }),
 			grid('fixed', {}, { readonly: true }),
@@ -48,6 +58,11 @@ test.beforeAll(async ({ api }) => {
 			cells: { version: 1, stamp: 'kept', data: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } },
 			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
 			kept: { version: 1, data: { cells: ['ok', 'lost', 'ok'] } },
+			quiet: { version: 1, data: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] } },
+			looks: {
+				version: 1,
+				data: { cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }] },
+			},
 			fixed: { version: 1, data: { cells: ['ok', 'down'] } },
 			broken: { version: 1, data: { cells: ['nope'] } },
 		})
@@ -545,6 +560,63 @@ test('the tooltip says the size of a cell where sizes say something, and the siz
 	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 40 units');
 	await page.keyboard.press('+');
 	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 50 units');
+});
+
+test('a field without the tooltip shows none, not for the pointer, the keys or a drag which resizes', async ({ page }) => {
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+	const quiet = field(page, 'quiet');
+
+	await cell(page, 'quiet', 1).hover();
+	await page.waitForTimeout(200);
+	await expect(tip).toHaveCount(0);
+
+	// A drag still resizes: to the left by 60 in five steps, of which 48 count.
+	const from = await middle(page, 'quiet', 0);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 60, from.y, { steps: 5 });
+	await expect(quiet.locator('.sg-look')).toHaveAttribute('transform', /scale\(0\.52\)$/);
+	await expect(tip).toHaveCount(0);
+	await page.mouse.up();
+
+	await page.mouse.move(5, 5);
+	await cell(page, 'quiet', 1).focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect(quiet.locator('.sg-ring')).toBeVisible();
+	await expect(tip).toHaveCount(0);
+
+	// What the tooltip would say is still what a screen reader is told.
+	await expect(quiet.getByRole('button', { name: 'Cell 2 of 2: Rack 2, 100%' })).toBeVisible();
+});
+
+test('a split and stripes are turned by their angle, a checkerboard and a filled hollow cell are drawn', async ({ page }) => {
+	await open(page);
+
+	const looks = field(page, 'looks');
+	await expect(looks.locator('.sg-cell')).toHaveCount(6);
+
+	// Each of the six cells has a look of its own: the same split at three angles is three looks.
+	const tiles = looks.locator('.sg-svg defs > g');
+	await expect(tiles).toHaveCount(6);
+
+	// What the second colour of a look covers, by the box of its part of the drawing in its own measures: 40 wide.
+	const second = (index: number) => tiles.nth(index).locator('path').nth(1).evaluate((path) => path.getAttribute('d')!);
+
+	// Upright: the right half. Its part begins on the line down the middle.
+	expect(await second(0)).toBe('M0 80L0 -80L80 -80L80 80Z');
+	// Flat stripes: every line of them runs from left to right.
+	expect((await second(1)).split('M').filter(Boolean).every((line) => /^-80 (-?[\d.]+)L80 \1$/.test(line))).toBe(true);
+	// The board of a square has three rows and columns, four of its fields in the second colour.
+	expect((await second(2)).split('M').filter(Boolean)).toHaveLength(4);
+
+	// The hollow cell is filled with its second colour, within a line of its first.
+	const ring = await tiles.nth(3).locator('path').first().evaluate((path) => ({ fill: getComputedStyle(path).fill, stroke: getComputedStyle(path).stroke, opacity: getComputedStyle(path).fillOpacity }));
+	expect(ring).toEqual({ fill: 'rgb(255, 164, 57)', stroke: 'rgb(102, 68, 255)', opacity: '1' });
+
+	// The legend and the wheel draw the same looks.
+	await expect(legend(page, 'looks')).toHaveText(['Upright1', 'Flat1', 'Board1', 'Ring1']);
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {

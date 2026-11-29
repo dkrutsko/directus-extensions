@@ -65,7 +65,8 @@ import { readOptions } from './options';
  *   on the veil, so it does nothing to what lies under it. The wheel takes the look of the app's menus from their
  *   tokens. The tooltip is in the colours of the page turned round, as the app's own tooltips are, and no pointer
  *   meets it. Its arrow is a triangle of borders which points at the cell: `--sg-arrow` moves it back over the
- *   cell where the tooltip was moved to stay in the window.
+ *   cell where the tooltip was moved to stay in the window. The arrow reaches a pixel into the tooltip: set edge
+ *   to edge, the two leave a faint line between them wherever the tooltip stands between two pixels.
  * - With a brush the pointer is a crosshair over the cells, and the brush's entry of the legend is framed. Where a
  *   drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal, and it
  *   stays that arrow wherever a drag which resizes takes it.
@@ -92,6 +93,7 @@ const props = defineProps<{
 	sizePrefix?: unknown;
 	sizeSuffix?: unknown;
 	legend?: unknown;
+	tooltip?: unknown;
 }>();
 
 const emit = defineEmits<{ input: [value: unknown] }>();
@@ -143,11 +145,24 @@ onMounted(() => {
 const shapes = computed(() => {
 	const { shape, size } = options.value.tiling;
 
+	// What the patterns draw, for each way a cell points and each angle a fill names: worked out once, however many
+	// looks share it and however often the cells are drawn again.
+	const known = new Map<string, ReturnType<typeof marks>>();
+
 	return {
 		upright: outline(shape, size, false),
 		flipped: outline(shape, size, true),
-		marks: marks(shape, size, false),
-		marksFlipped: marks(shape, size, true),
+		marks(flipped: boolean, angle: number | null) {
+			const key = `${flipped ? 1 : 0} ${angle ?? ''}`;
+			let drawn = known.get(key);
+
+			if (!drawn) {
+				drawn = marks(shape, size, flipped, angle);
+				known.set(key, drawn);
+			}
+
+			return drawn;
+		},
 		// Room for the tallest outline around its centre: the corner of a hexagon is 0.58 of its width away.
 		box: `${-size * 0.6} ${-size * 0.6} ${size * 1.2} ${size * 1.2}`,
 	};
@@ -172,7 +187,7 @@ const drawing = computed(() => {
 	const tiles = new Map<string, Tile>();
 
 	function tileOf(fill: Fill, flipped: boolean): string {
-		const key = `${fill.pattern} ${fill.color} ${fill.accent ?? ''} ${flipped ? 1 : 0}`;
+		const key = `${fill.pattern} ${fill.color} ${fill.accent ?? ''} ${fill.angle ?? ''} ${flipped ? 1 : 0}`;
 		let tile = tiles.get(key);
 
 		if (!tile) {
@@ -181,7 +196,7 @@ const drawing = computed(() => {
 				fill,
 				outline: flipped ? shapes.value.flipped : shapes.value.upright,
 				clip: `url(#${uid}-c${flipped ? 1 : 0})`,
-				marks: flipped ? shapes.value.marksFlipped : shapes.value.marks,
+				marks: shapes.value.marks(flipped, fill.angle),
 			};
 			tiles.set(key, tile);
 		}
@@ -366,7 +381,7 @@ const tipText = computed(() => {
 function showTip(index: number, sizeOnly = false) {
 	if (tip.value?.index === index && tip.value.sizeOnly === sizeOnly) return;
 
-	const cell = drawing.value?.byIndex.get(index);
+	const cell = options.value.tooltip ? drawing.value?.byIndex.get(index) : undefined;
 	const speaks = cell !== undefined && (cell.size !== null || (!sizeOnly && cell.tip !== null));
 	const place = speaks ? placeOf(index) : null;
 	if (!place) {
@@ -1026,14 +1041,20 @@ onBeforeUnmount(() => {
 									:d="tile.outline"
 									:clip-path="tile.clip"
 									:stroke-width="tile.marks.rim * 2"
-									fill-opacity="0.15"
-									:style="{ fill: tile.fill.color, stroke: tile.fill.color }"
+									:fill-opacity="tile.fill.accent === null ? 0.15 : undefined"
+									:style="{ fill: tile.fill.accent ?? tile.fill.color, stroke: tile.fill.color }"
 								/>
 								<path v-else :d="tile.outline" :style="{ fill: tile.fill.color }" />
 
 								<path
 									v-if="tile.fill.pattern === 'split'"
 									:d="tile.marks.split"
+									:clip-path="tile.clip"
+									:style="{ fill: tile.fill.accent ?? undefined }"
+								/>
+								<path
+									v-else-if="tile.fill.pattern === 'checker'"
+									:d="tile.marks.checker"
 									:clip-path="tile.clip"
 									:style="{ fill: tile.fill.accent ?? undefined }"
 								/>
@@ -1158,7 +1179,7 @@ onBeforeUnmount(() => {
 
 				<Teleport to="body">
 					<div
-						v-if="tip && tipText !== null"
+						v-if="tip && tipText !== null && options.tooltip"
 						ref="bubble"
 						:key="tip.id"
 						class="sg-tip"
@@ -1416,7 +1437,7 @@ button.sg-key.sg-picked {
 
 .sg-tip::after {
 	position: absolute;
-	top: 100%;
+	top: calc(100% - 1px);
 	left: calc(50% + var(--sg-arrow, 0px) - 5px);
 	border: 5px solid transparent;
 	border-top-color: var(--theme--foreground);
@@ -1426,7 +1447,7 @@ button.sg-key.sg-picked {
 
 .sg-tip.sg-below::after {
 	top: auto;
-	bottom: 100%;
+	bottom: calc(100% - 1px);
 	border-top-color: transparent;
 	border-top-width: 0;
 	border-bottom-color: var(--theme--foreground);

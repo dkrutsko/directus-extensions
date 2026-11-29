@@ -14,7 +14,14 @@ describe('readOptions', () => {
 			sizePrefix: '',
 			sizeSuffix: '%',
 			legend: true,
+			tooltip: true,
 		});
+	});
+
+	it('shows the tooltip unless it is turned off', () => {
+		expect(readOptions({ tooltip: false }).tooltip).toBe(false);
+		expect(readOptions({ tooltip: null }).tooltip).toBe(true);
+		expect(readOptions({ tooltip: 'no' }).tooltip).toBe(true);
 	});
 
 	it('reads what the form stores', () => {
@@ -88,6 +95,24 @@ describe('readStates', () => {
 
 	it('leaves out a colour which is none, a row without a name and a second row of a name', () => {
 		expect(readStates([{ name: 'a', color: 'red' }, { label: 'No name' }, { name: ' ' }, { name: 'a', color: '#111' }, null, 'x'])).toEqual([{ name: 'a', cell: { tip: 'a' } }]);
+	});
+
+	it('gives a split and stripes the angle of their row, and no other pattern', () => {
+		const row = (pattern: string, angle: unknown) => readStates([{ name: 'a', color: '#111', accent: '#222', pattern, angle }])[0]?.cell['color'];
+
+		expect(row('split', 90)).toEqual({ type: 'split', colors: ['#111', '#222'], angle: 90 });
+		expect(row('stripes', 0)).toEqual({ type: 'stripes', colors: ['#111', '#222'], angle: 0 });
+		expect(row('stripes', '135')).toEqual({ type: 'stripes', colors: ['#111', '#222'], angle: 135 });
+		expect(row('split', null)).toEqual({ type: 'split', colors: ['#111', '#222'] });
+		expect(row('split', 'steep')).toEqual({ type: 'split', colors: ['#111', '#222'] });
+		expect(row('dot', 90)).toEqual({ type: 'dot', colors: ['#111', '#222'] });
+		expect(row('checker', 90)).toEqual({ type: 'checker', colors: ['#111', '#222'] });
+	});
+
+	it('fills a hollow cell with the second colour where the row has one', () => {
+		expect(readStates([{ name: 'a', color: '#111', accent: '#222', pattern: 'hollow' }])[0]?.cell['color']).toEqual({ type: 'hollow', colors: ['#111', '#222'] });
+		expect(readStates([{ name: 'a', color: '#111', accent: 'red', pattern: 'hollow' }])[0]?.cell['color']).toEqual({ type: 'hollow', colors: ['#111'] });
+		expect(readStates([{ name: 'a', color: '#111', pattern: 'checker' }])[0]?.cell['color']).toBe('#111');
 	});
 
 	it('reserves a state whose row is ticked', () => {
