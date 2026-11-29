@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { MAX_CHOICES, columnsThatFit, frame, marks, neighbour, outline, reach, wheel as wheelOf } from './layout';
-import { SCALE_STEP, assigned, dragged, read, scaled, tally } from './grid';
+import { SCALE_STEP, assigned, dragged, read, scaled, sizeText, tally } from './grid';
 import type { Fill } from './grid';
 import { readOptions } from './options';
 
@@ -35,13 +35,16 @@ import { readOptions } from './options';
  * brush is put away to resize.
  *
  * **The tooltip** of a cell is drawn here and is not the browser's, which would wait a second. It stands above the
- * cell the pointer is on, or the one the keys have focused, and only where the cell has a text. It is gone the
- * moment the pointer leaves the cell, and one which appears is always a new element, so its animation plays every
- * time. A press, a scroll and an open wheel take it away.
+ * cell the pointer is on, or the one the keys have focused, and says the text of the cell and, where the sizes of
+ * the cells say something, its size. It is gone the moment the pointer leaves the cell, and one which appears is
+ * always a new element, so its animation plays every time. A drag, a scroll and an open wheel take it away, but a
+ * drag which resizes puts the size alone in its place, which follows the drag.
  *
- * The pointer is followed by pointer events on the frame around the drawing, which captures the pointer: a press
- * is only a click once it ends on the cell it began on, without a long press or a drag in between. The `click`
- * event is left to what has no pointer, such as a screen reader which activates a cell.
+ * **A press which does not move changes nothing to look at:** not the cell, not the pointer, not the tooltip and
+ * not the box. So the pointer is not captured when it comes down, which would take the hover from the cell under
+ * it. A press is followed on the window instead, and the frame captures the pointer only once the press has
+ * become a drag. A press is a click once it ends on the cell it began on, without a long press or a drag in
+ * between. The `click` event is left to what has no pointer, such as a screen reader which activates a cell.
  *
  * The form passes `value`, `disabled`, `nonEditable` and the field itself (`fieldData`) to every interface, and the
  * field's options as further props. The options are typed as `unknown`: they arrive as the schema stores them, and
@@ -50,8 +53,8 @@ import { readOptions } from './options';
  *
  * The styles have no comments of their own, since the build keeps a comment of a style block in the bundle:
  *
- * - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer and
- *   to the focus as theirs does where the field can be changed. A notice stands without the box. The width the
+ * - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer as
+ *   theirs does where the field can be changed, and to the focus of the keys alone: a click must not light it. A notice stands without the box. The width the
  *   cells may take is that of the element inside the box (`root`), which has no padding of its own.
  * - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
  *   margin, leaves room for the focus ring of a cell at the edge.
@@ -64,7 +67,8 @@ import { readOptions } from './options';
  *   meets it. Its arrow is a triangle of borders which points at the cell: `--sg-arrow` moves it back over the
  *   cell where the tooltip was moved to stay in the window.
  * - With a brush the pointer is a crosshair over the cells, and the brush's entry of the legend is framed. Where a
- *   drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal.
+ *   drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal, and it
+ *   stays that arrow wherever a drag which resizes takes it.
  * - While a drag over the cells paints or resizes, the frame takes touches for itself (`touch-action: none`): a
  *   finger which drags over it does not scroll the page. That is with a brush, and wherever sizes can be changed.
  */
@@ -85,6 +89,8 @@ const props = defineProps<{
 	paint?: unknown;
 	resize?: unknown;
 	sensitivity?: unknown;
+	sizePrefix?: unknown;
+	sizeSuffix?: unknown;
 	legend?: unknown;
 }>();
 
@@ -186,6 +192,11 @@ const drawing = computed(() => {
 	const total = current.cells.length;
 	const cells = [];
 
+	// Whether the sizes of the cells say something: they can be changed, or one of them is not the full size. Then
+	// every cell says its size, in its tooltip and to a screen reader.
+	const measured = options.value.resize || current.cells.some((cell) => cell !== null && cell.scale !== 1);
+	const { sizePrefix, sizeSuffix } = options.value;
+
 	for (let index = 0; index < total; index++) {
 		const cell = current.cells[index];
 		const place = placed.places[index];
@@ -193,7 +204,7 @@ const drawing = computed(() => {
 
 		const text = cell.tip ?? cell.state;
 		const whole = cell.scale >= 1;
-		const size = whole ? '' : `, ${Math.round(cell.scale * 100)}%`;
+		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix) : null;
 		const look = tileOf(cell.fill, place.flipped);
 
 		cells.push({
@@ -206,9 +217,11 @@ const drawing = computed(() => {
 			look: whole || cell.scale <= 0 ? null : look,
 			scale: cell.scale,
 			tip: cell.tip,
-			label: `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size}`,
+			size,
+			label: `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}`,
 			state: cell.state,
-			locked: cell.locked,
+			lockState: cell.lockState,
+			lockScale: cell.lockScale,
 		});
 	}
 
@@ -266,9 +279,20 @@ const sizes = computed(() => unlocked.value && options.value.resize && (drawing.
 // Whether anything can be changed by hand: the cells are then buttons, and one of them is in the order of the Tab key.
 const editable = computed(() => picks.value || sizes.value);
 
+interface Locks {
+	state: string | null;
+	lockState: boolean;
+	lockScale: boolean;
+}
+
+/** A cell a drag resizes. */
+function sizable(cell: Locks): boolean {
+	return sizes.value && !cell.lockScale;
+}
+
 /** A cell nothing can be done to: it cannot be painted, and it cannot be resized. */
-function fixed(cell: { state: string | null; locked: boolean }): boolean {
-	return cell.locked || !(sizes.value || (picks.value && cell.state !== null));
+function fixed(cell: Locks): boolean {
+	return !sizable(cell) && !(picks.value && cell.state !== null && !cell.lockState);
 }
 
 // The brush as it was picked, and the brush which counts: a state which is no choice any more, or a field which
@@ -324,24 +348,34 @@ function placeOf(index: number): { x: number; y: number; up: number; down: numbe
 // The tooltip: the cell it belongs to and where it stands in the window, above the cell or, where there is no room,
 // below it. `id` counts the tooltips which were shown: a new one is a new element, so its animation plays again.
 // `nudge` moves one which would leave the window at a side back into it, once it is known how wide it is, and
-// `arrow` moves its arrow as far the other way, so it still points at the cell.
-const tip = ref<{ id: number; index: number; x: number; y: number; below: boolean; nudge: number; arrow: number } | null>(null);
+// `arrow` moves its arrow as far the other way, so it still points at the cell. `sizeOnly`: it says the size of the
+// cell and nothing else, as it does while a drag resizes the cell.
+const tip = ref<{ id: number; index: number; sizeOnly: boolean; x: number; y: number; below: boolean; nudge: number; arrow: number } | null>(null);
 let tips = 0;
 
-// The text is read from the cell as it is now: a cell which is painted under its tooltip changes what it says.
-const tipText = computed(() => (tip.value ? (drawing.value?.byIndex.get(tip.value.index)?.tip ?? null) : null));
+// The text is read from the cell as it is now: a cell which is painted or resized under its tooltip changes what
+// it says.
+const tipText = computed(() => {
+	const cell = tip.value ? drawing.value?.byIndex.get(tip.value.index) : undefined;
+	if (!tip.value || !cell) return null;
+	if (tip.value.sizeOnly) return cell.size;
 
-function showTip(index: number) {
-	if (tip.value?.index === index) return;
+	return [cell.tip, cell.size].filter((part) => part !== null).join(' \u00b7 ') || null;
+});
 
-	const place = drawing.value?.byIndex.get(index)?.tip ? placeOf(index) : null;
+function showTip(index: number, sizeOnly = false) {
+	if (tip.value?.index === index && tip.value.sizeOnly === sizeOnly) return;
+
+	const cell = drawing.value?.byIndex.get(index);
+	const speaks = cell !== undefined && (cell.size !== null || (!sizeOnly && cell.tip !== null));
+	const place = speaks ? placeOf(index) : null;
 	if (!place) {
 		tip.value = null;
 		return;
 	}
 
 	const below = place.y - place.up < 48;
-	tip.value = { id: ++tips, index, x: place.x, y: below ? place.y + place.down + TIP_GAP : place.y - place.up - TIP_GAP, below, nudge: 0, arrow: 0 };
+	tip.value = { id: ++tips, index, sizeOnly, x: place.x, y: below ? place.y + place.down + TIP_GAP : place.y - place.up - TIP_GAP, below, nudge: 0, arrow: 0 };
 
 	void nextTick(() => {
 		const box = bubble.value?.getBoundingClientRect();
@@ -625,6 +659,8 @@ interface Press {
 	ink: string | null;
 	/** The drag has begun: it has painted a cell, or it has left the place where the pointer came down. */
 	moved: boolean;
+	/** The press is no click in its place any more: the frame has taken the pointer for itself. */
+	seized: boolean;
 	timer: number | undefined;
 	/** The value as the drag has changed it so far: the form hands the new value back later than the pointer moves. */
 	working: unknown;
@@ -634,12 +670,40 @@ interface Press {
 
 let press: Press | null = null;
 
+// What a drag is doing, for the pointer it shows: the frame has the pointer then, and the cell under it has not.
+const dragging = ref<Press['mode']>(null);
+
 function endPress() {
 	if (!press) return;
 
 	window.clearTimeout(press.timer);
+	window.removeEventListener('pointermove', onMove, true);
+	window.removeEventListener('pointerup', onUp, true);
+	window.removeEventListener('pointercancel', onCancel, true);
 	if (press.target?.hasPointerCapture(press.pointer)) press.target.releasePointerCapture(press.pointer);
 	press = null;
+	dragging.value = null;
+}
+
+/**
+ * The press has become a drag. From here on the pointer is the frame's, wherever it goes, and it is no long press
+ * any more. The tooltip goes, since the pointer is leaving its cell; a drag which resizes shows the size instead.
+ */
+function seize() {
+	if (!press || press.seized) return;
+
+	press.seized = true;
+	window.clearTimeout(press.timer);
+	dragging.value = press.mode;
+
+	try {
+		press.target?.setPointerCapture(press.pointer);
+	} catch {
+		// A pointer which is gone already cannot be captured, and its press ends without it.
+	}
+
+	if (press.mode === 'size' && press.origin !== null) showTip(press.origin, true);
+	else hideTip();
 }
 
 function onDown(event: PointerEvent) {
@@ -650,14 +714,12 @@ function onDown(event: PointerEvent) {
 	const cell = index === null ? undefined : drawn.byIndex.get(index);
 	const target = event.currentTarget instanceof Element ? event.currentTarget : null;
 
-	hideTip();
 	if (index !== null) active.value = index;
-	target?.setPointerCapture(event.pointerId);
 
 	// With a brush a drag paints. Without one it resizes the cell it began on, where that is allowed.
 	let mode: Press['mode'] = null;
 	if (brush.value !== null) mode = 'paint';
-	else if (sizes.value && cell && !cell.locked) mode = 'size';
+	else if (cell && sizable(cell)) mode = 'size';
 
 	press = {
 		pointer: event.pointerId,
@@ -670,10 +732,16 @@ function onDown(event: PointerEvent) {
 		mode,
 		ink: brush.value,
 		moved: false,
+		seized: false,
 		timer: undefined,
 		working: props.value,
 		scale: cell?.scale ?? 1,
 	};
+
+	// The press is followed on the window: it may end anywhere, and the frame does not hold the pointer yet.
+	window.addEventListener('pointermove', onMove, true);
+	window.addEventListener('pointerup', onUp, true);
+	window.addEventListener('pointercancel', onCancel, true);
 
 	// A press which holds still opens the wheel and is over: the wheel waits for a click of its own, so the button
 	// can be let go without picking anything.
@@ -733,7 +801,7 @@ function resizeBy(movement: number, fine: boolean) {
 
 // Without a press, the pointer of a mouse or a pen shows the tooltip of the cell it is on. A finger has no hover.
 function onHover(event: PointerEvent) {
-	if (event.pointerType === 'touch' || open.value) return;
+	if (press || event.pointerType === 'touch' || open.value) return;
 
 	const index = indexOf(event.target);
 	if (index === null) hideTip();
@@ -741,23 +809,18 @@ function onHover(event: PointerEvent) {
 }
 
 function onMove(event: PointerEvent) {
-	if (!press) {
-		onHover(event);
-		return;
-	}
+	if (!press || event.pointerId !== press.pointer) return;
 
-	if (event.pointerId !== press.pointer) return;
-
-	// A pointer which wanders off is not holding still: the long press is called off.
+	// A pointer which wanders off is not holding still: the press is a drag from here on.
 	const strayed = Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP;
-	if (strayed) window.clearTimeout(press.timer);
+	if (strayed) seize();
 
 	if (press.mode === 'paint') {
 		const starts = !press.moved && ((over) => over !== null && over !== press?.origin)(cellAt(event.clientX, event.clientY));
 
 		if (starts) {
 			press.moved = true;
-			window.clearTimeout(press.timer);
+			seize();
 		}
 
 		if (press.moved) paintTo(event.clientX, event.clientY, starts);
@@ -778,6 +841,26 @@ function onUp(event: PointerEvent) {
 	endPress();
 
 	if (ended.mode === 'paint' && !ended.moved && ended.origin !== null && cellAt(event.clientX, event.clientY) === ended.origin) act(ended.origin);
+
+	// After a drag the tooltip is that of the cell the pointer was let go on, if it is on one.
+	if (ended.seized) {
+		const over = event.pointerType === 'touch' ? null : cellAt(event.clientX, event.clientY);
+
+		hideTip();
+		if (over !== null) showTip(over);
+	}
+}
+
+function onCancel(event: PointerEvent) {
+	if (!press || event.pointerId !== press.pointer) return;
+
+	endPress();
+	hideTip();
+}
+
+// The pointer has left the cells. A drag which resizes keeps its tooltip, wherever it goes.
+function onLeave() {
+	if (!press) hideTip();
 }
 
 // A click without a pointer, as a screen reader sends it: it paints with the brush, or without one opens the
@@ -880,9 +963,11 @@ function onFocusIn(event: FocusEvent) {
 	if (ring.value) showTip(index);
 }
 
+// A cell the keys leave takes its tooltip with it. A click on another cell moves the focus as well, and must not
+// take away the tooltip the pointer has brought up there.
 function onFocusOut() {
+	if (ring.value) hideTip();
 	ring.value = false;
-	hideTip();
 }
 
 // A field which turns read-only, or whose states change under the open wheel, loses the wheel.
@@ -900,7 +985,7 @@ onBeforeUnmount(() => {
 <template>
 	<div
 		class="status-grid"
-		:class="{ 'sg-boxed': boxed, 'sg-off': disabled, 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-sizes': sizes && brush === null }"
+		:class="{ 'sg-boxed': boxed, 'sg-off': disabled, 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-sizes': sizes && brush === null, 'sg-resizing': dragging === 'size' }"
 	>
 		<div ref="root" class="sg-body">
 			<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
@@ -912,10 +997,8 @@ onBeforeUnmount(() => {
 					class="sg-frame"
 					:class="{ 'sg-drags': brush !== null || sizes }"
 					@pointerdown="onDown"
-					@pointermove="onMove"
-					@pointerup="onUp"
-					@pointercancel="endPress"
-					@pointerleave="hideTip"
+					@pointermove="onHover"
+					@pointerleave="onLeave"
 					@contextmenu="onMenu"
 				>
 					<svg
@@ -969,7 +1052,7 @@ onBeforeUnmount(() => {
 						<template v-for="cell in drawing.cells" :key="cell.index">
 							<use
 								class="sg-cell"
-								:class="{ 'sg-fixed': fixed(cell) }"
+								:class="{ 'sg-fixed': fixed(cell), 'sg-sized': sizable(cell) }"
 								:href="cell.href"
 								:x="cell.x"
 								:y="cell.y"
@@ -1110,7 +1193,7 @@ onBeforeUnmount(() => {
 	box-shadow: var(--theme--form--field--input--box-shadow-hover);
 }
 
-.status-grid.sg-boxed.sg-editable:focus-within {
+.status-grid.sg-boxed.sg-editable:has(:focus-visible) {
 	border-color: var(--theme--form--field--input--border-color-focus);
 	box-shadow: var(--theme--form--field--input--box-shadow-focus);
 }
@@ -1154,7 +1237,8 @@ onBeforeUnmount(() => {
 	pointer-events: none;
 }
 
-.sg-sizes .sg-cell:not(.sg-fixed) {
+.sg-sizes .sg-cell.sg-sized,
+.sg-resizing .sg-frame {
 	cursor: nesw-resize;
 }
 

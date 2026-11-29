@@ -2,7 +2,7 @@ import { defineInterface } from '@directus/extensions-sdk';
 import InterfaceComponent from './interface.vue';
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Shape } from './layout';
-import { DEFAULT_SENSITIVITY, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, PATTERNS } from './grid';
+import { DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, PATTERNS } from './grid';
 import type { Pattern } from './grid';
 import { DEFAULT_GAP, DEFAULT_SHAPE, DEFAULT_SIZE, MAX_GAP, MAX_SIZE, MIN_SIZE } from './options';
 
@@ -202,14 +202,26 @@ export default defineInterface({
 			},
 		},
 		{
+			field: 'legend',
+			name: 'Legend',
+			type: 'boolean',
+			meta: {
+				width: 'half',
+				interface: 'boolean',
+				options: { label: 'Show the legend' },
+				note: 'Lists the states under the cells, each with the number of cells in it.',
+			},
+			schema: { default_value: true },
+		},
+		{
 			field: 'paint',
 			name: 'Paint States',
 			type: 'boolean',
 			meta: {
-				width: 'full',
+				width: 'half',
 				interface: 'boolean',
 				options: { label: 'Paint with a brush' },
-				note: 'Right click or long press the cells to pick a state as the brush, then click or drag to paint. A right click puts the brush away.',
+				note: 'Right click or long press the cells to pick a state as the brush, then click or drag to paint.',
 			},
 			schema: { default_value: true },
 		},
@@ -238,17 +250,31 @@ export default defineInterface({
 				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
 			},
 		},
+		// The texts around the size of a cell in its tooltip, as the Meter of this repository has them around its
+		// value: kept as typed, so the space of " GB" is the user's to type. Their sides are named: the form lays
+		// plain halves left and right in turn over the fields it shows, so while Sensitivity is hidden the prefix
+		// would stand beside Resize Cells and leave the suffix on a row of its own.
 		{
-			field: 'legend',
-			name: 'Legend',
-			type: 'boolean',
+			field: 'sizePrefix',
+			name: 'Size Prefix',
+			type: 'string',
 			meta: {
-				width: 'full',
-				interface: 'boolean',
-				options: { label: 'Show the legend' },
-				note: 'Lists the states under the cells, each with the number of cells in it.',
+				width: 'half-left',
+				interface: 'system-input-translated-string',
+				options: { trim: false },
+				note: 'Before the size of a cell in its tooltip, as typed: "Load: " needs its space.',
 			},
-			schema: { default_value: true },
+		},
+		{
+			field: 'sizeSuffix',
+			name: 'Size Suffix',
+			type: 'string',
+			meta: {
+				width: 'half-right',
+				interface: 'system-input-translated-string',
+				options: { placeholder: DEFAULT_SUFFIX, trim: false },
+				note: 'After the size, which is a number from 0 to 100. A percent sign unless another text is set.',
+			},
 		},
 	],
 });

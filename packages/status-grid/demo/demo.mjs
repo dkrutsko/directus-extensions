@@ -73,7 +73,7 @@ const seats = (rows) =>
 	Array.from({ length: rows * 13 }, (_, index) => {
 		const column = index % 13;
 		if (column === 6) return null;
-		if (index % 17 === 3) return { use: 'taken', locked: true, tip: 'Sold at the box office' };
+		if (index % 17 === 3) return { use: 'taken', lockState: true, tip: 'Sold at the box office' };
 		return index % 5 === 0 ? 'taken' : 'free';
 	});
 
@@ -101,7 +101,7 @@ const bubbles = (count, seed) => {
 
 	return Array.from({ length: count }, () => {
 		const load = Math.round(next() ** 1.6 * 100) / 100;
-		return { use: load > 0.75 ? 'down' : load > 0.45 ? 'warn' : 'ok', scale: Math.max(0.15, load), tip: `${Math.round(load * 100)}% load` };
+		return { use: load > 0.75 ? 'down' : load > 0.45 ? 'warn' : 'ok', scale: Math.max(0.15, load) };
 	});
 };
 
@@ -130,7 +130,7 @@ export default collection('demo_status_grid', {
 				value: null,
 			}),
 			grid('seats', 'Empty places and locked cells', {
-				note: 'A `null` in the list leaves a place empty. A locked cell takes no paint.',
+				note: 'A `null` in the list leaves a place empty. A cell with `lockState` takes no paint.',
 				width: 'half',
 				options: {
 					shape: 'rounded',
@@ -203,6 +203,21 @@ export default collection('demo_status_grid', {
 				brief,
 				value: value(bubbles(24, 5)),
 			}),
+			grid('locks', 'Two locks', {
+				note: 'The value locks the state of the first row (`lockState`), the size of the second (`lockScale`) and both of the third. The fourth row is free. The tooltip of each cell says its size, here with a prefix.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 32, gap: 4, resize: true, sizePrefix: 'Size: ', states: HEALTH },
+				brief,
+				value: value(
+					[
+						...Array.from({ length: 6 }, () => ({ use: 'ok', lockState: true, tip: 'State locked' })),
+						...Array.from({ length: 6 }, () => ({ use: 'warn', scale: 0.7, lockScale: true, tip: 'Size locked' })),
+						...Array.from({ length: 6 }, () => ({ use: 'down', scale: 0.7, lockState: true, lockScale: true, tip: 'Both locked' })),
+						...Array.from({ length: 6 }, () => ({ use: 'ok', scale: 0.7 })),
+					],
+					{ columns: 6 },
+				),
+			}),
 			grid('plain', 'Not painted', {
 				note: 'With Paint States off there is no brush and no wheel: the legend is only a legend. The tooltips are still there.',
 				width: 'half',
@@ -242,9 +257,9 @@ export default collection('demo_status_grid', {
 				value: value(island(17, 15, 4), { columns: 17, shared: { land: { color: 'var(--theme--primary)' } } }),
 			}),
 			grid('load', 'A second number', {
-				note: 'The state is the band a number falls in, and the scale is the number itself.',
+				note: 'The state is the band a number falls in, and the scale is the number itself. The tooltip says both, the size with the suffix "% load".',
 				readonly: true,
-				options: { shape: 'rounded', cellSize: 28, gap: 3, states: HEALTH },
+				options: { shape: 'rounded', cellSize: 28, gap: 3, sizeSuffix: '% load', states: HEALTH },
 				brief,
 				value: value(bubbles(96, 2)),
 			}),

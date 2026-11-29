@@ -57,14 +57,17 @@ An entry of `cells` is one of three things:
   | `use` | string | The name of a shared cell to start from. It is the state of the cell. |
   | `color` | string or object | The [colour](#colours) of the cell, or a pattern of two. |
   | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
-  | `locked` | boolean | `true`: nothing changes the cell by hand, neither its state nor its size. |
+  | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
+  | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
   | `scale` | number from 0 to 1 | How large the cell is drawn within its place: `1` is all of it, which is the default, `0.5` half its width, `0` nothing. The cell shrinks around its centre and its place stays where it is. In a shared cell it is the scale of every cell of that state which sets none of its own. |
 
 - **`null`** is a place which is left empty. Nothing is drawn there, and the cells after it keep their places.
 
 A field set to `null` takes away what the shared cell had. Fields the format does not know are ignored.
 
-**Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. The brush replaces that name with its own, by a click or a drag, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and the brush leaves it alone. A state which is reserved, or not among the `choices`, can only be written: nobody can give it to a cell by hand. A cell which is in such a state can still be painted over with another one. Where the field lets cells be resized, a drag writes the `scale` of any cell, written out or not. A locked cell is changed by neither.
+**Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. The brush replaces that name with its own, by a click or a drag, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and the brush leaves it alone. A state which is reserved, or not among the `choices`, can only be written: nobody can give it to a cell by hand. A cell which is in such a state can still be painted over with another one. Where the field lets cells be resized, a drag writes the `scale` of any cell, written out or not.
+
+**Locks.** `lockState` keeps the state of a cell from the brush, and `lockScale` keeps its size from a drag and from the keys. They are apart: set both for a cell nothing changes by hand. Both are `false` unless they are set, and each must be `true` or `false`. In a shared cell a lock holds for every cell of that state which does not set its own, so `"sold": { "lockState": true }` makes every sold seat keep its state. There is no `locked`: an earlier draft had it for both at once, and it is ignored now, as every field the format does not know.
 
 ## Colours
 

@@ -35,6 +35,7 @@ test.beforeAll(async ({ api }) => {
 			grid('both', {}),
 			grid('plain', { paint: false }),
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
+			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
 			grid('flat', { shape: 'flat-hexagon', cellSize: 30, columns: 3 }),
 			grid('kept', { states: [...STATES, { name: 'lost', label: 'Lost', color: '#888888', reserved: true }] }),
 			grid('fixed', {}, { readonly: true }),
@@ -306,7 +307,7 @@ test('the wheel closes as a menu does, and the keys and the legend pick the brus
 });
 
 test('a drag paints the cells it crosses with the brush, and changes nothing without one', async ({ page, api }) => {
-	const start = ['down', 'ok', 'ok', 'ok', { use: 'ok', locked: true }, 'ok', null, 'ok'];
+	const start = ['down', 'ok', 'ok', 'ok', { use: 'ok', lockState: true }, 'ok', null, { use: 'ok', lockScale: true }];
 	const value = { version: 1, data: { columns: 8, cells: start } };
 	await api.patch(`/items/${COLLECTION}/${id}`, { cells: value, both: value });
 	await open(page);
@@ -326,8 +327,8 @@ test('a drag paints the cells it crosses with the brush, and changes nothing wit
 	await expect(legend(page, 'cells')).toHaveText(['Healthy6', 'Degraded0', 'Down1']);
 	await expect(wheel(page)).toBeHidden();
 
-	// With a brush the drag paints with it, the first cell included. The locked cell and the empty place are passed
-	// over.
+	// With a brush the drag paints with it, the first cell included. The cell whose state is locked and the empty
+	// place are passed over; the one whose size alone is locked is painted.
 	await key(page, 'both', 'Degraded').click();
 	await drag('both', 0, 7);
 	await expect(legend(page, 'both')).toHaveText(['Healthy1', 'Degraded6', 'Down0']);
@@ -335,12 +336,12 @@ test('a drag paints the cells it crosses with the brush, and changes nothing wit
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect
 		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).both.data.cells)
-		.toEqual(['warn', 'warn', 'warn', 'warn', { use: 'ok', locked: true }, 'warn', null, 'warn']);
+		.toEqual(['warn', 'warn', 'warn', 'warn', { use: 'ok', lockState: true }, 'warn', null, { use: 'warn', lockScale: true }]);
 	expect((await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(start);
 });
 
 test('a drag resizes a cell where the option is on, the keys do too, and with a brush the drag paints', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { sizes: { version: 1, data: { cells: ['ok', 'ok', { use: 'ok', locked: true }, 'ok'] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { sizes: { version: 1, data: { cells: ['ok', 'ok', { use: 'ok', lockScale: true }, { use: 'ok', lockState: true }] } } });
 	await open(page);
 
 	const sizes = field(page, 'sizes');
@@ -362,11 +363,14 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 	await expect(sizes.locator('.sg-look')).toHaveAttribute('transform', /scale\(0\.52\)$/);
 	await expect(sizes.getByRole('button', { name: 'Cell 1 of 4: Healthy, 52%' })).toBeVisible();
 
-	// Down by 30 in three steps: 20 count. Up from the full size is no change, and a locked cell is not resized.
+	// Down by 30 in three steps: 20 count. Up from the full size is no change, and a cell whose size is locked is
+	// not resized. One whose state alone is locked is: to the left by 20 in two steps, 10 count.
 	await pull(1, 0, 30, 3);
 	await pull(3, 0, -40, 4);
 	await pull(2, -60, 0, 5);
 	await expect(sizes.locator('.sg-look')).toHaveCount(2);
+	await pull(3, -20, 0, 2);
+	await expect(sizes.locator('.sg-look')).toHaveCount(3);
 	await expect(wheel(page)).toBeHidden();
 
 	// The place of a smaller cell still takes the pointer: a second drag from its middle, up, makes it larger.
@@ -378,7 +382,8 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 	await page.keyboard.press('-');
 	await page.keyboard.press('-');
 
-	// With a brush a drag paints, and resizes nothing.
+	// With a brush a drag paints, and resizes nothing. A click paints the cell whose size is locked, and leaves the
+	// one whose state is locked.
 	await key(page, 'sizes', 'Down').click();
 	const begin = await middle(page, 'sizes', 0);
 	const end = await middle(page, 'sizes', 1);
@@ -386,12 +391,14 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 	await page.mouse.down();
 	await page.mouse.move(end.x, end.y, { steps: 4 });
 	await page.mouse.up();
-	await expect(legend(page, 'sizes')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
+	await cell(page, 'sizes', 2).click();
+	await cell(page, 'sizes', 3).click();
+	await expect(legend(page, 'sizes')).toHaveText(['Healthy1', 'Degraded0', 'Down3']);
 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect
 		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).sizes.data.cells)
-		.toEqual([{ use: 'down', scale: 0.42 }, { use: 'down', scale: 0.9 }, { use: 'ok', locked: true }, 'ok']);
+		.toEqual([{ use: 'down', scale: 0.42 }, { use: 'down', scale: 0.9 }, { use: 'down', lockScale: true }, { use: 'ok', lockState: true, scale: 0.9 }]);
 });
 
 test('a cell shows its own tooltip at once, and only where it has a text', async ({ page, api }) => {
@@ -436,18 +443,108 @@ test('a cell shows its own tooltip at once, and only where it has a text', async
 	await legend(page, 'cells').first().hover();
 	await expect(tip).toHaveCount(0);
 
-	// A press takes it away.
+	// A press which does not move leaves it where it is.
 	await cell(page, 'cells', 1).hover();
 	await expect(tip).toHaveCount(1);
+	const held = await tip.elementHandle();
 	await page.mouse.down();
-	await expect(tip).toHaveCount(0);
 	await page.mouse.up();
+	await expect(tip).toHaveText('Degraded');
+	expect(await held!.evaluate((element) => element.isConnected)).toBe(true);
 
 	// A read-only field has tooltips as well. The first cell brings the field into view, which is a scroll, and a
 	// scroll takes a tooltip away.
 	await cell(page, 'fixed', 0).hover();
 	await cell(page, 'fixed', 1).hover();
 	await expect(tip).toHaveText('Down');
+});
+
+test('a press which does not move changes nothing to look at', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 0.5, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
+	await open(page);
+
+	for (const name of ['sized', 'cells']) {
+		const target = cell(page, name, 0);
+		const look = () =>
+			target.evaluate((element) => {
+				const style = getComputedStyle(element);
+				const box = getComputedStyle(element.closest('.status-grid')!);
+				const tips = [...document.querySelectorAll('.sg-tip')].map((tip) => tip.textContent);
+				return { opacity: style.opacity, cursor: style.cursor, border: box.borderTopColor, tips };
+			});
+
+		// The pointer on the cell: the cell is lit, and the box has had the time to take the colour of its hover.
+		await middle(page, name, 0);
+		await page.waitForTimeout(300);
+		const before = await look();
+		expect(before.opacity).toBe('0.7');
+		expect(before.cursor).toBe(name === 'sized' ? 'nesw-resize' : 'auto');
+		expect(before.tips).toHaveLength(1);
+
+		for (let round = 0; round < 2; round++) {
+			await page.mouse.down();
+			await page.waitForTimeout(250);
+			expect(await look()).toEqual(before);
+			await page.mouse.up();
+			await page.waitForTimeout(250);
+			expect(await look()).toEqual(before);
+		}
+	}
+});
+
+test('the tooltip says the size of a cell where sizes say something, and the size alone while a drag resizes', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 0.5, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+	const sized = field(page, 'sized');
+
+	// The text of the cell, then its size between the prefix and the suffix of the options. A cell without a text
+	// says its size alone.
+	await cell(page, 'sized', 0).hover();
+	await expect(tip).toHaveText('Healthy \u00b7 Load: 100 units');
+	await cell(page, 'sized', 1).hover();
+	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 50 units');
+	await cell(page, 'sized', 2).hover();
+	await expect(tip).toHaveText('Load: 100 units');
+	await expect(sized.getByRole('button', { name: 'Cell 2 of 3: Rack 2, Load: 50 units' })).toBeVisible();
+
+	// A drag to the left by 60 in five steps, of which 48 count: the tooltip is the size alone and follows the drag,
+	// and the pointer stays the arrow of a resize away from the cell.
+	const from = await middle(page, 'sized', 0);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 36, from.y, { steps: 3 });
+	await expect(tip).toHaveText('Load: 76 units');
+	await page.mouse.move(from.x - 60, from.y, { steps: 2 });
+	await expect(tip).toHaveText('Load: 52 units');
+	await expect(sized).toHaveClass(/sg-resizing/);
+	expect(await sized.locator('.sg-frame').evaluate((element) => getComputedStyle(element).cursor)).toBe('nesw-resize');
+
+	// Let go beside the cells, the tooltip is gone. Back on the cell it says the text and the new size.
+	await page.mouse.up();
+	await expect(tip).toHaveCount(0);
+	await expect(sized).not.toHaveClass(/sg-resizing/);
+	await cell(page, 'sized', 0).hover();
+	await expect(tip).toHaveText('Healthy \u00b7 Load: 52 units');
+
+	// A drag which ends on its cell leaves the tooltip of that cell: up by 10 and back down by 10.
+	const again = await middle(page, 'sized', 1);
+	await page.mouse.move(again.x, again.y);
+	await page.mouse.down();
+	await page.mouse.move(again.x, again.y - 20, { steps: 2 });
+	await expect(tip).toHaveText('Load: 60 units');
+	await page.mouse.move(again.x, again.y, { steps: 2 });
+	await page.mouse.up();
+	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 40 units');
+
+	// The keys resize under the tooltip of the cell which has the focus.
+	await page.mouse.move(5, 5);
+	await cell(page, 'sized', 2).focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 40 units');
+	await page.keyboard.press('+');
+	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 50 units');
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {

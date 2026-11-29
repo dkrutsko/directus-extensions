@@ -31,7 +31,10 @@ export interface Cell {
 	tip: string | null;
 	/** The name of the shared cell this one names, which is its state. `null` for a cell which is written out. */
 	state: string | null;
-	locked: boolean;
+	/** The brush leaves the state of the cell alone. */
+	lockState: boolean;
+	/** A drag and the keys leave the size of the cell alone. */
+	lockScale: boolean;
 	/** How large the cell is drawn within its place: from 0, which is nothing, to 1, which is all of it. */
 	scale: number;
 }
@@ -128,10 +131,12 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 		cell.tip = cleanText(raw['tip']) || null;
 	}
 
-	if (raw['locked'] === null) cell.locked = false;
-	else if (raw['locked'] !== undefined) {
-		if (typeof raw['locked'] !== 'boolean') throw new Refusal(`${where}: "locked" must be true or false.`);
-		cell.locked = raw['locked'];
+	for (const lock of ['lockState', 'lockScale'] as const) {
+		if (raw[lock] === null) cell[lock] = false;
+		else if (raw[lock] !== undefined) {
+			if (typeof raw[lock] !== 'boolean') throw new Refusal(`${where}: "${lock}" must be true or false.`);
+			cell[lock] = raw[lock];
+		}
 	}
 
 	if (raw['scale'] === null) cell.scale = 1;
@@ -144,7 +149,7 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 	return cell;
 }
 
-const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null }, tip: null, locked: false, scale: 1 };
+const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null }, tip: null, lockState: false, lockScale: false, scale: 1 };
 
 /**
  * Reads what a field holds into what is drawn.
@@ -318,8 +323,8 @@ function writable(input: unknown, grid: StatusGrid): { value: Record<string, unk
  * What the field stores once the cell at `index` is in the state `name`, or `null` when that changes nothing. It
  * is what the brush writes, with a click and with a drag.
  *
- * - Only a cell which names a shared cell has a state to change. A cell which is written out, a locked one and an
- *   empty place stay as they are.
+ * - Only a cell which names a shared cell has a state to change. A cell which is written out, one whose state is
+ *   locked (`lockState`) and an empty place stay as they are.
  * - Only one of the choices can be given: what the selection wheel does not offer, nothing else gives either. A
  *   reserved state is none of them, but a cell which is in one can be painted over.
  * - Everything else in the value is kept as it was written: the other cells, the value's own shared cells, and
@@ -331,7 +336,7 @@ function writable(input: unknown, grid: StatusGrid): { value: Record<string, unk
  */
 export function assigned(input: unknown, grid: StatusGrid, index: number, name: string): unknown {
 	const cell = grid.cells[index];
-	if (!cell || cell.locked || cell.state === null || !grid.choices.includes(name)) return null;
+	if (!cell || cell.lockState || cell.state === null || !grid.choices.includes(name)) return null;
 
 	const target = writable(input, grid);
 	if (!target) return null;
@@ -368,8 +373,8 @@ export function dragged(scale: number, movement: number, sensitivity: number, fi
  * What the field stores once the cell at `index` is drawn at `scale`, or `null` when that changes nothing. It is
  * what a drag on a cell writes where the cells can be resized, and the plus and the minus key.
  *
- * - Any cell can be resized but a locked one and an empty place: a cell which is written out has no state, but
- *   it has a size.
+ * - Any cell can be resized but one whose size is locked (`lockScale`) and an empty place: a cell which is
+ *   written out has no state, but it has a size.
  * - The scale is written in hundredths, from 0 to 1.
  * - A cell which was only a name becomes an object which uses that name. A cell whose scale is what it would be
  *   without one of its own (that of its state, or 1) does not keep one, and goes back to being a name where
@@ -379,7 +384,7 @@ export function dragged(scale: number, movement: number, sensitivity: number, fi
  */
 export function scaled(input: unknown, grid: StatusGrid, index: number, scale: number): unknown {
 	const cell = grid.cells[index];
-	if (!cell || cell.locked || !Number.isFinite(scale)) return null;
+	if (!cell || cell.lockScale || !Number.isFinite(scale)) return null;
 
 	const target = writable(input, grid);
 	if (!target) return null;
@@ -402,6 +407,19 @@ export function scaled(input: unknown, grid: StatusGrid, index: number, scale: n
 	}
 
 	return { ...target.value, data: { ...target.data, cells: target.cells } };
+}
+
+/** What follows the size of a cell where the options name nothing else. */
+export const DEFAULT_SUFFIX = '%';
+
+/**
+ * The size of a cell as text: its scale as a whole percentage of the full size, between the two texts of the
+ * options, which are joined on as they were typed. The sign of the percentage is the suffix, so another suffix
+ * takes its place.
+ */
+export function sizeText(scale: number, prefix = '', suffix = DEFAULT_SUFFIX): string {
+	const percent = Number.isFinite(scale) ? Math.round(Math.min(1, Math.max(0, scale)) * 100) : 100;
+	return `${prefix}${percent}${suffix}`;
 }
 
 /** How many cells are in each state, by name. */

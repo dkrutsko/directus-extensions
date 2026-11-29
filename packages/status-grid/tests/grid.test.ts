@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CELLS, NEUTRAL, assigned, cleanText, dragged, isColor, read, scaled, tally } from '../src/grid';
+import { MAX_CELLS, NEUTRAL, assigned, cleanText, dragged, isColor, read, scaled, sizeText, tally } from '../src/grid';
 import type { StatusGrid, Preset } from '../src/grid';
 
 const PRESETS: Preset[] = [
@@ -55,14 +55,20 @@ describe('read', () => {
 	it('reads a name as the shared cell of that name', () => {
 		const [first, second] = drawn(value(['ok', 'down'])).cells;
 
-		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null }, tip: 'Healthy', state: 'ok', locked: false, scale: 1 });
+		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null }, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 1 });
 		expect(second?.state).toBe('down');
 	});
 
 	it('lets a cell change fields of the shared cell it uses', () => {
-		const [cell] = drawn(value([{ use: 'warn', tip: 'Since Tuesday', locked: true }])).cells;
+		const [cell] = drawn(value([{ use: 'warn', tip: 'Since Tuesday', lockState: true }])).cells;
 
-		expect(cell).toMatchObject({ state: 'warn', tip: 'Since Tuesday', locked: true, fill: { color: '#FFA439' } });
+		expect(cell).toMatchObject({ state: 'warn', tip: 'Since Tuesday', lockState: true, lockScale: false, fill: { color: '#FFA439' } });
+	});
+
+	it('reads the two locks of a cell each on its own, and hands those of a state on to its cells', () => {
+		const grid = drawn(value([{ use: 'ok', lockScale: true }, 'held', { use: 'held', lockState: null }, { use: 'ok', locked: true }], { shared: { held: { lockState: true, lockScale: true } } }));
+
+		expect(grid.cells.map((cell) => [cell?.lockState, cell?.lockScale])).toEqual([[false, true], [true, true], [false, true], [false, false]]);
 	});
 
 	it('takes away an inherited field which is set to null', () => {
@@ -74,7 +80,7 @@ describe('read', () => {
 	it('reads a cell which is written out, without a state', () => {
 		const [cell] = drawn(value([{ color: { type: 'split', colors: ['#111', '#222'] }, tip: 'Own' }])).cells;
 
-		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222' }, tip: 'Own', state: null, locked: false, scale: 1 });
+		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222' }, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 1 });
 	});
 
 	it('keeps an empty place', () => {
@@ -108,7 +114,7 @@ describe('read', () => {
 
 		expect(grid.choices).toEqual(['ok', 'warn', 'down']);
 		expect(grid.states.map((state) => [state.name, state.reserved])).toEqual([['ok', false], ['warn', false], ['down', false], ['lost', true]]);
-		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null }, tip: 'Lost', state: 'lost', locked: false, scale: 1 });
+		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null }, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 1 });
 		expect(drawn(value([], { choices: ['lost', 'ok'] }), presets).choices).toEqual(['ok']);
 	});
 
@@ -170,7 +176,8 @@ describe('read', () => {
 		expect(refusal(value([{ color: { type: 'zebra', colors: ['#111'] } }]))).toContain('must be one of solid, split, dot, stripes, hollow');
 		expect(refusal(value([{ color: { type: 'split', colors: ['#111'] } }]))).toBe('Cell 1: "split" needs two colors in "colors".');
 		expect(refusal(value([{ tip: 4 }]))).toBe('Cell 1: "tip" must be text.');
-		expect(refusal(value([{ locked: 'yes' }]))).toBe('Cell 1: "locked" must be true or false.');
+		expect(refusal(value([{ lockState: 'yes' }]))).toBe('Cell 1: "lockState" must be true or false.');
+		expect(refusal(value([{ lockScale: 1 }]))).toBe('Cell 1: "lockScale" must be true or false.');
 		expect(refusal(value([{ use: 4 }]))).toBe('Cell 1: "use" must be the name of a shared cell.');
 		expect(refusal(value([], { columns: 0 }))).toBe('"columns" must be a whole number from 1 to 1000.');
 		expect(refusal(value([], { choices: ['ok', 'nope'] }))).toBe('"choices": there is no shared cell "nope".');
@@ -235,12 +242,16 @@ describe('assigned', () => {
 		expect(give(value(['lost']), 0, 'ok', presets)).toEqual(value(['ok']));
 	});
 
-	it('leaves alone a cell which is written out, a locked one and an empty place', () => {
-		const input = value([{ color: '#111' }, { use: 'ok', locked: true }, null]);
+	it('leaves alone a cell which is written out, one whose state is locked and an empty place', () => {
+		const input = value([{ color: '#111' }, { use: 'ok', lockState: true }, null]);
 
 		expect(give(input, 0, 'warn')).toBeNull();
 		expect(give(input, 1, 'warn')).toBeNull();
 		expect(give(input, 2, 'warn')).toBeNull();
+	});
+
+	it('paints a cell whose size alone is locked', () => {
+		expect(give(value([{ use: 'ok', lockScale: true }]), 0, 'warn')).toEqual(value([{ use: 'warn', lockScale: true }]));
 	});
 
 	it('stores every cell of an empty field with the first one which is given a state', () => {
@@ -351,13 +362,17 @@ describe('scaled', () => {
 		expect(size(value([{ use: 'ok', scale: 0.5 }]), 0, 0.501)).toBeNull();
 	});
 
-	it('leaves alone a locked cell and an empty place, but resizes a cell which is written out', () => {
-		const input = value([{ use: 'ok', locked: true }, null, { color: '#111' }]);
+	it('leaves alone a cell whose size is locked and an empty place, but resizes a cell which is written out', () => {
+		const input = value([{ use: 'ok', lockScale: true }, null, { color: '#111' }]);
 
 		expect(size(input, 0, 0.5)).toBeNull();
 		expect(size(input, 1, 0.5)).toBeNull();
 		expect(size(input, 9, 0.5)).toBeNull();
-		expect(size(input, 2, 0.5)).toEqual(value([{ use: 'ok', locked: true }, null, { color: '#111', scale: 0.5 }]));
+		expect(size(input, 2, 0.5)).toEqual(value([{ use: 'ok', lockScale: true }, null, { color: '#111', scale: 0.5 }]));
+	});
+
+	it('resizes a cell whose state alone is locked', () => {
+		expect(size(value([{ use: 'ok', lockState: true }]), 0, 0.5)).toEqual(value([{ use: 'ok', lockState: true, scale: 0.5 }]));
 	});
 
 	it('stores every cell of an empty field with the first one which is resized', () => {
@@ -371,6 +386,26 @@ describe('scaled', () => {
 
 		expect(scaled(first, grid, 0, 0.6)).toEqual({ version: 1, stamp: 'kept', data: { columns: 2, cells: [{ use: 'ok', scale: 0.6 }, 'ok'] } });
 		expect(start.data.cells[0]).toBe('ok');
+	});
+});
+
+describe('sizeText', () => {
+	it('is the scale as a whole percentage, with a percent sign where no suffix is given', () => {
+		expect(sizeText(0.52)).toBe('52%');
+		expect(sizeText(1)).toBe('100%');
+		expect(sizeText(0)).toBe('0%');
+		expect(sizeText(0.005)).toBe('1%');
+	});
+
+	it('joins the prefix and the suffix on as they were typed', () => {
+		expect(sizeText(0.52, 'Load: ', ' units')).toBe('Load: 52 units');
+		expect(sizeText(0.52, '~')).toBe('~52%');
+	});
+
+	it('stays from 0 to 100, and is the full size for what is no number', () => {
+		expect(sizeText(4)).toBe('100%');
+		expect(sizeText(-1)).toBe('0%');
+		expect(sizeText(Number.NaN)).toBe('100%');
 	});
 });
 

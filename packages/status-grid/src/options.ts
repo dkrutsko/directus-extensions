@@ -2,7 +2,7 @@
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Tiling, Shape } from './layout';
-import { DEFAULT_SENSITIVITY, MAX_CELLS, MAX_COLUMNS, PATTERNS, isColor } from './grid';
+import { DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, isColor } from './grid';
 import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
@@ -26,6 +26,10 @@ export interface Options {
 	resize: boolean;
 	/** How much of the way from nothing to the full size a drag of `DRAG_LENGTH` pixels covers. Above 0. */
 	sensitivity: number;
+	/** The text before the size of a cell in its tooltip, as it was typed. */
+	sizePrefix: string;
+	/** The text after it, as it was typed. A percent sign where none is set. */
+	sizeSuffix: string;
 	legend: boolean;
 }
 
@@ -39,6 +43,11 @@ function whole(value: unknown, min: number, max: number): number | null {
 function positive(value: unknown): number | null {
 	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
 	return typeof number === 'number' && Number.isFinite(number) && number > 0 ? number : null;
+}
+
+/** Text which is joined to a number: kept as it was typed, with its spaces. A blank one counts as not set. */
+function affix(value: unknown): string | null {
+	return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
 function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T): T {
@@ -98,6 +107,8 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		paint: raw['paint'] !== false,
 		resize: raw['resize'] === true,
 		sensitivity: positive(raw['sensitivity']) ?? DEFAULT_SENSITIVITY,
+		sizePrefix: affix(raw['sizePrefix']) ?? '',
+		sizeSuffix: affix(raw['sizeSuffix']) ?? DEFAULT_SUFFIX,
 		legend: raw['legend'] !== false,
 	};
 }

@@ -11,6 +11,8 @@ describe('readOptions', () => {
 			paint: true,
 			resize: false,
 			sensitivity: 1,
+			sizePrefix: '',
+			sizeSuffix: '%',
 			legend: true,
 		});
 	});
@@ -19,6 +21,12 @@ describe('readOptions', () => {
 		const options = readOptions({ shape: 'circle', staggered: true, cellSize: 12, gap: 0, columns: 24, cellCount: 48, paint: false, resize: true, sensitivity: 2.5, legend: false });
 
 		expect(options).toMatchObject({ tiling: { shape: 'circle', staggered: true, size: 12, gap: 0 }, columns: 24, count: 48, paint: false, resize: true, sensitivity: 2.5, legend: false });
+	});
+
+	it('keeps the texts around a size as they were typed, and takes a blank one as not set', () => {
+		expect(readOptions({ sizePrefix: 'Load: ', sizeSuffix: ' GB' })).toMatchObject({ sizePrefix: 'Load: ', sizeSuffix: ' GB' });
+		expect(readOptions({ sizePrefix: '  ', sizeSuffix: '' })).toMatchObject({ sizePrefix: '', sizeSuffix: '%' });
+		expect(readOptions({ sizePrefix: null, sizeSuffix: 4 })).toMatchObject({ sizePrefix: '', sizeSuffix: '%' });
 	});
 
 	it('keeps numbers within their limits', () => {
