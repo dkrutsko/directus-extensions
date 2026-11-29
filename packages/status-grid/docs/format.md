@@ -99,7 +99,7 @@ Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripe
 
 `angle` is a number of degrees, read as on a protractor: **`0` lies flat, `45` rises to the right ( / ), `90` stands upright, `135` rises to the left ( \ ).** It is the angle of the cut of a split, and of the stripes. A line has no direction, so 200 is the line at 20, and -45 the one at 135. The other patterns have no direction and ignore it.
 
-**A shape draws the angles it has.** The value is written for an item and the shape is set for the field, so a value may name an angle its shape has not. It is then drawn at the nearest one the shape has, and the value keeps what was written: 30 in a square is drawn at 45, and at 30 again once the field is set to hexagons. An angle halfway between two is drawn at the one along a side, so 45 in a hexagon is drawn at 30 and 135 at 150, and two angles which mirror each other still do. A circle has no sides and draws every angle as it is asked for.
+**A shape draws the angles it has.** The value is written for an item and the shape is set for the field, so a value may name an angle its shape has not. It is then drawn at the nearest one the shape has, and the value keeps what was written: 30 in a square is drawn at 45, and at 30 again once the field is set to hexagons. An angle halfway between two is drawn at the one along a side, and of two along a side at the one which leans: in a hexagon 45 and 60 are drawn at 30, and 120 and 135 at 150. So two angles which mirror each other still do.
 
 Without an `angle` both follow the shape:
 
@@ -116,11 +116,13 @@ The angles each shape has:
 | Shape | Along a side | From corner to corner, or across the sides |
 |---|---|---|
 | Square, rounded square | 0, 90 | 45, 135 |
+| Circle | as a square: 0, 90 | 45, 135 |
 | Diamond | 45, 135 | 0, 90 |
-| Hexagon (a corner at the top) | 30, 90, 150 | 0, 60, 120 |
-| Flat hexagon (a side at the top) | 0, 60, 120 | 30, 90, 150 |
+| Hexagon (a corner at the top) | 30, 90, 150 | 0 |
+| Flat hexagon (a side at the top) | 0, 60, 120 | 90 |
 | Triangle | 0, 60, 120 | 30, 90, 150, which halve it |
-| Circle | every angle | |
+
+So every shape but the triangle has four: flat, upright and two which lean.
 
 **Stripes** are laid out by how the shape lies across them. Where they run along a side, a stripe lies on that side and the pattern ends where the shape does: four stripes and three gaps cross a square, a diamond and a hexagon from side to side, and a triangle from its side to the corner across. At the other angles a stripe passes through the middle and the others follow at equal distances, so the shape ends in the tip of a stripe or of a gap.
 

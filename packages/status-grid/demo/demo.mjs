@@ -381,11 +381,11 @@ export default collection('demo_status_grid', {
 			}),
 			...[
 				['square', 'Angles in squares', 'Flat and upright follow the sides, 45 and 135 the corners. A square has no other angle: 30 and 60 are drawn at 45, 120 and 150 at 135.'],
-				['hexagon', 'Angles in hexagons', 'The sides stand upright and lean at 30 and 150: there a stripe lies on each side. At 0, 60 and 120 the stripes cross the sides. 45 is drawn at 30 and 135 at 150.'],
-				['flat-hexagon', 'Angles in flat hexagons', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 the stripes cross the sides. 45 is drawn at 60 and 135 at 120.'],
+				['hexagon', 'Angles in hexagons', 'The sides stand upright and lean at 30 and 150: there a stripe lies on each side. Flat goes straight across them. A hexagon has no other angle: 45 and 60 are drawn at 30, 120 and 135 at 150.'],
+				['flat-hexagon', 'Angles in flat hexagons', 'The sides lie flat and lean at 60 and 120. Upright goes straight across them. A flat hexagon has no other angle: 30 and 45 are drawn at 60, 135 and 150 at 120.'],
 				['diamond', 'Angles in diamonds', 'The sides lean at 45 and 135; flat and upright go from corner to corner. 30 and 60 are drawn at 45, 120 and 150 at 135.'],
 				['triangle', 'Angles in triangles', 'The sides lie flat and lean at 60 and 120. At 30, 90 and 150 a split halves the triangle. 45 is drawn at 60 and 135 at 120.'],
-				['circle', 'Angles in circles', 'A circle has no sides: it draws every angle as it is asked for.'],
+				['circle', 'Angles in circles', 'A circle has no sides, and takes the angles of a square: 30 and 60 are drawn at 45, 120 and 150 at 135.'],
 			].map(([shape, name, note]) =>
 				grid(`angle_${shape.replace('-', '_')}`, name, {
 					note: `A split and stripes at 0, 30, 45, 60, 90, 120, 135 and 150 degrees, each a state of the value. ${note}`,

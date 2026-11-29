@@ -59,7 +59,9 @@ import { readOptions } from './options';
  * - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
  *   margin, leaves room for the focus ring of a cell at the edge.
  * - The focus ring is a path of its own in the outline of the cell, on a wider line in the colour of the page, so
- *   it shows on any colour of cell. A CSS outline would be a rectangle around a hexagon.
+ *   it shows on any colour of cell. A CSS outline would be a rectangle around a hexagon. The app draws such an
+ *   outline around whatever the keys focus, by a rule which outweighs a class alone: the cells and the parts of
+ *   the wheel, which show the focus in their own shape, turn it off with `:focus-visible` in the selector.
  * - The wheel and the tooltip are moved to the end of the page (`Teleport`), since the frame, a drawer or a group
  *   would cut them off. The wheel is laid over everything by a veil: a click outside the wheel closes it and ends
  *   on the veil, so it does nothing to what lies under it. The wheel takes the look of the app's menus from their
@@ -431,8 +433,8 @@ const dial = computed(() => {
 	const drawn = drawing.value;
 	if (!drawn || !open.value) return null;
 
-	const { size } = options.value.tiling;
-	const laid = wheelOf(drawn.choices.length, size);
+	const { size, shape } = options.value.tiling;
+	const laid = wheelOf(drawn.choices.length, size, shape);
 	const cross = laid.item * 0.17;
 
 	const choices = drawn.choices.map((choice, place) => ({
@@ -468,7 +470,7 @@ function openWheel(x: number, y: number, back: number | null) {
 	const drawn = drawing.value;
 	if (!drawn || !picks.value) return;
 
-	const span = wheelOf(drawn.choices.length, options.value.tiling.size).reach;
+	const span = wheelOf(drawn.choices.length, options.value.tiling.size, options.value.tiling.shape).reach;
 	const within = (value: number, low: number, high: number) => (low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value)));
 
 	hideTip();
@@ -1252,7 +1254,8 @@ onBeforeUnmount(() => {
 	overflow: visible;
 }
 
-.sg-cell {
+.sg-cell,
+.sg-cell:focus-visible {
 	outline: none;
 }
 
@@ -1356,8 +1359,14 @@ button.sg-key.sg-picked {
 
 .sg-choice,
 .sg-hub {
-	outline: none;
 	cursor: pointer;
+}
+
+.sg-choice,
+.sg-hub,
+.sg-choice:focus-visible,
+.sg-hub:focus-visible {
+	outline: none;
 }
 
 .sg-halo {

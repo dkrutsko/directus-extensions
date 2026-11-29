@@ -264,30 +264,41 @@ export const DEFAULT_ANGLE: Record<Shape, { split: number; stripes: number }> = 
 
 /**
  * The angles a split and stripes can have in a shape: those which run along one of its sides, and those which run
- * from corner to corner or straight across its sides. A circle has no sides, so it has every angle.
+ * from corner to corner or straight across its sides.
+ *
+ * - A square has flat, upright and its two diagonals. A circle has no sides and takes those of the square.
+ * - A hexagon has the three angles of its sides and the one straight across them which lies flat; a flat hexagon
+ *   has those of its sides and the one which stands upright. So both have flat, upright and two diagonals. The
+ *   other two lines which mirror a hexagon, such as 60 and 120 degrees in one with a corner at its top, are left
+ *   out: the owner wants four angles for a hexagon as for a square.
+ * - A triangle has the three of its sides and the three which halve it.
+ *
+ * The order is the order of preference between two angles which are equally near: see `aligned`.
  */
-export const ANGLES: Record<Shape, { along: readonly number[]; across: readonly number[] } | null> = {
+export const ANGLES: Record<Shape, { along: readonly number[]; across: readonly number[] }> = {
 	square: { along: [0, 90], across: [45, 135] },
 	rounded: { along: [0, 90], across: [45, 135] },
-	circle: null,
-	hexagon: { along: [30, 90, 150], across: [0, 60, 120] },
-	'flat-hexagon': { along: [0, 60, 120], across: [30, 90, 150] },
-	triangle: { along: [0, 60, 120], across: [30, 90, 150] },
+	circle: { along: [0, 90], across: [45, 135] },
+	hexagon: { along: [30, 150, 90], across: [0] },
+	'flat-hexagon': { along: [60, 120, 0], across: [90] },
+	triangle: { along: [60, 120, 0], across: [30, 150, 90] },
 	diamond: { along: [45, 135], across: [0, 90] },
 };
 
 /**
  * The angle a shape draws for the angle a fill names: the nearest one the shape has. A fill is written for a value
  * and the shape is set for a field, so a value may name an angle its shape has not, such as 30 degrees in a
- * square, which is drawn at 45. An angle halfway between two goes to the one along a side: 45 degrees in a hexagon
- * is drawn at 30 and 135 at 150, so two which mirror each other still do.
+ * square, which is drawn at 45.
+ *
+ * An angle halfway between two goes to the one along a side, and of two along a side to the one which leans: 45
+ * degrees in a hexagon is drawn at 30 and 135 at 150, 60 at 30 and 120 at 150. Either way two angles which mirror
+ * each other left and right still do.
  */
 export function aligned(shape: Shape, angle: number | null): number | null {
-	const angles = ANGLES[shape];
 	if (angle === null || !Number.isFinite(angle)) return null;
 
 	const turn = ((angle % 180) + 180) % 180;
-	if (!angles) return turn;
+	const angles = ANGLES[shape];
 
 	let nearest = turn;
 	let least = Infinity;
@@ -391,7 +402,7 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
  *
  * `angle` turns the split and the stripes: degrees as a protractor reads them, from 0 up to 180. Without one, both
  * have the angle of the shape (`DEFAULT_ANGLE`). One the shape does not have is drawn at the nearest it has
- * (`aligned`); only a circle draws any angle as it is asked for.
+ * (`aligned`).
  *
  * **A split** is cut through the centre. Its second colour is the half below the line, or to the right of a line
  * which stands upright.
@@ -407,7 +418,7 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
  *   the middle between the two corners, and the others follow at the same distance: three across a square from
  *   corner to corner, with the tips of two more in the corners. The layout is worked out from the corners of the
  *   shape, whatever the angle, so it does not depend on the list of angles a shape has.
- * - A circle has three stripes at any angle.
+ * - A circle has three stripes at each of its angles.
  */
 export function marks(shape: Shape, size: number, flipped = false, asked: number | null = null): Marks {
 	const angle = aligned(shape, asked);
@@ -487,9 +498,33 @@ export const MAX_CHOICES = 60;
 /** The most choices of one ring: more than this, and the choices are spread over rings of equal numbers. */
 const RING = 8;
 
+/** The room between two choices of a wheel, and between a choice and the button in the middle, in pixels. */
+const WHEEL_GAP = 8;
+
+/** The widest a choice of a wheel is drawn, and the widest the circle around it may be, in pixels. */
+const WHEEL_ITEM = 44;
+const WHEEL_GIRTH = 52;
+
+/**
+ * How far the outline of a cell reaches from its centre, as a part of the cell's size: the radius of the smallest
+ * circle around the centre which holds the cell. A square reaches furthest, into its corners.
+ */
+const REACH: Record<Shape, number> = {
+	square: ROOT2 / 2,
+	// The corners are rounded by a quarter of the size.
+	rounded: (1 + ROOT2) / 4,
+	circle: 0.5,
+	hexagon: 1 / ROOT3,
+	'flat-hexagon': 0.5,
+	triangle: 1 / ROOT3,
+	diamond: 0.5,
+};
+
 export interface Wheel {
 	/** The width of one choice, in pixels. */
 	item: number;
+	/** The width of the circle around a choice which holds all of it, in pixels: what the choices are spaced by. */
+	girth: number;
 	/** How far the wheel reaches from its centre, the room around the outer ring included. */
 	reach: number;
 	/** Where each choice stands, from the centre of the wheel, in the order of the choices. */
@@ -497,8 +532,8 @@ export interface Wheel {
 }
 
 /**
- * The selection wheel of `count` choices for cells of `cellSize`: where each choice stands around the middle,
- * which holds a button as large as a choice.
+ * The selection wheel of `count` choices for cells of `cellSize` and of a shape: where each choice stands around
+ * the middle, which holds a round button as wide as a choice.
  *
  * - The choices of a ring are evenly spaced and mirror each other left and right: two stand to the left and the
  *   right of the middle, three in a triangle with its point up, four in a square, and so on, clockwise.
@@ -506,38 +541,56 @@ export interface Wheel {
  *   each at most, like the shells of an atom in a textbook, and every ring gets the same number: where that does
  *   not divide, the outer rings, which have more room, get one more. So no ring is left with a lonely choice.
  * - A choice is drawn at the size of a cell, but not smaller than a finger can pick or larger than a wheel needs.
+ * - **No two choices overlap, whatever their shape.** Each is given the circle which holds all of it, corners
+ *   included, and those circles are kept apart: on a ring, from one ring to the next, and from the button in the
+ *   middle. A square reaches far into its corners, so it is drawn a little smaller than a circle would be, which
+ *   keeps a wheel of squares from growing large.
  */
-export function wheel(count: number, cellSize: number): Wheel {
-	const item = Math.min(44, Math.max(26, cellSize));
-	const pitch = item + 8;
+export function wheel(count: number, cellSize: number, shape: Shape = 'circle'): Wheel {
+	const item = round(Math.min(WHEEL_ITEM, WHEEL_GIRTH / (2 * REACH[shape]), Math.max(26, cellSize)));
+	const girth = item * 2 * REACH[shape];
+	const pitch = girth + WHEEL_GAP;
 	const total = Math.max(0, Math.min(MAX_CHOICES, Math.floor(count)));
 	const rings = Math.ceil(total / RING);
 	const spots: Wheel['spots'] = [];
 
-	// The first ring clears the button in the middle, and is wide enough for the choices it holds.
-	let radius = pitch;
+	let radius = 0;
+	let inner: { x: number; y: number }[] = [];
 
 	for (let ring = 0; ring < rings; ring++) {
 		// The remainder goes to the outer rings: with 13 choices in two rings, 6 inside and 7 outside.
 		const here = Math.floor(total / rings) + (ring >= rings - (total % rings) ? 1 : 0);
-
-		radius = Math.max(radius, (here * pitch) / (2 * Math.PI));
 
 		// One choice at the top for an odd number, and the top between two choices for an even one. Every second
 		// ring does it the other way round, so its choices stand between those of the ring inside it and not in
 		// spokes behind them. Either way a ring mirrors itself left and right.
 		const step = 360 / here;
 		const start = (here % 2 === 1) !== (ring % 2 === 1) ? -90 : -90 - step / 2;
+		const turns = Array.from({ length: here }, (_, place) => ((start + step * place) * Math.PI) / 180);
+		const at = (far: number) => turns.map((turn) => ({ x: far * Math.cos(turn), y: far * Math.sin(turn) }));
 
-		for (let place = 0; place < here; place++) {
-			const angle = ((start + step * place) * Math.PI) / 180;
-			spots.push({ x: round(radius * Math.cos(angle)), y: round(radius * Math.sin(angle)), ring });
+		// Wide enough for the choices it holds: two neighbours are as far apart as the ring's chord between them.
+		const wide = here > 1 ? pitch / (2 * Math.sin(Math.PI / here)) : 0;
+
+		if (ring === 0) {
+			// The first ring clears the button in the middle, which is a circle as wide as a choice.
+			radius = Math.max(wide, girth / 2 + item / 2 + WHEEL_GAP);
+		} else {
+			// The others clear the ring inside them. Their choices stand in the gaps of that ring, so a ring need not
+			// be a whole choice further out: it moves out, from half a choice on, until none of its choices is nearer
+			// to one of that ring than two choices may be. A whole choice further out is always far enough.
+			const latest = radius + pitch;
+			const clear = (far: number) => at(far).every((one) => inner.every((other) => Math.hypot(one.x - other.x, one.y - other.y) >= pitch));
+
+			radius = Math.max(wide, radius + pitch / 2);
+			while (radius < latest && !clear(radius)) radius = Math.min(latest, radius + 0.5);
 		}
 
-		radius += pitch;
+		inner = at(radius);
+		for (const spot of inner) spots.push({ x: round(spot.x), y: round(spot.y), ring });
 	}
 
-	return { item, reach: round(rings === 0 ? 0 : radius - pitch + item / 2 + 10), spots };
+	return { item, girth: round(girth), reach: round(rings === 0 ? 0 : radius + girth / 2 + 10), spots };
 }
 
 /**

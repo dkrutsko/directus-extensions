@@ -37,6 +37,12 @@ test.beforeAll(async ({ api }) => {
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
 			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
 			grid('quiet', { resize: true, cellSize: 40, gap: 6, tooltip: false }),
+			grid('seven', {
+				shape: 'hexagon',
+				cellSize: 64,
+				states: ['#2ECDA7', '#FFA439', '#E35169', '#3399FF', '#6644FF', '#A259D9', '#27B5B0'].map((color, index) => ({ name: `s${index + 1}`, label: `State ${index + 1}`, color })),
+			}),
+			grid('many', { cellSize: 64, states: [] }),
 			grid('looks', {
 				cellSize: 40,
 				states: [
@@ -59,6 +65,14 @@ test.beforeAll(async ({ api }) => {
 			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
 			kept: { version: 1, data: { cells: ['ok', 'lost', 'ok'] } },
 			quiet: { version: 1, data: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] } },
+			seven: { version: 1, data: { cells: ['s1', 's2', 's3'] } },
+			many: {
+				version: 1,
+				data: {
+					shared: Object.fromEntries(Array.from({ length: 23 }, (_, index) => [`n${index + 1}`, { color: index % 2 === 0 ? '#2ECDA7' : '#6644FF', tip: `Number ${index + 1}` }])),
+					cells: ['n1', 'n2', 'n3'],
+				},
+			},
 			looks: {
 				version: 1,
 				data: { cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }] },
@@ -135,13 +149,19 @@ test('the keys move between the cells, open the wheel where there is no brush, a
 	await expect(cell(page, 'cells', 3)).toBeFocused();
 	await expect(cells.locator('.sg-ring')).toBeVisible();
 
+	// The focus is shown in the shape of the cell and by nothing else: the app's own ring, a box, is not drawn.
+	const outlined = () => page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
+	expect(await outlined()).toBe('none');
+
 	// Without a brush Enter opens the wheel, on its middle. The arrows go round, and Enter picks.
 	await page.keyboard.press('Enter');
 	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+	expect(await outlined()).toBe('none');
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('ArrowRight');
 	await expect(wheel(page).getByRole('menuitemradio', { name: 'Down' })).toBeFocused();
+	expect(await outlined()).toBe('none');
 	await page.keyboard.press('Enter');
 	await expect(wheel(page)).toBeHidden();
 	await expect(cell(page, 'cells', 3)).toBeFocused();
@@ -617,6 +637,75 @@ test('a split and stripes are turned by their angle, a checkerboard and a filled
 
 	// The legend and the wheel draw the same looks.
 	await expect(legend(page, 'looks')).toHaveText(['Upright1', 'Flat1', 'Board1', 'Ring1']);
+});
+
+// Where the choices of the open wheel and the button in its middle stand in the window, and how wide a choice is
+// drawn: the look of a cell, scaled.
+async function laidOut(page: Page, cellSize: number) {
+	// The wheel opens at a part of its size and grows: it is measured once it has stopped.
+	await page.locator('.sg-wheel').evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+
+	const middles = (selector: string) =>
+		page.locator(selector).evaluateAll((elements) =>
+			elements.map((element) => {
+				const box = element.getBoundingClientRect();
+				return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+			}),
+		);
+
+	const scale = await page.locator('.sg-choice use').first().getAttribute('transform');
+	const [hub] = await middles('.sg-hub-disc');
+
+	return { item: Number(/scale\(([\d.]+)\)/.exec(scale ?? '')?.[1]) * cellSize, hub: hub!, choices: await middles('.sg-choice .sg-halo') };
+}
+
+test('the choices of the wheel do not overlap, each other or the button in the middle', async ({ page }) => {
+	await open(page);
+
+	// Seven hexagons of 64 pixels: each is drawn 44 wide, which is 50.8 from corner to corner. Their middles are
+	// further apart than that, and so far from the button, 44 wide, that no corner reaches it.
+	await middle(page, 'seven', 0);
+	await cell(page, 'seven', 0).click({ button: 'right' });
+	await expect(wheel(page).getByRole('menuitemradio')).toHaveCount(7);
+
+	const seven = await laidOut(page, 64);
+	const corners = (seven.item * 2) / Math.sqrt(3);
+	expect(seven.item).toBeCloseTo(44, 1);
+	expect(seven.choices).toHaveLength(7);
+
+	for (const [at, one] of seven.choices.entries()) {
+		expect(Math.hypot(one.x - seven.hub.x, one.y - seven.hub.y), `choice ${at} and the button`).toBeGreaterThan(corners / 2 + seven.item / 2);
+		for (const other of seven.choices.slice(at + 1)) expect(Math.hypot(one.x - other.x, one.y - other.y), `choice ${at}`).toBeGreaterThan(corners);
+	}
+
+	await page.keyboard.press('Escape');
+	await expect(wheel(page)).toBeHidden();
+
+	// 23 squares in three rings, every one of them there. A square is its own box: two of them are apart when
+	// their middles are a square apart, across or down.
+	await middle(page, 'many', 0);
+	await cell(page, 'many', 0).click({ button: 'right' });
+	await expect(wheel(page).getByRole('menuitemradio')).toHaveCount(23);
+	for (const number of [1, 8, 16, 23]) await expect(wheel(page).getByRole('menuitemradio', { name: `Number ${number}`, exact: true })).toBeVisible();
+
+	const many = await laidOut(page, 64);
+	expect(many.choices).toHaveLength(23);
+	expect(many.item).toBeLessThan(44);
+
+	for (const [at, one] of many.choices.entries()) {
+		expect(Math.hypot(one.x - many.hub.x, one.y - many.hub.y), `choice ${at} and the button`).toBeGreaterThan((many.item * Math.SQRT2) / 2 + many.item / 2);
+		for (const other of many.choices.slice(at + 1)) {
+			expect(Math.max(Math.abs(one.x - other.x), Math.abs(one.y - other.y)), `choices ${at}`).toBeGreaterThan(many.item);
+		}
+	}
+
+	// The wheel is all in the window.
+	const box = (await page.locator('.sg-wheel').boundingBox())!;
+	const view = page.viewportSize()!;
+	expect(box.x).toBeGreaterThanOrEqual(0);
+	expect(box.y).toBeGreaterThanOrEqual(0);
+	expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+	expect(box.y + box.height).toBeLessThanOrEqual(view.height);
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {
