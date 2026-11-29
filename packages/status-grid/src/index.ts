@@ -173,11 +173,23 @@ export default defineInterface({
 								note: 'For the legend and the tooltip.',
 							},
 						},
+						// The two colours stand side by side, then the pattern beside its angle. What follows the angle names its
+						// side: the angle is hidden for most patterns, and a plain half would move up beside the pattern.
 						{
 							field: 'color',
-							name: '$t:color',
+							name: 'Primary Color',
 							type: 'string',
 							meta: { width: 'half', interface: 'select-color' },
+						},
+						{
+							field: 'accent',
+							name: 'Secondary Color',
+							type: 'string',
+							meta: {
+								width: 'half',
+								interface: 'select-color',
+								note: 'The other colour of a pattern. Empty: a faint tint of the primary one.',
+							},
 						},
 						{
 							field: 'pattern',
@@ -189,16 +201,6 @@ export default defineInterface({
 								options: { choices: PATTERNS.map((value) => ({ text: PATTERN_NAMES[value], value })) },
 							},
 							schema: { default_value: 'solid' },
-						},
-						{
-							field: 'accent',
-							name: 'Second Color',
-							type: 'string',
-							meta: {
-								width: 'half',
-								interface: 'select-color',
-								note: 'The other colour of a pattern. Empty: a faint tint of the first.',
-							},
 						},
 						{
 							field: 'angle',
@@ -218,7 +220,7 @@ export default defineInterface({
 							name: 'Background',
 							type: 'string',
 							meta: {
-								width: 'half',
+								width: 'half-left',
 								interface: 'select-color',
 								note: 'Behind a cell of this state: around one which is drawn smaller, and through a tint. Empty: that of the field.',
 							},
@@ -228,7 +230,7 @@ export default defineInterface({
 							name: 'Reserved',
 							type: 'boolean',
 							meta: {
-								width: 'half',
+								width: 'half-right',
 								interface: 'boolean',
 								options: { label: 'Cannot be painted' },
 								note: 'Never offered as the brush: only a flow or a script gives it.',
@@ -239,12 +241,15 @@ export default defineInterface({
 				},
 			},
 		},
+		// What follows stands in pairs, and every one names its side. The form lays plain halves left and right in
+		// turn over the fields it shows, so a hidden one (the texts of the size without a tooltip, the sensitivity
+		// without resizing) would shift every pair after it.
 		{
 			field: 'legend',
 			name: 'Legend',
 			type: 'boolean',
 			meta: {
-				width: 'half',
+				width: 'half-left',
 				interface: 'boolean',
 				options: { label: 'Show the legend' },
 				note: 'Lists the states under the cells, each with the number of cells in it.',
@@ -252,68 +257,19 @@ export default defineInterface({
 			schema: { default_value: true },
 		},
 		{
-			field: 'paint',
-			name: 'Paint States',
-			type: 'boolean',
-			meta: {
-				width: 'half',
-				interface: 'boolean',
-				options: { label: 'Paint with a brush' },
-				note: 'Right click or long press the cells to pick a state as the brush, then click or drag to paint.',
-			},
-			schema: { default_value: true },
-		},
-		{
-			field: 'resize',
-			name: 'Resize Cells',
-			type: 'boolean',
-			meta: {
-				width: 'half',
-				interface: 'boolean',
-				options: { label: 'Drag to resize' },
-				note: 'Without a brush, drag a cell up or right to grow it, down or left to shrink it.',
-			},
-			schema: { default_value: false },
-		},
-		{
-			field: 'sensitivity',
-			name: 'Sensitivity',
-			type: 'float',
-			meta: {
-				width: 'half',
-				interface: 'input',
-				options: { placeholder: String(DEFAULT_SENSITIVITY), min: 0 },
-				note: `At 1, a drag of ${DRAG_LENGTH} pixels takes a cell from nothing to its full size. Shift: ten times finer.`,
-				hidden: true,
-				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
-			},
-		},
-		{
 			field: 'tooltip',
 			name: 'Tooltip',
 			type: 'boolean',
 			meta: {
-				width: 'half-left',
+				width: 'half-right',
 				interface: 'boolean',
 				options: { label: 'Show the tooltip' },
 				note: 'Over the cell the pointer is on: its text, and its size where sizes say something.',
 			},
 			schema: { default_value: true },
 		},
-		{
-			field: 'background',
-			name: 'Cell Background',
-			type: 'string',
-			meta: {
-				width: 'half-right',
-				interface: 'select-color',
-				note: 'Behind every cell: it shows around a cell which is drawn smaller than its place, and through a tint. Empty: none.',
-			},
-		},
 		// The texts around the size of a cell in its tooltip, as the Meter of this repository has them around its
-		// value: kept as typed, so the space of " GB" is the user's to type. Their sides are named: the form lays
-		// plain halves left and right in turn over the fields it shows, so while Sensitivity is hidden the prefix
-		// would stand beside Resize Cells and leave the suffix on a row of its own.
+		// value: kept as typed, so the space of " GB" is the user's to type.
 		{
 			field: 'sizePrefix',
 			name: 'Size Prefix',
@@ -336,6 +292,53 @@ export default defineInterface({
 				options: { placeholder: DEFAULT_SUFFIX, trim: false },
 				note: 'After the size, which is a number from 0 to 100. A percent sign unless another text is set.',
 				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
+			},
+		},
+		{
+			field: 'background',
+			name: 'Cell Background',
+			type: 'string',
+			meta: {
+				width: 'half-left',
+				interface: 'select-color',
+				note: 'Behind every cell: it shows around a cell which is drawn smaller than its place, and through a tint. Empty: none.',
+			},
+		},
+		{
+			field: 'paint',
+			name: 'Paint States',
+			type: 'boolean',
+			meta: {
+				width: 'half-right',
+				interface: 'boolean',
+				options: { label: 'Paint with a brush' },
+				note: 'Right click or long press the cells to pick a state as the brush, then click or drag to paint.',
+			},
+			schema: { default_value: true },
+		},
+		{
+			field: 'resize',
+			name: 'Resize Cells',
+			type: 'boolean',
+			meta: {
+				width: 'half-left',
+				interface: 'boolean',
+				options: { label: 'Drag to resize' },
+				note: 'Without a brush, drag a cell up or right to grow it, down or left to shrink it.',
+			},
+			schema: { default_value: false },
+		},
+		{
+			field: 'sensitivity',
+			name: 'Sensitivity',
+			type: 'float',
+			meta: {
+				width: 'half-right',
+				interface: 'input',
+				options: { placeholder: String(DEFAULT_SENSITIVITY), min: 0 },
+				note: `At 1, a drag of ${DRAG_LENGTH} pixels takes a cell from nothing to its full size. Shift: ten times finer.`,
+				hidden: true,
+				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
 			},
 		},
 	],

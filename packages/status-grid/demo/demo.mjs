@@ -59,6 +59,21 @@ const ONE_COLOR = [
 	{ name: 'hollow', label: 'Hollow', color: '#FFA439', pattern: 'hollow' },
 ];
 
+/**
+ * A value whose rows are each in one pattern, so that the pattern can be seen to go on from cell to cell: stripes
+ * at the two angles given, a checkerboard, and stripes of one colour.
+ */
+const flowing = (columns, first, second) => {
+	const shared = {
+		one: { color: { type: 'stripes', colors: ['#FFA439', '#172940'], angle: first }, tip: `Stripes at ${first}°` },
+		two: { color: { type: 'stripes', colors: ['#2ECDA7', '#172940'], angle: second }, tip: `Stripes at ${second}°` },
+		board: { color: { type: 'checker', colors: ['#3399FF', '#FFFFFF'] }, tip: 'Checkerboard' },
+		tint: { color: { type: 'stripes', colors: '#E35169', angle: first }, tip: 'Stripes of one colour' },
+	};
+
+	return value(Object.keys(shared).flatMap((name) => Array.from({ length: columns * 2 }, () => name)), { columns, shared });
+};
+
 /** Twelve states, more than one ring of the wheel holds. */
 const TWELVE = ['#E35169', '#F0703C', '#FFA439', '#E8C53A', '#A8D04B', '#2ECDA7', '#27B5B0', '#3399FF', '#3B5FD9', '#6644FF', '#A259D9', '#D94FA5'].map(
 	(color, index) => ({ name: `c${index + 1}`, label: `Colour ${index + 1}`, color }),
@@ -403,6 +418,22 @@ export default collection('demo_status_grid', {
 					options: { shape, cellSize: 36, gap: 4, states: PATTERNS },
 					brief,
 					value: value(patterns(21)),
+				}),
+			),
+			...[
+				['square', 'Patterns which go on: squares', 45, 90, 0],
+				['hexagon', 'Patterns which go on: hexagons', 30, 90, 0],
+				['triangle', 'Patterns which go on: triangles', 60, 0, 0],
+				['flat-hexagon', 'The same across a gap', 60, 0, 3],
+			].map(([shape, name, first, second, gap]) =>
+				grid(`flow_${shape.replace('-', '_')}`, name, {
+					note:
+						gap === 0
+							? 'The gap is 0. Stripes and a checkerboard are one pattern over the whole grid, so neighbours in the same pattern join without a seam. Paint a cell with another of the states to see where it ends.'
+							: 'With a gap the stripes of one cell still lie on the lines of the next.',
+					width: 'half',
+					options: { shape, cellSize: 36, gap, legend: false },
+					value: flowing(shape === 'triangle' ? 10 : 6, first, second),
 				}),
 			),
 			grid('pattern_one', 'One colour', {

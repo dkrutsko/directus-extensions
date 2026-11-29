@@ -643,19 +643,19 @@ test('a split and stripes are turned by their angle, a checkerboard and a filled
 	expect(await second(0)).toBe('M0 80L0 -80L80 -80L80 80Z');
 	// Flat stripes: every line of them runs from left to right.
 	expect((await second(1)).split('M').filter(Boolean).every((line) => /^-80 (-?[\d.]+)L80 \1$/.test(line))).toBe(true);
-	// The board of a square has three rows and columns, four of its fields in the second colour.
-	expect((await second(2)).split('M').filter(Boolean)).toHaveLength(4);
+	// The board of a square has four rows and columns, eight of its fields in the second colour.
+	expect((await second(2)).split('M').filter(Boolean)).toHaveLength(8);
 
 	// The hollow cell is filled with its second colour, within a line of its first.
 	const ring = await tiles.nth(3).locator('path').first().evaluate((path) => ({ fill: getComputedStyle(path).fill, stroke: getComputedStyle(path).stroke, opacity: getComputedStyle(path).fillOpacity }));
 	expect(ring).toEqual({ fill: 'rgb(255, 164, 57)', stroke: 'rgb(102, 68, 255)', opacity: '1' });
 
 	// A checkerboard of one colour, which was not written as a list: the cell in a tint of the colour, and over it
-	// the five fields of the first colour.
+	// the eight fields of the first colour.
 	const single = await tiles.nth(6).locator('path').evaluateAll((paths) => paths.map((path) => ({ fill: getComputedStyle(path).fill, opacity: getComputedStyle(path).fillOpacity, fields: path.getAttribute('d')!.split('M').length - 1 })));
 	expect(single).toEqual([
 		{ fill: 'rgb(102, 68, 255)', opacity: '0.15', fields: 1 },
-		{ fill: 'rgb(102, 68, 255)', opacity: '1', fields: 5 },
+		{ fill: 'rgb(102, 68, 255)', opacity: '1', fields: 8 },
 	]);
 
 	// The legend and the wheel draw the same looks.

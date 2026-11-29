@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANGLES, CHECKS, DEFAULT_ANGLE, MAX_CHOICES, SHAPES, aligned, checker, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
+import { ANGLES, CHECKS, DEFAULT_ANGLE, MAX_CHOICES, SHAPES, aligned, checker, columnsThatFit, frame, marks, neighbour, outline, stripesOf, wheel } from '../src/layout';
+import type { Shape } from '../src/layout';
 import type { Tiling } from '../src/layout';
 
 const tiling = (over: Partial<Tiling> = {}): Tiling => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
@@ -220,54 +221,6 @@ describe('marks', () => {
 		expect(slope(marks('square', 20).stripes)).toBeCloseTo(-1, 2);
 	});
 
-	// How far the middle of each stripe is from the centre of the cell, the nearest first.
-	const offsets = (d: string) =>
-		d
-			.split('M')
-			.filter(Boolean)
-			.map((line) => line.match(/-?\d+(\.\d+)?/g)!.map(Number) as [number, number, number, number])
-			.map(([x1, y1, x2, y2]) => Math.hypot((x1 + x2) / 2, (y1 + y2) / 2))
-			.sort((one, other) => one - other);
-
-	it('crosses a hexagon and a diamond with four stripes, the outer two on its sides', () => {
-		// A hexagon of 35 is 35 from side to side: four stripes and three gaps of 5. The inner stripes have their
-		// middles 5 from the centre, the outer ones 15, and so end on the sides, 17.5 away.
-		const hexagon = marks('hexagon', 35);
-		expect(hexagon.stripeWidth).toBe(5);
-		expect(offsets(hexagon.stripes).slice(0, 4).map(Math.round)).toEqual([5, 5, 15, 15]);
-		expect(offsets(hexagon.stripes)[4]).toBeGreaterThan(17.5);
-
-		// A flat hexagon is narrower between its flat sides than between its corners, and the stripes share that.
-		const flat = marks('flat-hexagon', 35);
-		const half = (35 * Math.sqrt(3)) / 4;
-		expect(flat.stripeWidth).toBeCloseTo((half * 2) / 7, 2);
-		expect(offsets(flat.stripes)[3]! + flat.stripeWidth / 2).toBeCloseTo(half, 1);
-		expect(flat.dot).toBeLessThan(half);
-
-		const diamond = marks('diamond', 35);
-		const side = 35 / Math.SQRT2 / 2;
-		expect(diamond.stripeWidth).toBeCloseTo(side / 3.5, 2);
-		expect(offsets(diamond.stripes)[3]! + diamond.stripeWidth / 2).toBeCloseTo(side, 1);
-	});
-
-	it('lays a stripe on the side of a triangle which the stripes run along, and one in the corner across', () => {
-		const size = 42;
-		const height = (size * Math.sqrt(3)) / 2;
-		const { stripes, stripeWidth } = marks('triangle', size);
-
-		// The side is a third of the height from the centre, the corner two thirds.
-		expect(stripeWidth).toBeCloseTo(height / 7, 2);
-		expect(offsets(stripes).some((offset) => Math.abs(offset + stripeWidth / 2 - height / 3) < 0.05)).toBe(true);
-		expect(offsets(stripes).some((offset) => Math.abs(offset + stripeWidth / 2 - (2 * height) / 3) < 0.05)).toBe(true);
-	});
-
-	it('passes three stripes through the middle of a square and a circle', () => {
-		for (const shape of ['square', 'rounded', 'circle'] as const) {
-			expect(marks(shape, 30).stripeWidth, shape).toBe(5);
-			expect(offsets(marks(shape, 30).stripes).slice(0, 3).map(Math.round), shape).toEqual([0, 10, 10]);
-		}
-	});
-
 	it('turns the stripes of a triangle over with the triangle', () => {
 		const middles = (d: string) =>
 			d
@@ -372,51 +325,141 @@ describe('marks', () => {
 		expect(slope(marks('hexagon', 20, false, 150).stripes)).toBeCloseTo(Math.tan(Math.PI / 6), 2);
 	});
 
-	it('lays a stripe on both sides which the stripes run along, at any of their angles', () => {
-		// A square lies flat and stands upright: 35 from side to side, four stripes and three gaps of 5.
-		for (const angle of [0, 90]) {
-			const square = marks('square', 35, false, angle);
-			expect(square.stripeWidth, `square at ${angle}`).toBe(5);
-			expect(offsets(square.stripes).slice(0, 4).map(Math.round), `square at ${angle}`).toEqual([5, 5, 15, 15]);
+});
+
+describe('stripesOf', () => {
+	// Every way the cells of a shape can stand.
+	const KINDS: { shape: Shape; staggered: boolean }[] = [
+		...SHAPES.map((shape) => ({ shape, staggered: false })),
+		{ shape: 'square', staggered: true },
+		{ shape: 'rounded', staggered: true },
+		{ shape: 'circle', staggered: true },
+	];
+	const anglesOf = (shape: Shape) => [...ANGLES[shape].along, ...ANGLES[shape].across];
+
+	it('lays one pattern over the whole grid: the stripes of a cell go on in every other cell', () => {
+		const alone: string[] = [];
+
+		for (const { shape, staggered } of KINDS) {
+			for (const angle of anglesOf(shape)) {
+				for (const gap of [0, 2, 5.5]) {
+					const where = `${shape}${staggered ? ', staggered' : ''} at ${angle}, gap ${gap}`;
+					const up = stripesOf(shape, 30, false, angle, gap, staggered);
+					const down = stripesOf(shape, 30, true, angle, gap, staggered);
+
+					if (!up.joined) {
+						alone.push(where);
+						continue;
+					}
+
+					// Where the middle of a stripe of each cell lies in the drawing, across the stripes: all of them a whole
+					// number of periods from that of the first cell. The places are rounded to a hundredth of a pixel.
+					const places = frame({ shape, size: 30, gap, staggered }, 5, 20).places;
+					const at = places.map((place) => {
+						const own = place.flipped ? down : up;
+						return -place.x * own.dy + place.y * own.dx + own.first;
+					});
+
+					expect(down.period, where).toBeCloseTo(up.period, 9);
+					for (const one of at) {
+						const periods = (one - at[0]!) / up.period;
+						expect(Math.abs(periods - Math.round(periods)) * up.period, where).toBeLessThan(0.03);
+					}
+				}
+			}
 		}
 
-		// The sides of a hexagon stand upright and lean at 30 and 150; those of a flat one lie flat and lean at 60 and 120.
-		for (const angle of [30, 90, 150]) {
-			const hexagon = marks('hexagon', 35, false, angle);
-			expect(hexagon.stripeWidth, `hexagon at ${angle}`).toBe(5);
-			expect(offsets(hexagon.stripes).slice(0, 4).map(Math.round), `hexagon at ${angle}`).toEqual([5, 5, 15, 15]);
+		// Only circles in a honeycomb have angles no period fits: their two diagonals.
+		expect(alone.sort()).toEqual([0, 2, 5.5].flatMap((gap) => [`circle, staggered at 45, gap ${gap}`, `circle, staggered at 135, gap ${gap}`]).sort());
+	});
+
+	it('takes the period nearest to the one which suits the cell, of those which go into the steps of the grid', () => {
+		// Squares of 40 step by 40: four periods of 10 where the stripes lie flat or stand upright, and two from
+		// corner to corner, where the step across the stripes is 40 over the root of 2.
+		expect(stripesOf('square', 40, false, 0).period).toBeCloseTo(10, 9);
+		expect(stripesOf('square', 40, false, 90).period).toBeCloseTo(10, 9);
+		expect(stripesOf('square', 40, false, 45).period).toBeCloseTo(40 / Math.SQRT2 / 2, 9);
+
+		// The gap is part of the step.
+		expect(stripesOf('square', 40, false, 0, 4).period).toBeCloseTo(11, 9);
+
+		// Hexagons of 40: the step across stripes along a side is 20, which is two periods of 10. Flat stripes step
+		// by the height of a row, which is three periods.
+		expect(stripesOf('hexagon', 40, false, 30).period).toBeCloseTo(10, 9);
+		expect(stripesOf('hexagon', 40, false, 90).period).toBeCloseTo(10, 9);
+		expect(stripesOf('hexagon', 40, false, 0).period).toBeCloseTo((40 * Math.sqrt(3)) / 2 / 3, 9);
+
+		// Bricks step by half a square from one row to the next.
+		expect(stripesOf('square', 40, false, 90, 0, true).period).toBeCloseTo(10, 9);
+		expect(stripesOf('square', 40, false, 45, 0, true).period).toBeCloseTo(40 / Math.SQRT2 / 2, 9);
+	});
+
+	it('leaves half a gap at a side the stripes run along, so two neighbours share a whole one', () => {
+		// How far the side is from the centre, across the stripes which run along it.
+		const sides: [Shape, number[], number][] = [
+			['square', [0, 90], 20],
+			['rounded', [0, 90], 20],
+			['hexagon', [30, 90, 150], 20],
+			['flat-hexagon', [0, 60, 120], (40 * Math.sqrt(3)) / 4],
+			['diamond', [45, 135], 40 / Math.SQRT2 / 2],
+		];
+
+		for (const [shape, angles, side] of sides) {
+			for (const angle of angles) {
+				for (const gap of [0, 3]) {
+					// The middle between the cell and its neighbour is the middle of a gap: half a period from a stripe.
+					const { first, period } = stripesOf(shape, 40, false, angle, gap);
+					const periods = (side + gap / 2 - first) / period;
+					expect(Math.abs(periods - Math.floor(periods) - 0.5), `${shape} at ${angle}, gap ${gap}`).toBeLessThan(1e-6);
+				}
+			}
 		}
 
-		const half = (35 * Math.sqrt(3)) / 4;
-		for (const angle of [0, 60, 120]) {
-			const flat = marks('flat-hexagon', 35, false, angle);
-			expect(offsets(flat.stripes)[3]! + flat.stripeWidth / 2, `flat hexagon at ${angle}`).toBeCloseTo(half, 1);
+		// A triangle has the side at a third of its height below its centre, and its point up.
+		const height = (42 * Math.sqrt(3)) / 2;
+		const flat = stripesOf('triangle', 42, false, 0, 0);
+		const below = (height / 3 - flat.first) / flat.period;
+		expect(Math.abs(below - Math.floor(below) - 0.5)).toBeLessThan(1e-6);
+	});
+
+	it('passes a stripe through the centre where the stripes run along no side', () => {
+		const through: [Shape, number][] = [['square', 45], ['square', 135], ['hexagon', 0], ['flat-hexagon', 90], ['diamond', 0], ['diamond', 90], ['circle', 0], ['circle', 45], ['triangle', 90]];
+
+		for (const [shape, angle] of through) {
+			for (const gap of [0, 3]) expect(Math.abs(stripesOf(shape, 40, false, angle, gap).first), `${shape} at ${angle}, gap ${gap}`).toBeLessThan(1e-6);
 		}
 	});
 
-	it('passes a stripe through the middle where the stripes run along no side', () => {
-		// Across a hexagon from corner to corner, and across a square at an angle of its own.
-		expect(offsets(marks('hexagon', 35, false, 0).stripes)[0]).toBeCloseTo(0, 5);
-		expect(offsets(marks('flat-hexagon', 35, false, 90).stripes)[0]).toBeCloseTo(0, 5);
-		expect(offsets(marks('diamond', 35, false, 0).stripes)[0]).toBeCloseTo(0, 5);
-		expect(offsets(marks('square', 35, false, 135).stripes).slice(0, 3)).toEqual(offsets(marks('square', 35).stripes).slice(0, 3));
+	it('lays the stripes out for the cell alone where no period fits the grid', () => {
+		const alone = stripesOf('circle', 30, false, 45, 2, true);
 
-		// A circle has the same three at each of its angles.
-		for (const angle of [0, 45, 90, 135]) {
-			expect(marks('circle', 30, false, angle).stripeWidth, String(angle)).toBe(5);
-			expect(offsets(marks('circle', 30, false, angle).stripes).slice(0, 3).map(Math.round), String(angle)).toEqual([0, 10, 10]);
+		expect(alone.joined).toBe(false);
+		expect(alone.period).toBeCloseTo(10, 9);
+		expect(alone.first).toBeCloseTo(0, 9);
+		expect(stripesOf('circle', 30, false, 45, 2, false).joined).toBe(true);
+	});
+
+	it('is what the patterns draw: a stripe half a period thick, at the places it names', () => {
+		for (const { shape, staggered } of KINDS) {
+			for (const flipped of [false, true]) {
+				const { first, period, dx, dy } = stripesOf(shape, 36, flipped, null, 2, staggered);
+				const drawn = marks(shape, 36, flipped, null, 2, staggered);
+				const middles = drawn.stripes
+					.split('M')
+					.filter(Boolean)
+					.map((line) => line.match(/-?\d+(\.\d+)?/g)!.map(Number) as [number, number, number, number])
+					.map(([x1, y1, x2, y2]) => (-(x1 + x2) / 2) * dy + ((y1 + y2) / 2) * dx);
+
+				expect(drawn.stripeWidth, shape).toBeCloseTo(period / 2, 1);
+				expect(middles.some((middle) => Math.abs(middle - first) < 0.02), shape).toBe(true);
+				expect(middles.some((middle) => Math.abs(middle - first - period) < 0.02), shape).toBe(true);
+			}
 		}
 	});
 
-	it('lays a stripe on the side of a triangle which lies flat, the one which points up and the one which points down', () => {
-		const size = 42;
-		const height = (size * Math.sqrt(3)) / 2;
-
-		for (const flipped of [false, true]) {
-			const { stripes, stripeWidth } = marks('triangle', size, flipped, 0);
-			expect(stripeWidth).toBeCloseTo(height / 7, 2);
-			expect(offsets(stripes).some((offset) => Math.abs(offset + stripeWidth / 2 - height / 3) < 0.05), String(flipped)).toBe(true);
-		}
+	it('draws the stripes of a cell alone as those of a grid without a gap', () => {
+		expect(marks('hexagon', 30)).toEqual(marks('hexagon', 30, false, null, 0, false));
+		expect(marks('square', 30, false, 45).stripes).not.toBe(marks('square', 30, false, 45, 4).stripes);
 	});
 });
 
@@ -440,22 +483,26 @@ describe('marks of one colour', () => {
 	});
 
 	it('draws the gaps between the stripes, as thick as the stripes and halfway between them', () => {
-		// A square of 35 which lies flat: stripes at 15 and 5 above and below the middle, so gaps at 10, 0 and 10.
-		const flat = marks('square', 35, false, 0);
+		// A square of 40 which lies flat has a period of 10: stripes 5 and 15 above and below the middle, and gaps in
+		// the middle, 10 from it and on the sides.
+		const flat = marks('square', 40, false, 0);
 		const heights = (d: string) => d.split('M').filter(Boolean).map((line) => numbers(line)[1]!).sort((one, other) => one - other);
 
-		expect(heights(flat.stripes).filter((y) => Math.abs(y) < 17.5)).toEqual([-15, -5, 5, 15]);
-		expect(heights(flat.first.stripes).filter((y) => Math.abs(y) < 17.5)).toEqual([-10, 0, 10]);
+		expect(flat.stripeWidth).toBe(5);
+		expect(heights(flat.stripes).filter((y) => Math.abs(y) <= 20)).toEqual([-15, -5, 5, 15]);
+		expect(heights(flat.first.stripes).filter((y) => Math.abs(y) <= 20)).toEqual([-20, -10, 0, 10, 20]);
 	});
 
 	it('gives the first colour of a checkerboard the fields the second one leaves', () => {
 		const count = (d: string) => d.split('M').filter(Boolean).length;
 
-		expect(count(marks('square', 30).first.checker) + count(marks('square', 30).checker)).toBe(9);
-		expect(count(marks('square', 30).first.checker)).toBe(5);
+		expect(count(marks('square', 30).first.checker) + count(marks('square', 30).checker)).toBe(16);
+		expect(count(marks('square', 30).first.checker)).toBe(8);
 		expect(count(marks('hexagon', 30).first.checker)).toBe(12);
+
+		// Of the nine fields of a triangle, six point as the cell does. Those which point up are in the first colour.
 		expect(count(marks('triangle', 30).first.checker)).toBe(6);
-		expect(count(marks('triangle', 30, true).first.checker)).toBe(6);
+		expect(count(marks('triangle', 30, true).first.checker)).toBe(3);
 		expect(checker('square', 30, false, 2, 'first')).toBe('M-15 -15L0 -15L0 0L-15 0ZM0 0L15 0L15 15L0 15Z');
 
 		// No field is in both.
@@ -497,11 +544,25 @@ describe('checker', () => {
 		}
 	});
 
-	it('cuts a triangle into smaller ones, those which point the other way in the second colour', () => {
+	it('cuts a triangle into smaller ones, those which point down in the second colour', () => {
+		// In a cell which points up, those are the ones which point the other way: one of four, three of nine.
 		expect(fields(checker('triangle', 30, false, 2))).toEqual([3]);
 		expect(fields(checker('triangle', 30, false, 3))).toEqual([3, 3, 3]);
-		expect(fields(checker('triangle', 30, true, 3))).toEqual([3, 3, 3]);
-		expect(checker('triangle', 30, true, 2)).not.toBe(checker('triangle', 30, false, 2));
+
+		// In a cell which points down, they are the ones which point as the cell does: three of four, six of nine.
+		expect(fields(checker('triangle', 30, true, 2))).toHaveLength(3);
+		expect(fields(checker('triangle', 30, true, 3))).toHaveLength(6);
+		expect(fields(checker('triangle', 30, true, 3, 'first'))).toHaveLength(3);
+	});
+
+	it('gives a square an even number of rows and columns, so the board of one cell goes on in the next', () => {
+		for (const shape of ['square', 'rounded', 'circle', 'diamond'] as const) expect(CHECKS[shape] % 2, shape).toBe(0);
+
+		// The first field of a row is in the first colour, and the last one in the second: across the side to the
+		// next cell, the colours take turns.
+		const second = checker('square', 40).split('M').filter(Boolean);
+		expect(second.some((field) => field.startsWith('-20 -20L'))).toBe(false);
+		expect(second.some((field) => field.startsWith('10 -20L20 -20L'))).toBe(true);
 	});
 
 	it('is what the patterns of a shape draw, with the fields the shape has along a side', () => {

@@ -325,12 +325,15 @@ export function aligned(shape: Shape, angle: number | null): number | null {
 /**
  * How many fields of a checkerboard lie along one side of a shape. A square has that many rows and columns. A
  * hexagon is cut into triangles, that many along each of its sides, and a triangle into smaller ones.
+ *
+ * The board of a square has an even number, so that it goes on from one cell into the next: with an odd one the
+ * same colour would meet itself where two cells touch.
  */
 export const CHECKS: Record<Shape, number> = {
-	square: 3,
-	rounded: 3,
-	circle: 3,
-	diamond: 3,
+	square: 4,
+	rounded: 4,
+	circle: 4,
+	diamond: 4,
 	hexagon: 2,
 	'flat-hexagon': 2,
 	triangle: 3,
@@ -345,12 +348,17 @@ export const CHECKS: Record<Shape, number> = {
  * - A hexagon has no board of squares which follows six sides: it is cut into triangles along its sides, each in
  *   the other colour than its neighbours. With one field along a side these are the six which meet in the middle,
  *   with two there are 24.
- * - A triangle is cut into smaller triangles, and those which point the other way are in the second colour.
+ * - A triangle is cut into smaller triangles: those which point up are in the first colour and those which point
+ *   down in the second, whichever way the cell itself points. So a cell which points down is mostly in the second
+ *   colour, and the board goes on from a cell into its neighbours.
+ *
+ * Every one of these goes on from one cell into the next where the cells touch, as one board over all of them.
  *
  * `part` asks for the other fields instead, those of the first colour.
  */
 export function checker(shape: Shape, size: number, flipped = false, checks = CHECKS[shape], part: 'second' | 'first' = 'second'): string {
-	const second = part === 'second';
+	// In a triangle which points down, the fields which point as the cell does are those of the second colour.
+	const second = (part === 'second') !== (shape === 'triangle' && flipped);
 	const count = Math.max(1, Math.floor(checks));
 	const fields: [number, number][][] = [];
 
@@ -407,6 +415,122 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
 	return fields.map(points).join('');
 }
 
+/** The greatest length which goes into both of two lengths a whole number of times, or 0 where there is none. */
+function common(one: number, other: number): number {
+	let large = Math.max(Math.abs(one), Math.abs(other));
+	let small = Math.min(Math.abs(one), Math.abs(other));
+	const close = large * 1e-6;
+
+	while (small > close) {
+		const rest = large % small;
+		large = small;
+		// A rest of nearly the whole divisor is no rest, but the rounding of one.
+		small = rest > large - close ? 0 : rest;
+	}
+
+	return large;
+}
+
+export interface Stripes {
+	/** The direction the stripes run in, on the screen. */
+	dx: number;
+	dy: number;
+	/** From the middle of one stripe to the middle of the next. A stripe is half of it thick, and so is a gap. */
+	period: number;
+	/** How far the middle of one of the stripes is from the centre of the cell, across the stripes. */
+	first: number;
+	/** The stripes go on from this cell into its neighbours. */
+	joined: boolean;
+}
+
+/**
+ * Where the stripes of a cell lie.
+ *
+ * **They are one pattern over the whole grid, of which each cell shows its part.** So where two cells of the same
+ * stripes are neighbours, the stripes of one go on in the other, across the gap between them. For that the
+ * pattern has to come back to itself from one cell to the next, whichever neighbour it is: the step to a
+ * neighbour, measured across the stripes, has to be a whole number of periods. The period is therefore not the
+ * one which suits a cell best but the nearest to it which goes into those steps, and every cell then has the same
+ * stripes, so one drawing serves them all.
+ *
+ * - The steps are those of the lattice the cells stand on (`lattice`), gap included. Triangles point up and down
+ *   in turn: the steps are those between two which point the same way, and the one which points down has the
+ *   pattern as far along as its centre is from that of its neighbour.
+ * - Where the stripes run along a side, the middle between this cell and the neighbour across that side is the
+ *   middle of a gap. So a cell begins and ends with half a gap in its own colour, and two neighbours share a whole
+ *   one. A stripe on that line would be cut by the gap between the cells, down to a sliver where the gap is small.
+ * - Where they run along no side, a stripe passes through the centre of the cell.
+ * - Where no period goes into both steps, as for circles in a honeycomb at 45 degrees, the stripes are laid out
+ *   for the cell alone: three through a circle.
+ */
+export function stripesOf(shape: Shape, size: number, flipped = false, asked: number | null = null, gap = 0, staggered = false): Stripes {
+	const angle = ((aligned(shape, asked) ?? DEFAULT_ANGLE[shape].stripes) * Math.PI) / 180;
+	// On a screen, up is the lesser y.
+	const dx = Math.cos(-angle);
+	const dy = Math.sin(-angle);
+	const across = ([x, y]: [number, number]) => -x * dy + y * dx;
+
+	// How far the cell which points up reaches across its stripes, and whether it ends there in a side which the
+	// stripes run along or in a corner.
+	const corners = cornersOf(shape, size, false);
+	const reach = corners?.map(across) ?? [];
+	const low = Math.min(...reach);
+	const high = Math.max(...reach);
+	const close = size * 1e-6;
+	const lowSide = reach.filter((value) => value - low < close).length > 1;
+	const highSide = reach.filter((value) => high - value < close).length > 1;
+
+	// The period which suits the cell: four stripes and three gaps from a side to what is across from it, and
+	// from corner to corner as across a square, where a stripe is a sixth of the side.
+	const wanted = !corners ? size / 3 : lowSide || highSide ? ((high - low) * 2) / 7 : ((high - low) * 2) / (6 * ROOT2);
+
+	// The steps to the neighbours, and from a cell which points up to one which points down.
+	const { stepX, stepY, shift, drop } = lattice({ shape, size, gap, staggered });
+	const steps: [[number, number], [number, number]] =
+		shape === 'triangle'
+			? [
+					[2 * stepX, 0],
+					[stepX, stepY],
+				]
+			: shape === 'flat-hexagon'
+				? [
+						[stepX, drop],
+						[0, stepY],
+					]
+				: [
+						[stepX, 0],
+						[shift, stepY],
+					];
+	const turned: [number, number] = shape === 'triangle' && flipped ? [stepX, -stepY / 3] : [0, 0];
+
+	const repeat = common(across(steps[0]), across(steps[1]));
+
+	if (repeat < size * 0.05) {
+		// No period fits the lattice: the stripes of the cell alone. A stripe lies on a side they run along, and
+		// passes through the middle where there is none.
+		const own = cornersOf(shape, size, flipped)?.map(across) ?? [0];
+		const least = Math.min(...own);
+		const most = Math.max(...own);
+		const onLeast = own.filter((value) => value - least < close).length > 1;
+		const onMost = own.filter((value) => most - value < close).length > 1;
+
+		return { dx, dy, period: wanted, first: onLeast ? least + wanted / 4 : onMost ? most - wanted / 4 : (least + most) / 2, joined: false };
+	}
+
+	// The nearest period which goes into the steps. Half a step more than a whole number of them takes the finer.
+	const period = repeat / Math.max(1, Math.floor(repeat / wanted + 0.5 + 1e-9));
+
+	// The middle of a stripe, from the centre of the cell which points up: half a period from the middle of the gap
+	// beyond a side, or the centre itself. The cell which points down has it as far along as its centre is away.
+	let first = lowSide ? low - gap / 2 + period / 2 : highSide ? high + gap / 2 - period / 2 : 0;
+	first -= across(turned);
+
+	// The stripe nearest the centre.
+	first -= period * Math.round(first / period);
+
+	return { dx, dy, period, first, joined: true };
+}
+
 /**
  * What the patterns draw over a cell of a shape. All of it scales with the cell, so a pattern keeps its look from
  * the smallest size to the largest; below about 10 pixels stripes run together, which the README says.
@@ -418,20 +542,10 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
  * **A split** is cut through the centre. Its second colour is the half below the line, or to the right of a line
  * which stands upright.
  *
- * **Stripes** are as thick as the gaps between them, and laid out by how the shape lies across them:
- *
- * - Where they run along a side, a stripe lies on that side, so the pattern ends where the shape does and not in a
- *   strip of the first colour. Four stripes and three gaps share the way to the side or the corner across: they
- *   cross a hexagon and a diamond from side to side, and a triangle from its side to the corner across. A triangle
- *   which points down has that side across from where the one which points up has it, so its stripes are those of
- *   the other one, turned over.
- * - Where they run along no side, the shape ends in a corner on both sides of them. A stripe then passes through
- *   the middle between the two corners, and the others follow at the same distance: three across a square from
- *   corner to corner, with the tips of two more in the corners. The layout is worked out from the corners of the
- *   shape, whatever the angle, so it does not depend on the list of angles a shape has.
- * - A circle has three stripes at each of its angles.
+ * **Stripes** are as thick as the gaps between them. Where they lie is `stripesOf`: they are one pattern over
+ * the whole grid, which needs the gap between the cells and whether the rows are staggered.
  */
-export function marks(shape: Shape, size: number, flipped = false, asked: number | null = null): Marks {
+export function marks(shape: Shape, size: number, flipped = false, asked: number | null = null, gap = 0, staggered = false): Marks {
 	const angle = aligned(shape, asked);
 
 	// The largest circle around the centre which stays inside the outline.
@@ -464,41 +578,15 @@ export function marks(shape: Shape, size: number, flipped = false, asked: number
 		[-far * sx + far * sy, -far * sy - far * sx],
 	]);
 
-	// How far the shape reaches across its stripes, to both sides of its centre, and whether it ends there in a
-	// side which the stripes run along or in a corner.
-	const [dx, dy] = along(angle ?? DEFAULT_ANGLE[shape].stripes);
-	const corners = cornersOf(shape, size, flipped);
-
-	let thick = size / 6;
-	let first = 0;
-
-	if (corners) {
-		const across = corners.map(([x, y]) => -x * dy + y * dx);
-		const low = Math.min(...across);
-		const high = Math.max(...across);
-		const close = size * 1e-6;
-		const lowSide = across.filter((value) => value - low < close).length > 1;
-		const highSide = across.filter((value) => high - value < close).length > 1;
-
-		if (lowSide || highSide) {
-			// Four stripes and three gaps share the way, the first stripe on the side.
-			thick = (high - low) / 7;
-			first = lowSide ? low + thick / 2 : high - thick / 2;
-		} else {
-			// As thick as across a square from corner to corner, where it is a sixth of the side.
-			thick = (high - low) / (6 * ROOT2);
-			first = (low + high) / 2;
-		}
-	}
-
-	const period = thick * 2;
+	const { dx, dy, period, first } = stripesOf(shape, size, flipped, asked, gap, staggered);
+	const thick = period / 2;
 	const lines: string[] = [];
 	const gaps: string[] = [];
 
 	// A line across the cell whose middle is `off` the centre, across the direction of the stripes.
 	const lineAt = (off: number) => `M${round(-off * dy - far * dx)} ${round(off * dx - far * dy)}L${round(-off * dy + far * dx)} ${round(off * dx + far * dy)}`;
 
-	for (let line = -5; line <= 5; line++) {
+	for (let line = -6; line <= 6; line++) {
 		lines.push(lineAt(first + line * period));
 		// The gap after it is as thick as the stripe, and half a period further on.
 		gaps.push(lineAt(first + line * period + thick));

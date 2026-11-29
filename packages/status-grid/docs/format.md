@@ -93,7 +93,7 @@ A pattern:
 | `split` | The cell cut in two through its middle: the first colour above the cut, the second below it. A cut which stands upright has the first colour to its left. Takes an `angle`. |
 | `dot` | The cell in the first colour, with a dot of the second in its middle. |
 | `stripes` | The cell in the first colour, with stripes of the second, as thick as the gaps between them. Takes an `angle`. |
-| `checker` | A checkerboard which follows the sides of the shape, the first colour at the top left. A square, a rounded square and a circle have three rows and columns, a diamond the same board on its corner. A hexagon of either kind is cut into 24 triangles along its sides, and a triangle into nine smaller ones, each in the other colour than its neighbours. |
+| `checker` | A checkerboard which follows the sides of the shape, the first colour at the top left. A square, a rounded square and a circle have four rows and columns, a diamond the same board on its corner. A hexagon of either kind is cut into 24 triangles along its sides, and a triangle into nine smaller ones: those which point up in the first colour, those which point down in the second. |
 | `hollow` | Only the edge of the cell, in the first colour. The second colour is the inside. |
 
 **`colors` is one colour or two, for every type.** Two are a list. One is a list of one, or the colour alone:
@@ -135,7 +135,15 @@ The angles each shape has:
 
 So every shape but the triangle has four: flat, upright and two which lean.
 
-**Stripes** are laid out by how the shape lies across them. Where they run along a side, a stripe lies on that side and the pattern ends where the shape does: four stripes and three gaps cross a square, a diamond and a hexagon from side to side, and a triangle from its side to the corner across. At the other angles a stripe passes through the middle and the others follow at equal distances, so the shape ends in the tip of a stripe or of a gap.
+### Patterns go on from cell to cell
+
+**Stripes and a checkerboard are one pattern over the whole grid, of which each cell shows its part.** Two neighbours with the same stripes are striped as one: the stripes of one go on in the other. With a gap of 0 there is no seam between them, and with a gap the stripes of one still lie on the lines of the next.
+
+- **Stripes** are as thick as the gaps between them. How thick depends on the shape, the angle, the size and the gap of the field, since the pattern has to come back to itself from one cell to the next: about four stripes cross a cell. Where they run along a side, the cell begins and ends with half a gap in its first colour, so two neighbours share a whole one. Where they run along no side, a stripe passes through the centre.
+- **A checkerboard** of squares has an even number of fields in a row, so the colours take turns across the side to the next cell. The triangles of a hexagon and of a triangle are coloured by the way they point, in every cell alike, so a triangle which points down is mostly in the second colour.
+- **A split** is one line through the centre of its own cell, and a dot and a hollow cell are the cell's own: these do not go on.
+- **A cell which is drawn smaller than its place** has the pattern smaller with it, so its pattern is its own.
+- Circles in a honeycomb have no stripes at 45 and 135 degrees which fit the grid: there each circle has its own three.
 
 ## The background of a cell
 
