@@ -2,7 +2,7 @@ import { defineInterface } from '@directus/extensions-sdk';
 import InterfaceComponent from './interface.vue';
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Shape } from './layout';
-import { DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, PATTERNS } from './grid';
+import { DEFAULT_SENSITIVITY, DEFAULT_SIZE_MAX, DEFAULT_SIZE_MIN, DEFAULT_SUFFIX, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, MAX_DECIMALS, PATTERNS } from './grid';
 import type { Pattern } from './grid';
 import { DEFAULT_GAP, DEFAULT_SHAPE, DEFAULT_SIZE, MAX_GAP, MAX_SIZE, MIN_SIZE } from './options';
 
@@ -237,6 +237,28 @@ export default defineInterface({
 							},
 							schema: { default_value: false },
 						},
+						{
+							field: 'minScale',
+							name: 'Minimum Scale',
+							type: 'float',
+							meta: {
+								width: 'half-left',
+								interface: 'input',
+								options: { placeholder: 'That of the field', min: 0, max: 1, step: 0.05 },
+								note: 'The least the scale of a cell of this state can be, from 0 to 1.',
+							},
+						},
+						{
+							field: 'maxScale',
+							name: 'Maximum Scale',
+							type: 'float',
+							meta: {
+								width: 'half-right',
+								interface: 'input',
+								options: { placeholder: 'That of the field', min: 0, max: 1, step: 0.05 },
+								note: 'The most it can be, from 0 to 1.',
+							},
+						},
 					],
 				},
 			},
@@ -290,7 +312,44 @@ export default defineInterface({
 				width: 'half-right',
 				interface: 'system-input-translated-string',
 				options: { placeholder: DEFAULT_SUFFIX, trim: false },
-				note: 'After the size, which is a number from 0 to 100. A percent sign unless another text is set.',
+				note: 'After the size. A percent sign unless another text is set, or the size does not go from 0 to 100.',
+				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
+			},
+		},
+		// The number the tooltip shows: the scale, which goes from 0 to 1, as a number between these two.
+		{
+			field: 'sizeMin',
+			name: 'Size at Scale 0',
+			type: 'float',
+			meta: {
+				width: 'half-left',
+				interface: 'input',
+				options: { placeholder: String(DEFAULT_SIZE_MIN) },
+				note: 'The number the tooltip shows for a cell at nothing.',
+				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
+			},
+		},
+		{
+			field: 'sizeMax',
+			name: 'Size at Scale 1',
+			type: 'float',
+			meta: {
+				width: 'half-right',
+				interface: 'input',
+				options: { placeholder: String(DEFAULT_SIZE_MAX) },
+				note: 'The number it shows for a cell at its full size. With 50 and 500, a cell at half its size shows 275.',
+				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
+			},
+		},
+		{
+			field: 'sizeDecimals',
+			name: 'Size Decimals',
+			type: 'integer',
+			meta: {
+				width: 'half-left',
+				interface: 'input',
+				options: { placeholder: '0', min: 0, max: MAX_DECIMALS },
+				note: `How many decimals the size is written with, from 0 to ${MAX_DECIMALS}.`,
 				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
@@ -339,6 +398,29 @@ export default defineInterface({
 				note: `At 1, a drag of ${DRAG_LENGTH} pixels takes a cell from nothing to its full size. Shift: ten times finer.`,
 				hidden: true,
 				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
+			},
+		},
+		// The limits of the scale of every cell, which a state and a cell can each change.
+		{
+			field: 'minScale',
+			name: 'Minimum Scale',
+			type: 'float',
+			meta: {
+				width: 'half-left',
+				interface: 'input',
+				options: { placeholder: '0', min: 0, max: 1, step: 0.05 },
+				note: 'The least the scale of a cell can be, from 0 to 1. A cell is not drawn smaller, and a drag stops there.',
+			},
+		},
+		{
+			field: 'maxScale',
+			name: 'Maximum Scale',
+			type: 'float',
+			meta: {
+				width: 'half-right',
+				interface: 'input',
+				options: { placeholder: '1', min: 0, max: 1, step: 0.05 },
+				note: 'The most it can be, from 0 to 1. A state and a cell can each name their own limits.',
 			},
 		},
 	],

@@ -37,6 +37,7 @@ test.beforeAll(async ({ api }) => {
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
 			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
 			grid('quiet', { resize: true, cellSize: 40, gap: 6, tooltip: false }),
+			grid('ranged', { resize: true, cellSize: 40, gap: 6, sizeMin: 50, sizeMax: 500, sizeDecimals: 1, sizeSuffix: ' GB', minScale: 0.5, maxScale: 0.75 }),
 			grid('backed', {
 				resize: true,
 				cellSize: 40,
@@ -72,6 +73,10 @@ test.beforeAll(async ({ api }) => {
 			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
 			kept: { version: 1, data: { cells: ['ok', 'lost', 'ok'] } },
 			quiet: { version: 1, data: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] } },
+			ranged: {
+				version: 1,
+				data: { cells: ['ok', { use: 'ok', scale: 0.6 }, { use: 'ok', scale: 0.1 }, { use: 'ok', scale: 0.1, minScale: 0, maxScale: 1 }, { use: 'ok', minScale: 0.6, maxScale: 0.6 }] },
+			},
 			backed: {
 				version: 1,
 				data: {
@@ -779,6 +784,62 @@ test('a cell which is smaller than its place shows its background: that of the f
 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.data.cells[0]).toEqual({ use: 'ok', scale: 0.52 });
+});
+
+test('a cell is drawn within the limits of its scale, a drag stops at them, and the tooltip shows the size in the numbers of the field', async ({ page, api }) => {
+	await open(page);
+
+	const ranged = field(page, 'ranged');
+	const tip = page.locator('.sg-tip');
+	const drawnAt = (index: number) => ranged.locator(`.sg-cell[data-index="${index}"] + .sg-look`).getAttribute('transform');
+
+	// The field holds every cell between a half and three quarters: a cell without a scale, which would be at its
+	// full size, and one which the value has at a tenth. A cell with limits of its own is drawn by those.
+	expect(await drawnAt(0)).toMatch(/scale\(0\.75\)$/);
+	expect(await drawnAt(1)).toMatch(/scale\(0\.6\)$/);
+	expect(await drawnAt(2)).toMatch(/scale\(0\.5\)$/);
+	expect(await drawnAt(3)).toMatch(/scale\(0\.1\)$/);
+	expect(await drawnAt(4)).toMatch(/scale\(0\.6\)$/);
+
+	// The size is a number from 50 to 500, with one decimal: 50 and 450 times the scale. The pointer is put on
+	// another cell first, which brings the field into view: that is a scroll, and a scroll takes a tooltip away.
+	await middle(page, 'ranged', 1);
+	await cell(page, 'ranged', 0).hover();
+	await expect(tip).toHaveText('Healthy \u00b7 387.5 GB');
+	await cell(page, 'ranged', 2).hover();
+	await expect(tip).toHaveText('Healthy \u00b7 275.0 GB');
+	await cell(page, 'ranged', 3).hover();
+	await expect(tip).toHaveText('Healthy \u00b7 95.0 GB');
+
+	// A drag far to the left stops at the least, and one far up at the most.
+	const from = await middle(page, 'ranged', 1);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 300, from.y, { steps: 6 });
+	await expect(tip).toHaveText('275.0 GB');
+	await page.mouse.up();
+	expect(await drawnAt(1)).toMatch(/scale\(0\.5\)$/);
+
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.data.cells[1]).toEqual({ use: 'ok', scale: 0.5 });
+
+	const again = await middle(page, 'ranged', 1);
+	await page.mouse.move(again.x, again.y);
+	await page.mouse.down();
+	await page.mouse.move(again.x, again.y - 300, { steps: 6 });
+	await expect(tip).toHaveText('387.5 GB');
+	await page.mouse.up();
+	expect(await drawnAt(1)).toMatch(/scale\(0\.75\)$/);
+
+	// A cell whose least is its most cannot be resized, and does not look as if it could.
+	await expect(cell(page, 'ranged', 4)).not.toHaveClass(/sg-sized/);
+	await expect(cell(page, 'ranged', 1)).toHaveClass(/sg-sized/);
+	const held = await middle(page, 'ranged', 4);
+	await page.mouse.move(held.x, held.y);
+	await page.mouse.down();
+	await page.mouse.move(held.x - 100, held.y, { steps: 4 });
+	await page.mouse.up();
+	expect(await drawnAt(4)).toMatch(/scale\(0\.6\)$/);
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {

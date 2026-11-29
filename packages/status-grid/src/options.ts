@@ -2,7 +2,7 @@
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Tiling, Shape } from './layout';
-import { DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, TURNABLE, isColor } from './grid';
+import { DEFAULT_SENSITIVITY, DEFAULT_SIZE_MAX, DEFAULT_SIZE_MIN, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, MAX_DECIMALS, PATTERNS, TURNABLE, isColor } from './grid';
 import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
@@ -28,8 +28,16 @@ export interface Options {
 	sensitivity: number;
 	/** The text before the size of a cell in its tooltip, as it was typed. */
 	sizePrefix: string;
-	/** The text after it, as it was typed. A percent sign where none is set. */
+	/** The text after it, as it was typed. A percent sign where none is set and the size goes from 0 to 100. */
 	sizeSuffix: string;
+	/** The number the tooltip shows for a cell at nothing, and for one at its full size. */
+	sizeMin: number;
+	sizeMax: number;
+	/** How many decimals that number is written with. */
+	sizeDecimals: number;
+	/** The least and the most the scale of a cell can be, from 0 to 1, unless a state or the cell names its own. */
+	minScale: number;
+	maxScale: number;
 	legend: boolean;
 	/** The background every cell has unless a state or the cell names its own. `null`: none. */
 	background: string | null;
@@ -42,6 +50,18 @@ function whole(value: unknown, min: number, max: number): number | null {
 	if (typeof number !== 'number' || !Number.isFinite(number)) return null;
 
 	return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+/** Any number, as the form stores it or as a schema written by hand holds it. */
+function numberOf(value: unknown): number | null {
+	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+	return typeof number === 'number' && Number.isFinite(number) ? number : null;
+}
+
+/** A part of the whole: a number from 0 to 1. */
+function part(value: unknown): number | null {
+	const number = numberOf(value);
+	return number !== null && number >= 0 && number <= 1 ? number : null;
 }
 
 function positive(value: unknown): number | null {
@@ -63,8 +83,8 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
  * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and with it
  * the pattern: the form should still draw while its settings are half typed. A pattern takes the second colour
  * where there is one, and is drawn with a tint of the first where there is none. The angle of a row counts for a
- * split and for stripes, its background for every pattern. A row which is ticked as reserved is a state the brush
- * cannot be.
+ * split and for stripes, its background and the limits of its scale for every pattern. A row which is ticked as
+ * reserved is a state the brush cannot be.
  */
 export function readStates(value: unknown): Preset[] {
 	if (!Array.isArray(value)) return [];
@@ -75,7 +95,7 @@ export function readStates(value: unknown): Preset[] {
 	for (const row of value as unknown[]) {
 		if (typeof row !== 'object' || row === null) continue;
 
-		const { name, label, color, pattern, accent, angle, background, reserved } = row as Record<string, unknown>;
+		const { name, label, color, pattern, accent, angle, background, minScale, maxScale, reserved } = row as Record<string, unknown>;
 		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
 		seen.add(name);
 
@@ -92,6 +112,12 @@ export function readStates(value: unknown): Preset[] {
 		}
 
 		if (isColor(background)) cell['background'] = background;
+
+		const least = part(minScale);
+		const most = part(maxScale);
+		if (least !== null) cell['minScale'] = least;
+		if (most !== null) cell['maxScale'] = most;
+
 		cell['tip'] = typeof label === 'string' && label.trim() !== '' ? label : name;
 		if (reserved === true) cell['reserved'] = true;
 		presets.push({ name, cell });
@@ -102,6 +128,11 @@ export function readStates(value: unknown): Preset[] {
 
 export function readOptions(raw: Record<string, unknown>): Options {
 	const shape = oneOf(raw['shape'], SHAPES, DEFAULT_SHAPE);
+	const sizeMin = numberOf(raw['sizeMin']) ?? DEFAULT_SIZE_MIN;
+	const sizeMax = numberOf(raw['sizeMax']) ?? DEFAULT_SIZE_MAX;
+
+	// From 0 to 100 the size is a percentage and says so. Any other numbers are the user's own, and so is their unit.
+	const percentage = sizeMin === DEFAULT_SIZE_MIN && sizeMax === DEFAULT_SIZE_MAX;
 
 	return {
 		tiling: {
@@ -118,7 +149,12 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		resize: raw['resize'] === true,
 		sensitivity: positive(raw['sensitivity']) ?? DEFAULT_SENSITIVITY,
 		sizePrefix: affix(raw['sizePrefix']) ?? '',
-		sizeSuffix: affix(raw['sizeSuffix']) ?? DEFAULT_SUFFIX,
+		sizeSuffix: affix(raw['sizeSuffix']) ?? (percentage ? DEFAULT_SUFFIX : ''),
+		sizeMin,
+		sizeMax,
+		sizeDecimals: whole(raw['sizeDecimals'], 0, MAX_DECIMALS) ?? 0,
+		minScale: part(raw['minScale']) ?? 0,
+		maxScale: part(raw['maxScale']) ?? 1,
 		legend: raw['legend'] !== false,
 		background: isColor(raw['background']) ? raw['background'] : null,
 		tooltip: raw['tooltip'] !== false,

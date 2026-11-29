@@ -13,10 +13,35 @@ describe('readOptions', () => {
 			sensitivity: 1,
 			sizePrefix: '',
 			sizeSuffix: '%',
+			sizeMin: 0,
+			sizeMax: 100,
+			sizeDecimals: 0,
+			minScale: 0,
+			maxScale: 1,
 			legend: true,
 			background: null,
 			tooltip: true,
 		});
+	});
+
+	it('reads the numbers of the size, and says percent only for a size from 0 to 100', () => {
+		expect(readOptions({ sizeMin: 50, sizeMax: 500, sizeDecimals: 1 })).toMatchObject({ sizeMin: 50, sizeMax: 500, sizeDecimals: 1, sizeSuffix: '' });
+		expect(readOptions({ sizeMin: 50, sizeMax: 500, sizeSuffix: ' GB' }).sizeSuffix).toBe(' GB');
+		expect(readOptions({ sizeMin: '0', sizeMax: '100' }).sizeSuffix).toBe('%');
+		expect(readOptions({ sizeMax: 1 }).sizeSuffix).toBe('');
+		expect(readOptions({ sizeMin: -40, sizeMax: 40 })).toMatchObject({ sizeMin: -40, sizeMax: 40 });
+
+		expect(readOptions({ sizeMin: 'low', sizeMax: null, sizeDecimals: 'two' })).toMatchObject({ sizeMin: 0, sizeMax: 100, sizeDecimals: 0 });
+		expect(readOptions({ sizeDecimals: 40 }).sizeDecimals).toBe(6);
+		expect(readOptions({ sizeDecimals: -2 }).sizeDecimals).toBe(0);
+		expect(readOptions({ sizeDecimals: 2.4 }).sizeDecimals).toBe(2);
+	});
+
+	it('reads the limits of the scale, which are parts of the whole', () => {
+		expect(readOptions({ minScale: 0.5, maxScale: 0.75 })).toMatchObject({ minScale: 0.5, maxScale: 0.75 });
+		expect(readOptions({ minScale: '0.25' }).minScale).toBe(0.25);
+		expect(readOptions({ minScale: -1, maxScale: 3 })).toMatchObject({ minScale: 0, maxScale: 1 });
+		expect(readOptions({ minScale: null, maxScale: 'full' })).toMatchObject({ minScale: 0, maxScale: 1 });
 	});
 
 	it('reads the background of the cells, which is a colour or none', () => {
@@ -132,6 +157,13 @@ describe('readStates', () => {
 	it('fills a hollow cell with the second colour where the row has one', () => {
 		expect(readStates([{ name: 'a', color: '#111', accent: '#222', pattern: 'hollow' }])[0]?.cell['color']).toEqual({ type: 'hollow', colors: ['#111', '#222'] });
 		expect(readStates([{ name: 'a', color: '#111', accent: 'red', pattern: 'hollow' }])[0]?.cell['color']).toEqual({ type: 'hollow', colors: ['#111'] });
+	});
+
+	it('gives a state the limits of its row', () => {
+		expect(readStates([{ name: 'a', color: '#111', minScale: 0.5, maxScale: 0.75 }])[0]?.cell).toEqual({ color: '#111', minScale: 0.5, maxScale: 0.75, tip: 'a' });
+		expect(readStates([{ name: 'a', minScale: '0.2' }])[0]?.cell).toEqual({ minScale: 0.2, tip: 'a' });
+		expect(readStates([{ name: 'a', minScale: 2, maxScale: null }])[0]?.cell).toEqual({ tip: 'a' });
+		expect(readStates([{ name: 'a', minScale: 0, maxScale: 1 }])[0]?.cell).toEqual({ minScale: 0, maxScale: 1, tip: 'a' });
 	});
 
 	it('reserves a state whose row is ticked', () => {

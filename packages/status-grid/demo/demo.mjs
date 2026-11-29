@@ -332,6 +332,32 @@ export default collection('demo_status_grid', {
 					{ columns: 6, shared: { warn: { color: '#FFA439', tip: 'Degraded', background: '#FFA43933' } } },
 				),
 			}),
+			grid('ranged', 'A range for the size, and limits for the scale', {
+				note: 'The tooltip shows the size as a number from 50 to 500 with one decimal, and " GB" after it. The field also sets limits: no cell is drawn below half its place or above three quarters of it, and a drag stops there. The second row has limits of its own, from nothing to the full size.',
+				width: 'half',
+				options: {
+					shape: 'rounded',
+					cellSize: 36,
+					gap: 4,
+					resize: true,
+					sizeMin: 50,
+					sizeMax: 500,
+					sizeDecimals: 1,
+					sizeSuffix: ' GB',
+					minScale: 0.5,
+					maxScale: 0.75,
+					background: 'var(--theme--background-normal)',
+					states: HEALTH,
+				},
+				brief,
+				value: value(
+					[
+						...[0.1, 0.3, 0.5, 0.6, 0.75, 1].map((scale) => ({ use: 'ok', scale })),
+						...[0.1, 0.3, 0.5, 0.6, 0.75, 1].map((scale) => ({ use: 'warn', scale, minScale: 0, maxScale: 1, tip: 'Limits of its own' })),
+					],
+					{ columns: 6 },
+				),
+			}),
 			grid('state_scale', 'A scale set by the state', {
 				note: 'The value gives the state "Spare" a scale of 0.4, so every cell of it is small without saying so.',
 				options: { shape: 'circle', cellSize: 20, gap: 3 },

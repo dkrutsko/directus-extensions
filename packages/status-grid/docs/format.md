@@ -61,6 +61,8 @@ An entry of `cells` is one of three things:
   | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
   | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
   | `scale` | number from 0 to 1 | How large the cell is drawn within its place: `1` is all of it, which is the default, `0.5` half its width, `0` nothing. The cell shrinks around its centre and its place stays where it is. In a shared cell it is the scale of every cell of that state which sets none of its own. |
+  | `minScale` | number from 0 to 1 | The least the scale can be. See [the limits of a scale](#the-limits-of-a-scale). |
+  | `maxScale` | number from 0 to 1 | The most it can be. |
 
 - **`null`** is a place which is left empty. Nothing is drawn there, and the cells after it keep their places.
 
@@ -144,6 +146,21 @@ So every shape but the triangle has four: flat, upright and two which lean.
 - **A split** is one line through the centre of its own cell, and a dot and a hollow cell are the cell's own: these do not go on.
 - **A cell which is drawn smaller than its place** has the pattern smaller with it, so its pattern is its own.
 - Circles in a honeycomb have no stripes at 45 and 135 degrees which fit the grid: there each circle has its own three.
+
+## The limits of a scale
+
+`minScale` and `maxScale` are the least and the most the `scale` of a cell can be, each a number from 0 to 1. Without them a cell can be anything from 0 to 1.
+
+- **A cell is drawn within its limits.** A scale below the least is drawn at the least, and one above the most at the most; the value keeps what was written. A cell without a `scale` has 1, so with a `maxScale` of 0.75 it is drawn at 0.75.
+- **A drag stops at them,** and so do the plus and the minus key. A cell whose least is its most cannot be resized.
+- **They are handed down like every other field of a cell,** each on its own, and each step can set another or take one away with `null`, which is no limit at all: the field's **Minimum Scale** and **Maximum Scale** options, then a row of **States**, then a shared cell of the value, then the cell.
+- Where the least comes out above the most, the most counts for both, and the cell is held at it.
+
+```json
+{ "use": "ok", "scale": 0.6, "minScale": 0.5, "maxScale": 0.75 }
+```
+
+The number a tooltip shows for a size is another matter, and one of the field alone: its options say which number a scale of 0 and a scale of 1 stand for.
 
 ## The background of a cell
 

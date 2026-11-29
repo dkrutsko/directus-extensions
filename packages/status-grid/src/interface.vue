@@ -98,6 +98,11 @@ const props = defineProps<{
 	sensitivity?: unknown;
 	sizePrefix?: unknown;
 	sizeSuffix?: unknown;
+	sizeMin?: unknown;
+	sizeMax?: unknown;
+	sizeDecimals?: unknown;
+	minScale?: unknown;
+	maxScale?: unknown;
 	legend?: unknown;
 	background?: unknown;
 	tooltip?: unknown;
@@ -124,7 +129,13 @@ const veil = ref<HTMLElement | null>(null);
 const bubble = ref<HTMLElement | null>(null);
 
 const options = computed(() => readOptions(props));
-const reading = computed(() => read(props.value, options.value.presets, options.value.count, options.value.background));
+const reading = computed(() =>
+	read(props.value, options.value.presets, options.value.count, {
+		background: options.value.background,
+		minScale: options.value.minScale,
+		maxScale: options.value.maxScale,
+	}),
+);
 const grid = computed(() => (reading.value.ok ? reading.value.grid : null));
 const failure = computed(() => (reading.value.ok ? null : reading.value.message));
 
@@ -222,7 +233,7 @@ const drawing = computed(() => {
 	// Whether the sizes of the cells say something: they can be changed, or one of them is not the full size. Then
 	// every cell says its size, in its tooltip and to a screen reader.
 	const measured = options.value.resize || current.cells.some((cell) => cell !== null && cell.scale !== 1);
-	const { sizePrefix, sizeSuffix } = options.value;
+	const { sizePrefix, sizeSuffix, sizeMin, sizeMax, sizeDecimals } = options.value;
 
 	for (let index = 0; index < total; index++) {
 		const cell = current.cells[index];
@@ -231,7 +242,7 @@ const drawing = computed(() => {
 
 		const text = cell.tip ?? cell.state;
 		const whole = cell.scale >= 1;
-		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix) : null;
+		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix, sizeMin, sizeMax, sizeDecimals) : null;
 		const look = tileOf(cell.fill, place.flipped);
 
 		// The background is behind the cell at any size. It is left out only where none of it would show: behind a
@@ -257,6 +268,8 @@ const drawing = computed(() => {
 			state: cell.state,
 			lockState: cell.lockState,
 			lockScale: cell.lockScale,
+			minScale: cell.minScale,
+			maxScale: cell.maxScale,
 		});
 	}
 
@@ -318,11 +331,13 @@ interface Locks {
 	state: string | null;
 	lockState: boolean;
 	lockScale: boolean;
+	minScale: number;
+	maxScale: number;
 }
 
-/** A cell a drag resizes. */
+/** A cell a drag resizes: one whose size is not locked, and whose limits leave it room. */
 function sizable(cell: Locks): boolean {
-	return sizes.value && !cell.lockScale;
+	return sizes.value && !cell.lockScale && cell.maxScale > cell.minScale;
 }
 
 /** A cell nothing can be done to: it cannot be painted, and it cannot be resized. */
@@ -699,8 +714,10 @@ interface Press {
 	timer: number | undefined;
 	/** The value as the drag has changed it so far: the form hands the new value back later than the pointer moves. */
 	working: unknown;
-	/** The scale of the cell a drag resizes, before it is written in hundredths. */
+	/** The scale of the cell a drag resizes, before it is written in hundredths, and the limits it stays within. */
 	scale: number;
+	least: number;
+	most: number;
 }
 
 let press: Press | null = null;
@@ -771,6 +788,8 @@ function onDown(event: PointerEvent) {
 		timer: undefined,
 		working: props.value,
 		scale: cell?.scale ?? 1,
+		least: cell?.minScale ?? 0,
+		most: cell?.maxScale ?? 1,
 	};
 
 	// The press is followed on the window: it may end anywhere, and the frame does not hold the pointer yet.
@@ -825,7 +844,7 @@ function resizeBy(movement: number, fine: boolean) {
 	const current = grid.value;
 	if (!press || press.origin === null || !current) return;
 
-	press.scale = dragged(press.scale, movement, options.value.sensitivity, fine);
+	press.scale = dragged(press.scale, movement, options.value.sensitivity, fine, press.least, press.most);
 
 	const next = scaled(press.working, current, press.origin, press.scale);
 	if (next === null) return;
