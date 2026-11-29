@@ -2,7 +2,7 @@
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Tiling, Shape } from './layout';
-import { DEFAULT_SENSITIVITY, DEFAULT_SIZE_MAX, DEFAULT_SIZE_MIN, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, MAX_DECIMALS, PATTERNS, TURNABLE, isColor } from './grid';
+import { DEFAULT_MAX, DEFAULT_MIN, DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, TURNABLE, isColor, stepOf } from './grid';
 import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
@@ -28,16 +28,16 @@ export interface Options {
 	sensitivity: number;
 	/** The text before the size of a cell in its tooltip, as it was typed. */
 	sizePrefix: string;
-	/** The text after it, as it was typed. A percent sign where none is set and the size goes from 0 to 100. */
+	/** The text after it, as it was typed. A percent sign where none is set and the range is from 0 to 100. */
 	sizeSuffix: string;
-	/** The number the tooltip shows for a cell at nothing, and for one at its full size. */
-	sizeMin: number;
-	sizeMax: number;
-	/** How many decimals that number is written with. */
-	sizeDecimals: number;
-	/** The least and the most the scale of a cell can be, from 0 to 1, unless a state or the cell names its own. */
-	minScale: number;
-	maxScale: number;
+	/**
+	 * The range the scale of every cell is in: a cell at the minimum is drawn as nothing, one at the maximum as
+	 * all of its place. The minimum is never above the maximum.
+	 */
+	min: number;
+	max: number;
+	/** The distance between two scales which can be set by hand, counted from the minimum. Above 0. */
+	step: number;
 	legend: boolean;
 	/** The background every cell has unless a state or the cell names its own. `null`: none. */
 	background: string | null;
@@ -52,16 +52,15 @@ function whole(value: unknown, min: number, max: number): number | null {
 	return Math.min(max, Math.max(min, Math.round(number)));
 }
 
-/** Any number, as the form stores it or as a schema written by hand holds it. */
-function numberOf(value: unknown): number | null {
-	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-	return typeof number === 'number' && Number.isFinite(number) ? number : null;
-}
+const PLAIN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
-/** A part of the whole: a number from 0 to 1. */
-function part(value: unknown): number | null {
-	const number = numberOf(value);
-	return number !== null && number >= 0 && number <= 1 ? number : null;
+/**
+ * Any number, as the form stores it or as a schema written by hand holds it: a number, or the text of a plain
+ * decimal one. Text such as "0x10" or "Infinity" is none.
+ */
+function numberOf(value: unknown): number | null {
+	const number = typeof value === 'string' && PLAIN.test(value.trim()) ? Number(value) : value;
+	return typeof number === 'number' && Number.isFinite(number) ? number : null;
 }
 
 function positive(value: unknown): number | null {
@@ -113,8 +112,8 @@ export function readStates(value: unknown): Preset[] {
 
 		if (isColor(background)) cell['background'] = background;
 
-		const least = part(minScale);
-		const most = part(maxScale);
+		const least = numberOf(minScale);
+		const most = numberOf(maxScale);
 		if (least !== null) cell['minScale'] = least;
 		if (most !== null) cell['maxScale'] = most;
 
@@ -128,11 +127,15 @@ export function readStates(value: unknown): Preset[] {
 
 export function readOptions(raw: Record<string, unknown>): Options {
 	const shape = oneOf(raw['shape'], SHAPES, DEFAULT_SHAPE);
-	const sizeMin = numberOf(raw['sizeMin']) ?? DEFAULT_SIZE_MIN;
-	const sizeMax = numberOf(raw['sizeMax']) ?? DEFAULT_SIZE_MAX;
+
+	// The limits, each on its own. A minimum above the maximum is read as the two swapped.
+	const low = numberOf(raw['min']) ?? DEFAULT_MIN;
+	const high = numberOf(raw['max']) ?? DEFAULT_MAX;
+	const min = Math.min(low, high);
+	const max = Math.max(low, high);
 
 	// From 0 to 100 the size is a percentage and says so. Any other numbers are the user's own, and so is their unit.
-	const percentage = sizeMin === DEFAULT_SIZE_MIN && sizeMax === DEFAULT_SIZE_MAX;
+	const percentage = min === DEFAULT_MIN && max === DEFAULT_MAX;
 
 	return {
 		tiling: {
@@ -150,11 +153,9 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		sensitivity: positive(raw['sensitivity']) ?? DEFAULT_SENSITIVITY,
 		sizePrefix: affix(raw['sizePrefix']) ?? '',
 		sizeSuffix: affix(raw['sizeSuffix']) ?? (percentage ? DEFAULT_SUFFIX : ''),
-		sizeMin,
-		sizeMax,
-		sizeDecimals: whole(raw['sizeDecimals'], 0, MAX_DECIMALS) ?? 0,
-		minScale: part(raw['minScale']) ?? 0,
-		maxScale: part(raw['maxScale']) ?? 1,
+		min,
+		max,
+		step: stepOf(min, max, raw['step']),
 		legend: raw['legend'] !== false,
 		background: isColor(raw['background']) ? raw['background'] : null,
 		tooltip: raw['tooltip'] !== false,

@@ -13,35 +13,40 @@ describe('readOptions', () => {
 			sensitivity: 1,
 			sizePrefix: '',
 			sizeSuffix: '%',
-			sizeMin: 0,
-			sizeMax: 100,
-			sizeDecimals: 0,
-			minScale: 0,
-			maxScale: 1,
+			min: 0,
+			max: 100,
+			step: 1,
 			legend: true,
 			background: null,
 			tooltip: true,
 		});
 	});
 
-	it('reads the numbers of the size, and says percent only for a size from 0 to 100', () => {
-		expect(readOptions({ sizeMin: 50, sizeMax: 500, sizeDecimals: 1 })).toMatchObject({ sizeMin: 50, sizeMax: 500, sizeDecimals: 1, sizeSuffix: '' });
-		expect(readOptions({ sizeMin: 50, sizeMax: 500, sizeSuffix: ' GB' }).sizeSuffix).toBe(' GB');
-		expect(readOptions({ sizeMin: '0', sizeMax: '100' }).sizeSuffix).toBe('%');
-		expect(readOptions({ sizeMax: 1 }).sizeSuffix).toBe('');
-		expect(readOptions({ sizeMin: -40, sizeMax: 40 })).toMatchObject({ sizeMin: -40, sizeMax: 40 });
+	it('reads the range of the scale, and says percent only for a range from 0 to 100', () => {
+		expect(readOptions({ min: 50, max: 500 })).toMatchObject({ min: 50, max: 500, sizeSuffix: '' });
+		expect(readOptions({ min: 50, max: 500, sizeSuffix: ' GB' }).sizeSuffix).toBe(' GB');
+		expect(readOptions({ min: '0', max: '100' }).sizeSuffix).toBe('%');
+		expect(readOptions({ max: 1 }).sizeSuffix).toBe('');
+		expect(readOptions({ min: -40, max: 40 })).toMatchObject({ min: -40, max: 40 });
 
-		expect(readOptions({ sizeMin: 'low', sizeMax: null, sizeDecimals: 'two' })).toMatchObject({ sizeMin: 0, sizeMax: 100, sizeDecimals: 0 });
-		expect(readOptions({ sizeDecimals: 40 }).sizeDecimals).toBe(6);
-		expect(readOptions({ sizeDecimals: -2 }).sizeDecimals).toBe(0);
-		expect(readOptions({ sizeDecimals: 2.4 }).sizeDecimals).toBe(2);
+		// A limit which is none is not set, each on its own, and a minimum above the maximum is the two swapped.
+		expect(readOptions({ min: 'low', max: null })).toMatchObject({ min: 0, max: 100 });
+		expect(readOptions({ min: '0x10', max: 'Infinity' })).toMatchObject({ min: 0, max: 100 });
+		expect(readOptions({ min: 20 })).toMatchObject({ min: 20, max: 100 });
+		expect(readOptions({ min: 10, max: 0 })).toMatchObject({ min: 0, max: 10 });
 	});
 
-	it('reads the limits of the scale, which are parts of the whole', () => {
-		expect(readOptions({ minScale: 0.5, maxScale: 0.75 })).toMatchObject({ minScale: 0.5, maxScale: 0.75 });
-		expect(readOptions({ minScale: '0.25' }).minScale).toBe(0.25);
-		expect(readOptions({ minScale: -1, maxScale: 3 })).toMatchObject({ minScale: 0, maxScale: 1 });
-		expect(readOptions({ minScale: null, maxScale: 'full' })).toMatchObject({ minScale: 0, maxScale: 1 });
+	it('reads the step, or works out the one which suits the range', () => {
+		expect(readOptions({ step: 5 }).step).toBe(5);
+		expect(readOptions({ step: '0.5' }).step).toBe(0.5);
+		expect(readOptions({}).step).toBe(1);
+		expect(readOptions({ max: 1 }).step).toBe(0.01);
+		expect(readOptions({ max: 10, step: null }).step).toBe(0.1);
+		expect(readOptions({ min: 50, max: 500, step: '' }).step).toBe(1);
+
+		// A step which is set and is none is 1.
+		expect(readOptions({ max: 1, step: 0 }).step).toBe(1);
+		expect(readOptions({ max: 1, step: -3 }).step).toBe(1);
 	});
 
 	it('reads the background of the cells, which is a colour or none', () => {
@@ -160,10 +165,10 @@ describe('readStates', () => {
 	});
 
 	it('gives a state the limits of its row', () => {
-		expect(readStates([{ name: 'a', color: '#111', minScale: 0.5, maxScale: 0.75 }])[0]?.cell).toEqual({ color: '#111', minScale: 0.5, maxScale: 0.75, tip: 'a' });
+		expect(readStates([{ name: 'a', color: '#111', minScale: 50, maxScale: 75 }])[0]?.cell).toEqual({ color: '#111', minScale: 50, maxScale: 75, tip: 'a' });
 		expect(readStates([{ name: 'a', minScale: '0.2' }])[0]?.cell).toEqual({ minScale: 0.2, tip: 'a' });
-		expect(readStates([{ name: 'a', minScale: 2, maxScale: null }])[0]?.cell).toEqual({ tip: 'a' });
-		expect(readStates([{ name: 'a', minScale: 0, maxScale: 1 }])[0]?.cell).toEqual({ minScale: 0, maxScale: 1, tip: 'a' });
+		expect(readStates([{ name: 'a', minScale: 'low', maxScale: null }])[0]?.cell).toEqual({ tip: 'a' });
+		expect(readStates([{ name: 'a', minScale: 0, maxScale: 100 }])[0]?.cell).toEqual({ minScale: 0, maxScale: 100, tip: 'a' });
 	});
 
 	it('reserves a state whose row is ticked', () => {

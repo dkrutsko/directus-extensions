@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CELLS, NEUTRAL, assigned, cleanText, dragged, isColor, read, scaled, seeThrough, sizeText, tally } from '../src/grid';
+import { MAX_CELLS, NEUTRAL, assigned, cleanText, dragged, isColor, read, scaled, seeThrough, sizeText, stepOf, stepped, tally } from '../src/grid';
 import type { StatusGrid, Preset } from '../src/grid';
 
 const PRESETS: Preset[] = [
@@ -55,7 +55,7 @@ describe('read', () => {
 	it('reads a name as the shared cell of that name', () => {
 		const [first, second] = drawn(value(['ok', 'down'])).cells;
 
-		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null, angle: null }, background: null, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 1, minScale: 0, maxScale: 1 });
+		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null, angle: null }, background: null, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 100, share: 1, minScale: 0, maxScale: 100 });
 		expect(second?.state).toBe('down');
 	});
 
@@ -80,7 +80,7 @@ describe('read', () => {
 	it('reads a cell which is written out, without a state', () => {
 		const [cell] = drawn(value([{ color: { type: 'split', colors: ['#111', '#222'] }, tip: 'Own' }])).cells;
 
-		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222', angle: null }, background: null, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 1, minScale: 0, maxScale: 1 });
+		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222', angle: null }, background: null, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 100, share: 1, minScale: 0, maxScale: 100 });
 	});
 
 	it('keeps an empty place', () => {
@@ -95,12 +95,14 @@ describe('read', () => {
 		expect(grid.cells[1]).toMatchObject({ fill: { color: '#FFA439' }, tip: 'Maintenance', state: 'fix' });
 	});
 
-	it('reads the scale of a cell, which is 1 unless the cell or its state says otherwise', () => {
-		const shared = { small: { use: 'ok', scale: 0.5 } };
-		const cells = drawn(value(['ok', { use: 'ok', scale: 0.25 }, 'small', { use: 'small', scale: null }, { color: '#111', scale: 0 }], { shared })).cells;
+	it('reads the scale of a cell, which is the maximum of the field unless the cell or its state says otherwise', () => {
+		const shared = { small: { use: 'ok', scale: 50 } };
+		const cells = drawn(value(['ok', { use: 'ok', scale: 25 }, 'small', { use: 'small', scale: null }, { color: '#111', scale: 0 }], { shared })).cells;
 
-		expect(cells.map((cell) => cell?.scale)).toEqual([1, 0.25, 0.5, 1, 0]);
-		expect(drawn(value([], { shared })).states.map((state) => state.scale)).toEqual([1, 1, 1, 0.5]);
+		// From 0 to 100 where the field names no range: the scale is a percentage, and the share is that of 1.
+		expect(cells.map((cell) => cell?.scale)).toEqual([100, 25, 50, 100, 0]);
+		expect(cells.map((cell) => cell?.share)).toEqual([1, 0.25, 0.5, 1, 0]);
+		expect(drawn(value([], { shared })).states.map((state) => state.scale)).toEqual([100, 100, 100, 50]);
 	});
 
 	it('offers every state as a choice, or the choices the value names', () => {
@@ -114,7 +116,7 @@ describe('read', () => {
 
 		expect(grid.choices).toEqual(['ok', 'warn', 'down']);
 		expect(grid.states.map((state) => [state.name, state.reserved])).toEqual([['ok', false], ['warn', false], ['down', false], ['lost', true]]);
-		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null, angle: null }, background: null, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 1, minScale: 0, maxScale: 1 });
+		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null, angle: null }, background: null, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 100, share: 1, minScale: 0, maxScale: 100 });
 		expect(drawn(value([], { choices: ['lost', 'ok'] }), presets).choices).toEqual(['ok']);
 	});
 
@@ -247,7 +249,7 @@ describe('read', () => {
 		const input = value([{ use: 'ok', background: '#EEE' }]);
 
 		expect(assigned(input, drawn(input), 0, 'down')).toEqual(value([{ use: 'down', background: '#EEE' }]));
-		expect(scaled(input, drawn(input), 0, 0.5)).toEqual(value([{ use: 'ok', background: '#EEE', scale: 0.5 }]));
+		expect(scaled(input, drawn(input), 0, 50)).toEqual(value([{ use: 'ok', background: '#EEE', scale: 50 }]));
 	});
 
 	it('ignores what the format does not know', () => {
@@ -271,9 +273,9 @@ describe('read', () => {
 		expect(refusal(value([{ use: 4 }]))).toBe('Cell 1: "use" must be the name of a shared cell.');
 		expect(refusal(value([], { columns: 0 }))).toBe('"columns" must be a whole number from 1 to 1000.');
 		expect(refusal(value([], { choices: ['ok', 'nope'] }))).toBe('"choices": there is no shared cell "nope".');
-		expect(refusal(value([{ use: 'ok', scale: 1.5 }]))).toBe('Cell 1: "scale" must be a number from 0 to 1.');
-		expect(refusal(value([{ use: 'ok', scale: '1' }]))).toBe('Cell 1: "scale" must be a number from 0 to 1.');
-		expect(refusal(value([{ use: 'ok', scale: Number.NaN }]))).toBe('Cell 1: "scale" must be a number from 0 to 1.');
+		expect(refusal(value([{ use: 'ok', scale: '1' }]))).toBe('Cell 1: "scale" must be a number.');
+		expect(refusal(value([{ use: 'ok', scale: Number.NaN }]))).toBe('Cell 1: "scale" must be a number.');
+		expect(refusal(value([{ use: 'ok', scale: true }]))).toBe('Cell 1: "scale" must be a number.');
 		expect(refusal(value([], { shared: [] }))).toBe('"shared" must be an object of cells by name.');
 		expect(refusal(value([], { shared: { a: 'ok' } }))).toBe('The shared cell "a" must be an object.');
 	});
@@ -371,7 +373,7 @@ describe('assigned and what it keeps', () => {
 	const give = (input: unknown, index: number, name: string) => assigned(input, drawn(input), index, name);
 
 	it('keeps the other fields of a cell which is an object, its scale among them', () => {
-		expect(give(value([{ use: 'ok', tip: 'Rack 4', scale: 0.4 }]), 0, 'warn')).toEqual(value([{ use: 'warn', tip: 'Rack 4', scale: 0.4 }]));
+		expect(give(value([{ use: 'ok', tip: 'Rack 4', scale: 40 }]), 0, 'warn')).toEqual(value([{ use: 'warn', tip: 'Rack 4', scale: 40 }]));
 	});
 
 	it('keeps everything else of the value as it was written', () => {
@@ -387,6 +389,46 @@ describe('assigned and what it keeps', () => {
 	});
 });
 
+describe('the range of a scale', () => {
+	const cellsOf = (input: unknown, defaults = {}, presets = PRESETS) => {
+		const reading = read(input, presets, 0, defaults);
+		if (!reading.ok || !reading.grid) throw new Error(reading.ok ? 'nothing to draw' : reading.message);
+		return reading.grid;
+	};
+
+	it('draws a cell by the share of the range its scale stands for', () => {
+		const cells = ['ok', { use: 'ok', scale: 50 }, { use: 'ok', scale: 275 }, { use: 'ok', scale: 500 }];
+		const grid = cellsOf(value(cells), { min: 50, max: 500 });
+
+		// A cell without a scale has the maximum, which is the full size.
+		expect(grid.cells.map((cell) => cell?.scale)).toEqual([500, 50, 275, 500]);
+		expect(grid.cells.map((cell) => cell?.share)).toEqual([1, 0, 0.5, 1]);
+		expect([grid.min, grid.max]).toEqual([50, 500]);
+	});
+
+	it('is from 0 to 100 where the field names none, and takes a minimum above the maximum as the two swapped', () => {
+		expect([cellsOf(value([])).min, cellsOf(value([])).max]).toEqual([0, 100]);
+		expect([cellsOf(value([]), { min: 'low', max: null }).min, cellsOf(value([]), { min: 'low', max: null }).max]).toEqual([0, 100]);
+
+		const swapped = cellsOf(value([{ use: 'ok', scale: 2 }]), { min: 10, max: 0 });
+		expect([swapped.min, swapped.max]).toEqual([0, 10]);
+		expect(swapped.cells[0]?.share).toBeCloseTo(0.2, 9);
+	});
+
+	it('holds a scale which is outside the range at the end of it', () => {
+		const grid = cellsOf(value([{ use: 'ok', scale: 620 }, { use: 'ok', scale: -3 }]), { min: 50, max: 500 });
+
+		expect(grid.cells.map((cell) => [cell?.scale, cell?.share])).toEqual([[500, 1], [50, 0]]);
+	});
+
+	it('draws nothing below a range of one number, and all of the place from it on', () => {
+		const grid = cellsOf(value([{ use: 'ok', scale: 4 }, { use: 'ok', scale: 5 }, 'ok']), { min: 5, max: 5 });
+
+		expect(grid.cells.map((cell) => cell?.share)).toEqual([1, 1, 1]);
+		expect(cellsOf(value(['ok']), { min: 5, max: 5 }).cells[0]?.scale).toBe(5);
+	});
+});
+
 describe('the limits of a scale', () => {
 	const scales = (input: unknown, defaults = {}, presets = PRESETS) => {
 		const reading = read(input, presets, 0, defaults);
@@ -394,198 +436,293 @@ describe('the limits of a scale', () => {
 		return reading.grid.cells.map((cell) => (cell ? [cell.scale, cell.minScale, cell.maxScale] : null));
 	};
 
-	it('draws a cell within its limits, whatever scale the value gives it', () => {
-		const cells = ['ok', { use: 'ok', scale: 0.6 }, { use: 'ok', scale: 0.1 }, { use: 'ok', scale: 0 }, { color: '#111', scale: 0.9 }];
-
-		// Without limits: as written, and 1 where nothing is written.
-		expect(scales(value(cells))).toEqual([[1, 0, 1], [0.6, 0, 1], [0.1, 0, 1], [0, 0, 1], [0.9, 0, 1]]);
-
-		// With those of the field, which every cell has, the ones which are written out too.
-		expect(scales(value(cells), { minScale: 0.5, maxScale: 0.75 })).toEqual([[0.75, 0.5, 0.75], [0.6, 0.5, 0.75], [0.5, 0.5, 0.75], [0.5, 0.5, 0.75], [0.75, 0.5, 0.75]]);
+	it('are the ends of the range of the field unless a shared cell or the cell narrows them', () => {
+		expect(scales(value(['ok', { use: 'ok', scale: 60 }]))).toEqual([[100, 0, 100], [60, 0, 100]]);
+		expect(scales(value(['ok', { use: 'ok', scale: 60 }]), { min: 50, max: 500 })).toEqual([[500, 50, 500], [60, 50, 500]]);
 	});
 
-	it('hands the limits down from the field to a shared cell to the cell, each over the one before', () => {
-		const shared = { wide: { color: '#111', minScale: 0.2, maxScale: 0.9 }, low: { use: 'wide', maxScale: 0.4 }, free: { use: 'wide', minScale: null, maxScale: null } };
-		const cells = ['wide', 'low', 'free', { use: 'wide', scale: 0.1 }, { use: 'wide', scale: 0.1, minScale: 0 }, { use: 'low', maxScale: 1 }, { use: 'wide', minScale: null }];
+	it('hold the scale of a cell, whatever the value gives it', () => {
+		const shared = { held: { color: '#111', minScale: 50, maxScale: 75 } };
+		const cells = ['held', { use: 'held', scale: 60 }, { use: 'held', scale: 10 }, { use: 'held', scale: 0 }];
 
-		expect(scales(value(cells, { shared }), { minScale: 0.5, maxScale: 0.75 })).toEqual([
-			[0.9, 0.2, 0.9],
-			[0.4, 0.2, 0.4],
-			// `null` takes a limit away altogether: not back to that of the field.
-			[1, 0, 1],
-			[0.2, 0.2, 0.9],
-			[0.1, 0, 0.9],
-			[1, 0.2, 1],
-			[0.9, 0, 0.9],
+		// A cell without a scale would be at the maximum of the field: it is at its own.
+		expect(scales(value(cells, { shared }))).toEqual([[75, 50, 75], [60, 50, 75], [50, 50, 75], [50, 50, 75]]);
+	});
+
+	it('are handed down from a shared cell to the cell, each over the one before', () => {
+		const shared = { wide: { color: '#111', minScale: 20, maxScale: 90 }, low: { use: 'wide', maxScale: 40 }, free: { use: 'wide', minScale: null, maxScale: null } };
+		const cells = ['wide', 'low', 'free', { use: 'wide', scale: 10 }, { use: 'wide', scale: 10, minScale: 0 }, { use: 'low', maxScale: 100 }, { use: 'wide', minScale: null }];
+
+		expect(scales(value(cells, { shared }))).toEqual([
+			[90, 20, 90],
+			[40, 20, 40],
+			// `null` takes a limit away: it is the end of the range again.
+			[100, 0, 100],
+			[20, 20, 90],
+			[10, 0, 90],
+			[100, 20, 100],
+			[90, 0, 90],
 		]);
 
 		// A state of the field's options hands its own on, and an empty field is drawn within them.
-		const presets: Preset[] = [{ name: 'ok', cell: { color: '#2ECDA7', maxScale: 0.5 } }];
-		expect(scales(value(['ok', { use: 'ok', maxScale: 0.8 }]), {}, presets)).toEqual([[0.5, 0, 0.5], [0.8, 0, 0.8]]);
-		expect(drawn(null, presets, 2).cells.map((cell) => cell?.scale)).toEqual([0.5, 0.5]);
+		const presets: Preset[] = [{ name: 'ok', cell: { color: '#2ECDA7', maxScale: 50 } }];
+		expect(scales(value(['ok', { use: 'ok', maxScale: 80 }]), {}, presets)).toEqual([[50, 0, 50], [80, 0, 80]]);
+		expect(drawn(null, presets, 2).cells.map((cell) => cell?.scale)).toEqual([50, 50]);
 	});
 
-	it('holds a cell at the most where its least comes out above it', () => {
-		expect(scales(value([{ use: 'ok', scale: 0.9, maxScale: 0.3 }]), { minScale: 0.5 })).toEqual([[0.3, 0.3, 0.3]]);
+	it('stay within the range of the field, and the least is no more than the most', () => {
+		// A limit beyond the range is the end of the range.
+		expect(scales(value([{ use: 'ok', minScale: -50, maxScale: 900 }]), { min: 50, max: 500 })).toEqual([[500, 50, 500]]);
+
+		// A least above the most: the most counts for both, and the cell is held there.
+		expect(scales(value([{ use: 'ok', scale: 90, minScale: 50, maxScale: 30 }]))).toEqual([[30, 30, 30]]);
 	});
 
-	it('takes limits from 0 to 1 only, and those of the field which are none as not set', () => {
-		expect(refusal(value([{ minScale: 2 }]))).toBe('Cell 1: "minScale" must be a number from 0 to 1.');
-		expect(refusal(value([{ maxScale: '0.5' }]))).toBe('Cell 1: "maxScale" must be a number from 0 to 1.');
-		expect(refusal(value([], { shared: { a: { maxScale: -1 } } }))).toBe('The shared cell "a": "maxScale" must be a number from 0 to 1.');
-		expect(scales(value(['ok']), { minScale: 5, maxScale: null, background: 4 })).toEqual([[1, 0, 1]]);
+	it('are numbers, as the scale is', () => {
+		expect(refusal(value([{ minScale: '2' }]))).toBe('Cell 1: "minScale" must be a number.');
+		expect(refusal(value([{ maxScale: Number.POSITIVE_INFINITY }]))).toBe('Cell 1: "maxScale" must be a number.');
+		expect(refusal(value([], { shared: { a: { maxScale: false } } }))).toBe('The shared cell "a": "maxScale" must be a number.');
 	});
 
-	it('keeps the scale of a state as it was written, for a cell with limits of its own', () => {
-		const grid = drawn(value(['small', { use: 'small', minScale: 0 }], { shared: { small: { color: '#111', scale: 0.1, minScale: 0.5 } } }));
+	it('leave the scale of a state as it was written, for a cell with limits of its own', () => {
+		const grid = drawn(value(['small', { use: 'small', minScale: 0 }], { shared: { small: { color: '#111', scale: 10, minScale: 50 } } }));
 
-		expect(grid.states.find((state) => state.name === 'small')?.scale).toBe(0.1);
-		expect(grid.cells.map((cell) => cell?.scale)).toEqual([0.5, 0.1]);
+		expect(grid.states.find((state) => state.name === 'small')?.scale).toBe(10);
+		expect(grid.cells.map((cell) => cell?.scale)).toEqual([50, 10]);
+	});
+});
+
+describe('stepOf', () => {
+	it('is the step which is set', () => {
+		expect(stepOf(0, 100, 5)).toBe(5);
+		expect(stepOf(0, 100, 0.25)).toBe(0.25);
+		expect(stepOf(0, 100, '2.5')).toBe(2.5);
+	});
+
+	it('is 1 for a step which is set and is none', () => {
+		for (const given of [0, -2, 'fast', Number.NaN, {}]) expect(stepOf(0, 1, given), String(given)).toBe(1);
+	});
+
+	it('suits the range where none is set: at least a hundred steps, and no finer than needed', () => {
+		const ranges: [number, number, number][] = [
+			[0, 1, 0.01],
+			[0, 5, 0.01],
+			[0, 10, 0.1],
+			[0, 50, 0.1],
+			[0, 100, 1],
+			[50, 500, 1],
+			[0, 10000, 1],
+			[-1, 1, 0.01],
+			[0, 0.5, 0.001],
+		];
+
+		for (const [min, max, step] of ranges) {
+			expect(stepOf(min, max), `${min} to ${max}`).toBe(step);
+			expect(stepOf(min, max, null), `${min} to ${max}`).toBe(step);
+			expect(stepOf(min, max, ''), `${min} to ${max}`).toBe(step);
+		}
+	});
+
+	it('is 1 for a range of one number', () => {
+		expect(stepOf(5, 5)).toBe(1);
 	});
 });
 
 describe('dragged', () => {
-	it('covers the whole way in a hundred pixels at a sensitivity of 1', () => {
-		expect(dragged(0, 100, 1)).toBe(1);
-		expect(dragged(1, -50, 1)).toBe(0.5);
-		expect(dragged(0.5, 25, 2)).toBe(1);
-		expect(dragged(0.5, 10, 0.5)).toBeCloseTo(0.55, 10);
+	it('covers the whole range in a hundred pixels at a sensitivity of 1', () => {
+		expect(dragged(0, 100, 1)).toBe(100);
+		expect(dragged(100, -100, 1)).toBe(0);
+		expect(dragged(50, 25, 1)).toBeCloseTo(75, 9);
+		expect(dragged(50, 25, 2)).toBeCloseTo(100, 9);
+		expect(dragged(50, 25, 0.5)).toBeCloseTo(62.5, 9);
+
+		// Whatever the range is: from 50 to 500, a hundred pixels are 450.
+		expect(dragged(50, 100, 1, false, 50, 500)).toBe(500);
+		expect(dragged(50, 50, 1, false, 50, 500)).toBeCloseTo(275, 9);
+		expect(dragged(0, 50, 1, false, 0, 1)).toBeCloseTo(0.5, 9);
 	});
 
 	it('is ten times finer with Shift', () => {
-		expect(dragged(0.5, 100, 1, true)).toBeCloseTo(0.6, 10);
+		expect(dragged(50, 100, 1, true)).toBeCloseTo(60, 9);
 	});
 
-	it('stays from 0 to 1, and adds up movements of less than a hundredth', () => {
-		expect(dragged(0.9, 500, 1)).toBe(1);
-		expect(dragged(0.1, -500, 1)).toBe(0);
+	it('stays within the limits of the cell, and adds up movements of less than a step', () => {
+		expect(dragged(90, 500, 1)).toBe(100);
+		expect(dragged(10, -500, 1)).toBe(0);
 
-		let scale = 0.5;
-		for (let move = 0; move < 10; move++) scale = dragged(scale, 0.4, 1);
-		expect(scale).toBeCloseTo(0.54, 10);
+		let scale = 50;
+		for (let moved = 0; moved < 10; moved++) scale = dragged(scale, 0.4, 1);
+		expect(scale).toBeCloseTo(54, 9);
+	});
+
+	it('moves by the range of the field also where the limits of the cell are narrower', () => {
+		// A cell held between 50 and 75 of a field from 0 to 100: ten pixels are ten, and it stops at its limits.
+		expect(dragged(60, 10, 1, false, 50, 75, 100)).toBeCloseTo(70, 9);
+		expect(dragged(60, 100, 1, false, 50, 75, 100)).toBe(75);
+		expect(dragged(60, -100, 1, false, 50, 75, 100)).toBe(50);
+
+		// A cell which is outside them begins at the nearer one.
+		expect(dragged(10, 5, 1, false, 50, 75, 100)).toBeCloseTo(55, 9);
 	});
 
 	it('does not move for what is no number', () => {
-		expect(dragged(0.5, Number.NaN, 1)).toBe(0.5);
-		expect(dragged(Number.NaN, 10, 1)).toBeCloseTo(1, 10);
+		expect(dragged(40, Number.NaN, 1)).toBe(40);
+		expect(dragged(Number.NaN, 0, 1)).toBe(100);
 	});
 });
 
-describe('dragged within limits', () => {
-	it('stops at the least and at the most of the cell', () => {
-		expect(dragged(0.6, -100, 1, false, 0.5, 0.75)).toBe(0.5);
-		expect(dragged(0.6, 100, 1, false, 0.5, 0.75)).toBe(0.75);
-		expect(dragged(0.6, 5, 1, false, 0.5, 0.75)).toBeCloseTo(0.65, 9);
-
-		// A cell which is outside them begins at the nearer one.
-		expect(dragged(0.1, 5, 1, false, 0.5, 0.75)).toBeCloseTo(0.55, 9);
-		expect(dragged(Number.NaN, -5, 1, false, 0.5, 0.75)).toBeCloseTo(0.7, 9);
-	});
-});
-
-describe('scaled within limits', () => {
-	const limited = (cells: unknown[], rest: Record<string, unknown> = {}) => {
-		const input = value(cells, rest);
-		const reading = read(input, PRESETS, 0, { minScale: 0.5, maxScale: 0.75 });
-		if (!reading.ok || !reading.grid) throw new Error('not read');
-		return { input, grid: reading.grid };
-	};
-
-	it('writes no scale below the least or above the most of the cell', () => {
-		const { input, grid } = limited([{ use: 'ok', scale: 0.6 }]);
-
-		expect(scaled(input, grid, 0, 0.1)).toEqual(value([{ use: 'ok', scale: 0.5 }]));
-		expect(scaled(input, grid, 0, 0.7)).toEqual(value([{ use: 'ok', scale: 0.7 }]));
-		expect(scaled(input, grid, 0, 0.6)).toBeNull();
+describe('stepped', () => {
+	it('counts steps from the step the scale is on', () => {
+		expect(stepped(50, 1, 0, 1)).toBe(51);
+		expect(stepped(50, -1, 0, 1)).toBe(49);
+		expect(stepped(50, 10, 0, 1)).toBe(60);
+		expect(stepped(50, -10, 0, 5)).toBe(0);
+		expect(stepped(0.3, 1, 0, 0.1)).toBeCloseTo(0.4, 9);
 	});
 
-	it('takes the scale out of a cell which is back where it would be without one: at the most', () => {
-		// Without a scale of its own the cell has 1, which its limits hold at 0.75.
-		const { input, grid } = limited([{ use: 'ok', scale: 0.6 }, 'ok']);
-
-		expect(scaled(input, grid, 0, 1)).toEqual(value(['ok', 'ok']));
-		expect(scaled(input, grid, 1, 1)).toBeNull();
-		expect(scaled(input, grid, 1, 0.75)).toBeNull();
-		expect(scaled(input, grid, 1, 0.6)).toEqual(value([{ use: 'ok', scale: 0.6 }, { use: 'ok', scale: 0.6 }]));
+	it('takes a scale between two steps to the next one, not past it', () => {
+		expect(stepped(52, 1, 0, 5)).toBe(55);
+		expect(stepped(52, -1, 0, 5)).toBe(50);
+		expect(stepped(52, 2, 0, 5)).toBe(60);
 	});
 
-	it('brings a cell which was written outside its limits into them with the first change', () => {
-		const { input, grid } = limited([{ use: 'ok', scale: 0.1 }]);
-
-		// It is drawn at the least, so a scale of the least is no change, and any other is written.
-		expect(scaled(input, grid, 0, 0.5)).toBeNull();
-		expect(scaled(input, grid, 0, 0.55)).toEqual(value([{ use: 'ok', scale: 0.55 }]));
-	});
-
-	it('holds a scale to a limit which is finer than a hundredth', () => {
-		const input = value([{ use: 'ok', scale: 0.5, minScale: 0.333 }]);
-
-		expect(scaled(input, drawn(input), 0, 0)).toEqual(value([{ use: 'ok', scale: 0.333, minScale: 0.333 }]));
+	it('counts from the minimum of the field', () => {
+		expect(stepped(50, 1, 50, 25)).toBe(75);
+		expect(stepped(60, 1, 50, 25)).toBe(75);
+		expect(stepped(60, -1, 50, 25)).toBe(50);
 	});
 });
 
 describe('scaled', () => {
-	const size = (input: unknown, index: number, scale: number, presets = PRESETS, count = 0) => scaled(input, drawn(input, presets, count), index, scale);
+	const size = (input: unknown, index: number, scale: number, step?: number, defaults = {}, presets = PRESETS, count = 0) => {
+		const reading = read(input, presets, count, defaults);
+		if (!reading.ok || !reading.grid) throw new Error(reading.ok ? 'nothing to draw' : reading.message);
+		return scaled(input, reading.grid, index, scale, step);
+	};
 
-	it('turns a name into an object with the scale, in hundredths', () => {
-		expect(size(value(['ok', 'warn']), 1, 0.5)).toEqual(value(['ok', { use: 'warn', scale: 0.5 }]));
-		expect(size(value(['ok']), 0, 0.3333)).toEqual(value([{ use: 'ok', scale: 0.33 }]));
-		expect(size(value(['ok']), 0, 0.1 + 0.2)).toEqual(value([{ use: 'ok', scale: 0.3 }]));
+	it('turns a name into an object with the scale, on the steps of the field', () => {
+		expect(size(value(['ok', 'ok']), 1, 50)).toEqual(value(['ok', { use: 'ok', scale: 50 }]));
+		expect(size(value(['ok']), 0, 33.3333)).toEqual(value([{ use: 'ok', scale: 33 }]));
+		expect(size(value(['ok']), 0, 33.5)).toEqual(value([{ use: 'ok', scale: 34 }]));
+	});
+
+	it('writes on the step which is set, counted from the minimum', () => {
+		expect(size(value(['ok']), 0, 30, 25)).toEqual(value([{ use: 'ok', scale: 25 }]));
+		expect(size(value(['ok']), 0, 40, 25)).toEqual(value([{ use: 'ok', scale: 50 }]));
+		expect(size(value(['ok']), 0, 37.5, 25)).toEqual(value([{ use: 'ok', scale: 50 }]));
+
+		// From 50 to 500 in steps of 100: 50, 150, 250, and the maximum, which the steps miss.
+		const range = { min: 50, max: 500 };
+		expect(size(value([{ use: 'ok', scale: 50 }]), 0, 180, 100, range)).toEqual(value([{ use: 'ok', scale: 150 }]));
+		expect(size(value([{ use: 'ok', scale: 50 }]), 0, 440, 100, range)).toEqual(value([{ use: 'ok', scale: 450 }]));
+		expect(size(value([{ use: 'ok', scale: 50 }]), 0, 480, 100, range)).toEqual(value(['ok']));
+	});
+
+	it('writes a step which suits the range where none is set, without dust', () => {
+		const unit = { min: 0, max: 1 };
+
+		expect(size(value(['ok']), 0, 0.1 + 0.2, undefined, unit)).toEqual(value([{ use: 'ok', scale: 0.3 }]));
+		expect(size(value(['ok']), 0, 0.123456, undefined, unit)).toEqual(value([{ use: 'ok', scale: 0.12 }]));
+		expect(size(value(['ok']), 0, 0.3, 0.1, unit)).toEqual(value([{ use: 'ok', scale: 0.3 }]));
+		expect(size(value(['ok']), 0, 7.36, undefined, { min: 0, max: 10 })).toEqual(value([{ use: 'ok', scale: 7.4 }]));
 	});
 
 	it('keeps the other fields of a cell which is an object', () => {
-		expect(size(value([{ use: 'ok', tip: 'Rack 4', scale: 0.4 }]), 0, 0.6)).toEqual(value([{ use: 'ok', tip: 'Rack 4', scale: 0.6 }]));
-		expect(size(value([{ color: '#111' }]), 0, 0)).toEqual(value([{ color: '#111', scale: 0 }]));
+		expect(size(value([{ use: 'ok', tip: 'Rack 4', scale: 80 }]), 0, 30)).toEqual(value([{ use: 'ok', tip: 'Rack 4', scale: 30 }]));
 	});
 
-	it('stays from 0 to 1', () => {
-		expect(size(value(['ok']), 0, -3)).toEqual(value([{ use: 'ok', scale: 0 }]));
-		expect(size(value([{ use: 'ok', scale: 0.5 }]), 0, 7)).toEqual(value(['ok']));
+	it('stays within the range', () => {
+		expect(size(value(['ok']), 0, -40)).toEqual(value([{ use: 'ok', scale: 0 }]));
+		expect(size(value([{ use: 'ok', scale: 50 }]), 0, 400)).toEqual(value(['ok']));
 	});
 
 	it('drops a scale which is the one the cell would have anyway, and the object with it where nothing else is left', () => {
-		expect(size(value([{ use: 'ok', scale: 0.5 }]), 0, 1)).toEqual(value(['ok']));
-		expect(size(value([{ use: 'ok', tip: 'Rack 4', scale: 0.5 }]), 0, 1)).toEqual(value([{ use: 'ok', tip: 'Rack 4' }]));
-		expect(size(value([{ color: '#111', scale: 0.5 }]), 0, 1)).toEqual(value([{ color: '#111' }]));
+		expect(size(value([{ use: 'ok', scale: 50 }]), 0, 100)).toEqual(value(['ok']));
+		expect(size(value([{ use: 'ok', scale: 50, tip: 'Rack 4' }]), 0, 100)).toEqual(value([{ use: 'ok', tip: 'Rack 4' }]));
+		expect(size(value([{ color: '#111', scale: 50 }]), 0, 100)).toEqual(value([{ color: '#111' }]));
 	});
 
 	it('measures against the scale of the state where that has one', () => {
-		const shared = { small: { use: 'ok', scale: 0.5 } };
+		const shared = { small: { use: 'ok', scale: 50 } };
 
-		expect(size(value(['small'], { shared }), 0, 0.5)).toBeNull();
-		expect(size(value(['small'], { shared }), 0, 1)).toEqual(value([{ use: 'small', scale: 1 }], { shared }));
-		expect(size(value([{ use: 'small', scale: 1 }], { shared }), 0, 0.5)).toEqual(value(['small'], { shared }));
+		expect(size(value(['small'], { shared }), 0, 50)).toBeNull();
+		expect(size(value(['small'], { shared }), 0, 100)).toEqual(value([{ use: 'small', scale: 100 }], { shared }));
+		expect(size(value([{ use: 'small', scale: 100 }], { shared }), 0, 50)).toEqual(value(['small'], { shared }));
 	});
 
 	it('changes nothing for the scale a cell has already', () => {
-		expect(size(value(['ok']), 0, 1)).toBeNull();
-		expect(size(value([{ use: 'ok', scale: 0.5 }]), 0, 0.501)).toBeNull();
+		expect(size(value(['ok']), 0, 100)).toBeNull();
+		expect(size(value([{ use: 'ok', scale: 50 }]), 0, 50.2)).toBeNull();
+		expect(size(value(['ok']), 0, Number.NaN)).toBeNull();
 	});
 
 	it('leaves alone a cell whose size is locked and an empty place, but resizes a cell which is written out', () => {
 		const input = value([{ use: 'ok', lockScale: true }, null, { color: '#111' }]);
 
-		expect(size(input, 0, 0.5)).toBeNull();
-		expect(size(input, 1, 0.5)).toBeNull();
-		expect(size(input, 9, 0.5)).toBeNull();
-		expect(size(input, 2, 0.5)).toEqual(value([{ use: 'ok', lockScale: true }, null, { color: '#111', scale: 0.5 }]));
+		expect(size(input, 0, 50)).toBeNull();
+		expect(size(input, 1, 50)).toBeNull();
+		expect(size(input, 9, 50)).toBeNull();
+		expect(size(input, 2, 50)).toEqual(value([{ use: 'ok', lockScale: true }, null, { color: '#111', scale: 50 }]));
 	});
 
 	it('resizes a cell whose state alone is locked', () => {
-		expect(size(value([{ use: 'ok', lockState: true }]), 0, 0.5)).toEqual(value([{ use: 'ok', lockState: true, scale: 0.5 }]));
+		expect(size(value([{ use: 'ok', lockState: true }]), 0, 50)).toEqual(value([{ use: 'ok', lockState: true, scale: 50 }]));
 	});
 
 	it('stores every cell of an empty field with the first one which is resized', () => {
-		expect(size(null, 1, 0.5, PRESETS, 3)).toEqual(value(['ok', { use: 'ok', scale: 0.5 }, 'ok']));
+		expect(size(null, 1, 50, undefined, {}, PRESETS, 3)).toEqual({ version: 1, data: { cells: ['ok', { use: 'ok', scale: 50 }, 'ok'] } });
 	});
 
 	it('resizes onto the value the movement before left, and keeps the rest of the value', () => {
-		const start = { version: 1, stamp: 'kept', data: { columns: 2, cells: ['ok', 'ok'] } };
-		const grid = drawn(start);
-		const first = scaled(start, grid, 0, 0.8);
+		const input = { version: 1, stamp: 'kept', data: { columns: 2, cells: ['ok', 'ok'] } };
+		const grid = drawn(input);
+		const once = scaled(input, grid, 0, 80);
 
-		expect(scaled(first, grid, 0, 0.6)).toEqual({ version: 1, stamp: 'kept', data: { columns: 2, cells: [{ use: 'ok', scale: 0.6 }, 'ok'] } });
-		expect(start.data.cells[0]).toBe('ok');
+		expect(scaled(once, grid, 0, 60)).toEqual({ version: 1, stamp: 'kept', data: { columns: 2, cells: [{ use: 'ok', scale: 60 }, 'ok'] } });
+	});
+});
+
+describe('scaled within limits', () => {
+	const shared = { held: { color: '#111', minScale: 50, maxScale: 75 } };
+	const held = (cells: unknown[]) => {
+		const input = value(cells, { shared });
+		return { input, grid: drawn(input) };
+	};
+
+	it('writes no scale below the least or above the most of the cell', () => {
+		const { input, grid } = held([{ use: 'held', scale: 60 }]);
+
+		expect(scaled(input, grid, 0, 10)).toEqual(value([{ use: 'held', scale: 50 }], { shared }));
+		expect(scaled(input, grid, 0, 70)).toEqual(value([{ use: 'held', scale: 70 }], { shared }));
+		expect(scaled(input, grid, 0, 60)).toBeNull();
+	});
+
+	it('takes the scale out of a cell which is back where it would be without one: at its most', () => {
+		const { input, grid } = held([{ use: 'held', scale: 60 }, 'held']);
+
+		expect(scaled(input, grid, 0, 100)).toEqual(value(['held', 'held'], { shared }));
+		expect(scaled(input, grid, 1, 100)).toBeNull();
+		expect(scaled(input, grid, 1, 75)).toBeNull();
+		expect(scaled(input, grid, 1, 60)).toEqual(value([{ use: 'held', scale: 60 }, { use: 'held', scale: 60 }], { shared }));
+	});
+
+	it('brings a cell which was written outside its limits into them with the first change', () => {
+		const { input, grid } = held([{ use: 'held', scale: 10 }]);
+
+		// It is drawn at the least, so a scale of the least is no change, and any other is written.
+		expect(scaled(input, grid, 0, 50)).toBeNull();
+		expect(scaled(input, grid, 0, 55)).toEqual(value([{ use: 'held', scale: 55 }], { shared }));
+	});
+
+	it('can always be given its limits, also where the steps miss them', () => {
+		// Steps of 10 from 0: 40, 50 and 60 lie within 33.3 and 66.6, and so do the two limits themselves.
+		const input = value([{ use: 'ok', scale: 50, minScale: 33.3, maxScale: 66.6 }]);
+		const grid = drawn(input);
+
+		expect(scaled(input, grid, 0, 0, 10)).toEqual(value([{ use: 'ok', scale: 33.3, minScale: 33.3, maxScale: 66.6 }]));
+		expect(scaled(input, grid, 0, 100, 10)).toEqual(value([{ use: 'ok', minScale: 33.3, maxScale: 66.6 }]));
+		expect(scaled(input, grid, 0, 38, 10)).toEqual(value([{ use: 'ok', scale: 40, minScale: 33.3, maxScale: 66.6 }]));
+		expect(scaled(input, grid, 0, 35, 10)).toEqual(value([{ use: 'ok', scale: 33.3, minScale: 33.3, maxScale: 66.6 }]));
 	});
 });
 
@@ -619,44 +756,30 @@ describe('seeThrough', () => {
 });
 
 describe('sizeText', () => {
-	it('is the scale as a whole percentage, with a percent sign where no suffix is given', () => {
-		expect(sizeText(0.52)).toBe('52%');
-		expect(sizeText(1)).toBe('100%');
+	it('is the scale as the number it is, with a percent sign where no suffix is given', () => {
+		expect(sizeText(52)).toBe('52%');
+		expect(sizeText(100)).toBe('100%');
 		expect(sizeText(0)).toBe('0%');
-		expect(sizeText(0.005)).toBe('1%');
+		expect(sizeText(320.5)).toBe('320.5%');
 	});
 
 	it('joins the prefix and the suffix on as they were typed', () => {
-		expect(sizeText(0.52, 'Load: ', ' units')).toBe('Load: 52 units');
-		expect(sizeText(0.52, '~')).toBe('~52%');
+		expect(sizeText(52, 'Load: ', ' units')).toBe('Load: 52 units');
+		expect(sizeText(250, 'P ', 'GB')).toBe('P 250GB');
+		expect(sizeText(52, '~')).toBe('~52%');
+		expect(sizeText(275, '', '')).toBe('275');
 	});
 
-	it('is a number between the two of the options, with as many decimals as asked for', () => {
-		// From 50 to 500: a cell at nothing shows 50, one at its full size 500, one at half its size 275.
-		expect(sizeText(0, '', ' GB', 50, 500)).toBe('50 GB');
-		expect(sizeText(1, '', ' GB', 50, 500)).toBe('500 GB');
-		expect(sizeText(0.5, 'P ', 'GB', 0, 500)).toBe('P 250GB');
-		expect(sizeText(0.5, '', '', 50, 500)).toBe('275');
-
-		expect(sizeText(0.75, '', ' GB', 50, 500, 1)).toBe('387.5 GB');
-		expect(sizeText(1 / 3, '', '', 0, 1, 3)).toBe('0.333');
-		expect(sizeText(0.52, '', '%', 0, 100, 2)).toBe('52.00%');
-
-		// The numbers may run the other way, and below nothing.
-		expect(sizeText(0.25, '', '', 100, 0)).toBe('75');
-		expect(sizeText(0.5, '', '\u00b0', -40, 40)).toBe('0\u00b0');
-		expect(sizeText(0.499, '', '', -40, 40)).toBe('0');
-
-		// No more decimals than six, and none for what is no number.
-		expect(sizeText(0.5, '', '', 0, 1, 20)).toBe('0.500000');
-		expect(sizeText(0.5, '', '', 0, 100, Number.NaN)).toBe('50');
-		expect(sizeText(0.5, '', '', 0, 100, -3)).toBe('50');
+	it('writes the number plainly, without the dust of a sum', () => {
+		expect(sizeText(0.1 + 0.2, '', '')).toBe('0.3');
+		expect(sizeText(1 / 3, '', '')).toBe('0.333333333333');
+		expect(sizeText(-0, '', '')).toBe('0');
+		expect(sizeText(-40, '', '\u00b0')).toBe('-40\u00b0');
+		expect(sizeText(12000, '', '')).toBe('12000');
 	});
 
-	it('stays from 0 to 100, and is the full size for what is no number', () => {
-		expect(sizeText(4)).toBe('100%');
-		expect(sizeText(-1)).toBe('0%');
-		expect(sizeText(Number.NaN)).toBe('100%');
+	it('is nothing for what is no number', () => {
+		expect(sizeText(Number.NaN, '', '')).toBe('0');
 	});
 });
 

@@ -2,7 +2,7 @@ import { defineInterface } from '@directus/extensions-sdk';
 import InterfaceComponent from './interface.vue';
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Shape } from './layout';
-import { DEFAULT_SENSITIVITY, DEFAULT_SIZE_MAX, DEFAULT_SIZE_MIN, DEFAULT_SUFFIX, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, MAX_DECIMALS, PATTERNS } from './grid';
+import { DEFAULT_MAX, DEFAULT_MIN, DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, PATTERNS } from './grid';
 import type { Pattern } from './grid';
 import { DEFAULT_GAP, DEFAULT_SHAPE, DEFAULT_SIZE, MAX_GAP, MAX_SIZE, MIN_SIZE } from './options';
 
@@ -244,8 +244,8 @@ export default defineInterface({
 							meta: {
 								width: 'half-left',
 								interface: 'input',
-								options: { placeholder: 'That of the field', min: 0, max: 1, step: 0.05 },
-								note: 'The least the scale of a cell of this state can be, from 0 to 1.',
+								options: { placeholder: 'That of the field' },
+								note: 'The least the scale of a cell of this state can be, in the numbers of the field.',
 							},
 						},
 						{
@@ -255,8 +255,8 @@ export default defineInterface({
 							meta: {
 								width: 'half-right',
 								interface: 'input',
-								options: { placeholder: 'That of the field', min: 0, max: 1, step: 0.05 },
-								note: 'The most it can be, from 0 to 1.',
+								options: { placeholder: 'That of the field' },
+								note: 'The most it can be.',
 							},
 						},
 					],
@@ -300,7 +300,7 @@ export default defineInterface({
 				width: 'half-left',
 				interface: 'system-input-translated-string',
 				options: { trim: false },
-				note: 'Before the size of a cell in its tooltip, as typed: "Load: " needs its space.',
+				note: 'Before the size of a cell in its tooltip, which is its scale. As typed: "Load: " needs its space.',
 				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
@@ -312,44 +312,7 @@ export default defineInterface({
 				width: 'half-right',
 				interface: 'system-input-translated-string',
 				options: { placeholder: DEFAULT_SUFFIX, trim: false },
-				note: 'After the size. A percent sign unless another text is set, or the size does not go from 0 to 100.',
-				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
-			},
-		},
-		// The number the tooltip shows: the scale, which goes from 0 to 1, as a number between these two.
-		{
-			field: 'sizeMin',
-			name: 'Size at Scale 0',
-			type: 'float',
-			meta: {
-				width: 'half-left',
-				interface: 'input',
-				options: { placeholder: String(DEFAULT_SIZE_MIN) },
-				note: 'The number the tooltip shows for a cell at nothing.',
-				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
-			},
-		},
-		{
-			field: 'sizeMax',
-			name: 'Size at Scale 1',
-			type: 'float',
-			meta: {
-				width: 'half-right',
-				interface: 'input',
-				options: { placeholder: String(DEFAULT_SIZE_MAX) },
-				note: 'The number it shows for a cell at its full size. With 50 and 500, a cell at half its size shows 275.',
-				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
-			},
-		},
-		{
-			field: 'sizeDecimals',
-			name: 'Size Decimals',
-			type: 'integer',
-			meta: {
-				width: 'half-left',
-				interface: 'input',
-				options: { placeholder: '0', min: 0, max: MAX_DECIMALS },
-				note: `How many decimals the size is written with, from 0 to ${MAX_DECIMALS}.`,
+				note: 'After the size. A percent sign unless another text is set, or the range is not from 0 to 100.',
 				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
@@ -395,32 +358,46 @@ export default defineInterface({
 				width: 'half-right',
 				interface: 'input',
 				options: { placeholder: String(DEFAULT_SENSITIVITY), min: 0 },
-				note: `At 1, a drag of ${DRAG_LENGTH} pixels takes a cell from nothing to its full size. Shift: ten times finer.`,
+				note: `At 1, a drag of ${DRAG_LENGTH} pixels covers the whole range. Shift: ten times finer.`,
 				hidden: true,
 				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
 			},
 		},
-		// The limits of the scale of every cell, which a state and a cell can each change.
+		// The range and the step of the scale of a cell, by the names and the keys of the Meter of this repository,
+		// so the two set their numbers alike. The step shows only where a cell can be resized by hand.
 		{
-			field: 'minScale',
-			name: 'Minimum Scale',
+			field: 'min',
+			name: '$t:interfaces.input.minimum_value',
 			type: 'float',
 			meta: {
 				width: 'half-left',
 				interface: 'input',
-				options: { placeholder: '0', min: 0, max: 1, step: 0.05 },
-				note: 'The least the scale of a cell can be, from 0 to 1. A cell is not drawn smaller, and a drag stops there.',
+				options: { placeholder: String(DEFAULT_MIN) },
+				note: 'The scale of a cell which is drawn as nothing. A cell says its scale in these numbers.',
 			},
 		},
 		{
-			field: 'maxScale',
-			name: 'Maximum Scale',
+			field: 'max',
+			name: '$t:interfaces.input.maximum_value',
 			type: 'float',
 			meta: {
 				width: 'half-right',
 				interface: 'input',
-				options: { placeholder: '1', min: 0, max: 1, step: 0.05 },
-				note: 'The most it can be, from 0 to 1. A state and a cell can each name their own limits.',
+				options: { placeholder: String(DEFAULT_MAX) },
+				note: 'The scale of a cell which fills its place. A cell without a scale has this one.',
+			},
+		},
+		{
+			field: 'step',
+			name: 'Step',
+			type: 'float',
+			meta: {
+				width: 'half-left',
+				interface: 'input',
+				options: { placeholder: 'Automatic', min: 0 },
+				note: 'The distance between two scales which can be set, counted from the minimum. Empty: 1 from a range of 100 on, 0.1 from 10, 0.01 from 1.',
+				hidden: true,
+				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
 			},
 		},
 	],

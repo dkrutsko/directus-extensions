@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { MAX_CHOICES, aligned, columnsThatFit, frame, marks, neighbour, outline, reach, wheel as wheelOf } from './layout';
-import { SCALE_STEP, assigned, dragged, read, scaled, seeThrough, sizeText, tally } from './grid';
+import { PAGE, assigned, dragged, read, scaled, seeThrough, sizeText, stepped, tally } from './grid';
 import type { Fill } from './grid';
 import { readOptions } from './options';
 
@@ -32,7 +32,8 @@ import { readOptions } from './options';
  *
  * **Sizes are dragged,** where the option `resize` is on. Without a brush, a press on a cell which moves up or to
  * the right makes the cell larger, and one which moves down or to the left makes it smaller, ten times finer with
- * Shift; the plus and the minus key do it in tenths. With a brush the drag paints, so the two never meet: the
+ * Shift; the plus and the minus key do it by a step, Page Up and Page Down by ten. The size of a cell is a number
+ * in the range of the field, as the Meter of this repository has one, and is set on the steps of that range. With a brush the drag paints, so the two never meet: the
  * brush is put away to resize.
  *
  * **The tooltip** of a cell is drawn here and is not the browser's, which would wait a second. It stands above the
@@ -98,11 +99,9 @@ const props = defineProps<{
 	sensitivity?: unknown;
 	sizePrefix?: unknown;
 	sizeSuffix?: unknown;
-	sizeMin?: unknown;
-	sizeMax?: unknown;
-	sizeDecimals?: unknown;
-	minScale?: unknown;
-	maxScale?: unknown;
+	min?: unknown;
+	max?: unknown;
+	step?: unknown;
 	legend?: unknown;
 	background?: unknown;
 	tooltip?: unknown;
@@ -132,8 +131,8 @@ const options = computed(() => readOptions(props));
 const reading = computed(() =>
 	read(props.value, options.value.presets, options.value.count, {
 		background: options.value.background,
-		minScale: options.value.minScale,
-		maxScale: options.value.maxScale,
+		min: options.value.min,
+		max: options.value.max,
 	}),
 );
 const grid = computed(() => (reading.value.ok ? reading.value.grid : null));
@@ -232,8 +231,8 @@ const drawing = computed(() => {
 
 	// Whether the sizes of the cells say something: they can be changed, or one of them is not the full size. Then
 	// every cell says its size, in its tooltip and to a screen reader.
-	const measured = options.value.resize || current.cells.some((cell) => cell !== null && cell.scale !== 1);
-	const { sizePrefix, sizeSuffix, sizeMin, sizeMax, sizeDecimals } = options.value;
+	const measured = options.value.resize || current.cells.some((cell) => cell !== null && cell.share !== 1);
+	const { sizePrefix, sizeSuffix } = options.value;
 
 	for (let index = 0; index < total; index++) {
 		const cell = current.cells[index];
@@ -241,8 +240,8 @@ const drawing = computed(() => {
 		if (!cell || !place) continue;
 
 		const text = cell.tip ?? cell.state;
-		const whole = cell.scale >= 1;
-		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix, sizeMin, sizeMax, sizeDecimals) : null;
+		const whole = cell.share >= 1;
+		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix) : null;
 		const look = tileOf(cell.fill, place.flipped);
 
 		// The background is behind the cell at any size. It is left out only where none of it would show: behind a
@@ -259,8 +258,10 @@ const drawing = computed(() => {
 			y: place.y,
 			flipped: place.flipped,
 			href: seated ? `#${uid}-h${place.flipped ? 1 : 0}` : look,
-			look: !seated || cell.scale <= 0 ? null : look,
+			look: !seated || cell.share <= 0 ? null : look,
 			scale: cell.scale,
+			// Four decimals are finer than a screen draws.
+			share: Math.round(cell.share * 10000) / 10000,
 			background,
 			tip: cell.tip,
 			size,
@@ -714,7 +715,7 @@ interface Press {
 	timer: number | undefined;
 	/** The value as the drag has changed it so far: the form hands the new value back later than the pointer moves. */
 	working: unknown;
-	/** The scale of the cell a drag resizes, before it is written in hundredths, and the limits it stays within. */
+	/** The scale of the cell a drag resizes, before it is written on a step, and the limits it stays within. */
 	scale: number;
 	least: number;
 	most: number;
@@ -787,9 +788,9 @@ function onDown(event: PointerEvent) {
 		seized: false,
 		timer: undefined,
 		working: props.value,
-		scale: cell?.scale ?? 1,
-		least: cell?.minScale ?? 0,
-		most: cell?.maxScale ?? 1,
+		scale: cell?.scale ?? options.value.max,
+		least: cell?.minScale ?? options.value.min,
+		most: cell?.maxScale ?? options.value.max,
 	};
 
 	// The press is followed on the window: it may end anywhere, and the frame does not hold the pointer yet.
@@ -844,9 +845,10 @@ function resizeBy(movement: number, fine: boolean) {
 	const current = grid.value;
 	if (!press || press.origin === null || !current) return;
 
-	press.scale = dragged(press.scale, movement, options.value.sensitivity, fine, press.least, press.most);
+	const { min, max, step, sensitivity } = options.value;
+	press.scale = dragged(press.scale, movement, sensitivity, fine, press.least, press.most, max - min);
 
-	const next = scaled(press.working, current, press.origin, press.scale);
+	const next = scaled(press.working, current, press.origin, press.scale, step);
 	if (next === null) return;
 
 	press.working = next;
@@ -954,13 +956,17 @@ function onKey(event: KeyboardEvent) {
 		return;
 	}
 
-	// The plus and the minus key resize, the plus also where it is typed without Shift.
-	if (sizes.value && ['+', '=', '-', '_'].includes(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+	// The plus and the minus key resize by one step, the plus also where it is typed without Shift, and Page Up
+	// and Page Down by ten. They count from the step the cell is on.
+	const steps = ['+', '='].includes(event.key) ? 1 : ['-', '_'].includes(event.key) ? -1 : event.key === 'PageUp' ? PAGE : event.key === 'PageDown' ? -PAGE : 0;
+
+	if (sizes.value && steps !== 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
 		event.preventDefault();
 
 		const cell = drawn.byIndex.get(index);
 		const current = grid.value;
-		const next = cell && current ? scaled(props.value, current, index, cell.scale + (event.key === '-' || event.key === '_' ? -SCALE_STEP : SCALE_STEP)) : null;
+		const { min, step } = options.value;
+		const next = cell && current ? scaled(props.value, current, index, stepped(cell.scale, steps, min, step), step) : null;
 		if (next !== null) emit('input', next);
 		return;
 	}
@@ -1131,7 +1137,7 @@ onBeforeUnmount(() => {
 								:aria-disabled="editable && fixed(cell) ? 'true' : undefined"
 								:style="cell.background !== null ? { fill: cell.background } : undefined"
 							/>
-							<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.scale})`" />
+							<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.share})`" />
 						</template>
 
 						<g v-if="ringed" :transform="`translate(${ringed.x} ${ringed.y})`">

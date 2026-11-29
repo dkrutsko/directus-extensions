@@ -16,7 +16,7 @@ The format has a version, currently `1`.
 			"down": { "color": { "type": "stripes", "colors": ["#E35169", "#7A1F30"] }, "tip": "Down" }
 		},
 		"columns": 4,
-		"cells": ["ok", "ok", "warn", null, { "use": "down", "tip": "Rack 4, since Tuesday" }, { "use": "ok", "scale": 0.5 }, { "color": "#6644FF" }]
+		"cells": ["ok", "ok", "warn", null, { "use": "down", "tip": "Rack 4, since Tuesday" }, { "use": "ok", "scale": 50 }, { "color": "#6644FF" }]
 	}
 }
 ```
@@ -60,9 +60,9 @@ An entry of `cells` is one of three things:
   | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
   | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
   | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
-  | `scale` | number from 0 to 1 | How large the cell is drawn within its place: `1` is all of it, which is the default, `0.5` half its width, `0` nothing. The cell shrinks around its centre and its place stays where it is. In a shared cell it is the scale of every cell of that state which sets none of its own. |
-  | `minScale` | number from 0 to 1 | The least the scale can be. See [the limits of a scale](#the-limits-of-a-scale). |
-  | `maxScale` | number from 0 to 1 | The most it can be. |
+  | `scale` | number | The size of the cell, in the numbers of the field: its minimum is nothing, its maximum all of the place, which is the default. With the field's own range, from 0 to 100, `50` is half its width. The cell shrinks around its centre and its place stays where it is. In a shared cell it is the scale of every cell of that state which sets none of its own. See [the scale of a cell](#the-scale-of-a-cell). |
+  | `minScale` | number | The least the scale can be. See [the limits of a scale](#the-limits-of-a-scale). |
+  | `maxScale` | number | The most it can be. |
 
 - **`null`** is a place which is left empty. Nothing is drawn there, and the cells after it keep their places.
 
@@ -147,26 +147,35 @@ So every shape but the triangle has four: flat, upright and two which lean.
 - **A cell which is drawn smaller than its place** has the pattern smaller with it, so its pattern is its own.
 - Circles in a honeycomb have no stripes at 45 and 135 degrees which fit the grid: there each circle has its own three.
 
-## The limits of a scale
+## The scale of a cell
 
-`minScale` and `maxScale` are the least and the most the `scale` of a cell can be, each a number from 0 to 1. Without them a cell can be anything from 0 to 1.
+`scale` is the size of a cell as a number, in the numbers of the field. The field's options name a **Minimum** and a **Maximum**, which are 0 and 100 unless they are set: a cell at the minimum is drawn as nothing, a cell at the maximum fills its place, and a cell in between is drawn by its share of the way. So in a field from 0 to 100 the scale is a percentage, and in a field from 50 to 500 a cell at 275 is drawn at half its size.
 
-- **A cell is drawn within its limits.** A scale below the least is drawn at the least, and one above the most at the most; the value keeps what was written. A cell without a `scale` has 1, so with a `maxScale` of 0.75 it is drawn at 0.75.
-- **A drag stops at them,** and so do the plus and the minus key. A cell whose least is its most cannot be resized.
-- **They are handed down like every other field of a cell,** each on its own, and each step can set another or take one away with `null`, which is no limit at all: the field's **Minimum Scale** and **Maximum Scale** options, then a row of **States**, then a shared cell of the value, then the cell.
-- Where the least comes out above the most, the most counts for both, and the cell is held at it.
+- **A cell without a `scale` has the maximum,** which is the full size. Most cells have none.
+- **Any number can be written.** One outside the range is drawn, and shown, at the end of the range. The value keeps what was written.
+- **The tooltip shows the scale itself,** between the prefix and the suffix of the field's options: "320 GB".
+- **By hand a scale is set on the steps of the field:** the minimum, the minimum plus one step, plus two, and so on. The field's **Step** option says how far apart they are; left empty it is 1 from a range of 100 on, 0.1 from 10 and 0.01 from 1. A writer is not held to the steps.
+
+A value does not say what range it is in: the field does. The same `"scale": 50` is half of a field from 0 to 100, and nothing in a field from 50 to 500.
+
+### The limits of a scale
+
+`minScale` and `maxScale` are the least and the most the `scale` of a cell can be, in the same numbers. Without them they are the ends of the field's range.
+
+- **A cell is drawn within its limits.** A scale below the least is drawn at the least, and one above the most at the most; the value keeps what was written. A cell without a `scale` is at its most.
+- **A drag stops at them,** and so do the keys. A limit can always be reached, also where no step is on it. A cell whose least is its most cannot be resized.
+- **They are handed down like every other field of a cell,** each on its own, and each step can set another or take one away with `null`, which makes it the end of the field's range again: a row of **States**, then a shared cell of the value, then the cell.
+- A limit beyond the range of the field is the end of the range. Where the least comes out above the most, the most counts for both, and the cell is held at it.
 
 ```json
-{ "use": "ok", "scale": 0.6, "minScale": 0.5, "maxScale": 0.75 }
+{ "use": "ok", "scale": 320, "minScale": 200, "maxScale": 350 }
 ```
-
-The number a tooltip shows for a size is another matter, and one of the field alone: its options say which number a scale of 0 and a scale of 1 stand for.
 
 ## The background of a cell
 
 `background` is one [colour](#colours), not a pattern. It fills the place of the cell, in the shape of a cell at its full size, and the cell is drawn over it, at any size. So **it shows wherever the cell does not cover it:**
 
-- around a cell which is smaller than its place, one with a `scale` below 1, where it keeps the place in sight. A cell at `scale` 0 is its background alone.
+- around a cell which is smaller than its place, one with a `scale` below the field's maximum, where it keeps the place in sight. A cell at the minimum is its background alone.
 - through a cell which is see-through, at its full size too: a pattern of one colour, whose second is a tint, and a hex colour written with an alpha (`#RRGGBBAA`). The tint is then a tint over the background, and stays the same as the cell is made smaller.
 
 A cell at its full size in solid colours covers its background.
@@ -176,12 +185,12 @@ It is handed down like every other field of a cell, and each step can set anothe
 1. **The field:** its **Cell Background** option is the background of every cell, the ones which are written out too. Without it there is none.
 2. **A state of the field:** a row of **States** can name its own.
 3. **A shared cell of the value:** `"shared": { "down": { "color": "#E35169", "background": "#E3516933" } }`.
-4. **The cell:** `{ "use": "down", "scale": 0.5, "background": "#00000011" }`.
+4. **The cell:** `{ "use": "down", "scale": 50, "background": "#00000011" }`.
 
 A value's shared cell replaces the field's state of the same name as a whole, as below, so it does not keep the background of that state's row; it still has the one of the field.
 
 ```json
-{ "use": "ok", "scale": 0.5, "background": "var(--theme--background-normal)" }
+{ "use": "ok", "scale": 50, "background": "var(--theme--background-normal)" }
 ```
 
 ## Shared cells
@@ -199,7 +208,7 @@ A value's shared cell replaces the field's state of the same name as a whole, as
 The value as it was, with the one cell changed (a drag which paints changes one cell after the other). The brush is not in the value: it belongs to the form which is open. The wrapper's other fields, `shared`, `columns`, `choices` and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "version": 1, "data": { "cells": [...] } }` with every cell by the name of its state.
 
 - **The brush** writes the name of its state: over a string, or into the `use` of an object.
-- **A resize** writes `scale` in hundredths. A cell which was a string becomes `{ "use": "ok", "scale": 0.5 }`. A scale which is what the cell would have anyway (that of its state, or 1) is not written: the field is taken out, and a cell which then holds nothing but `use` is a string again.
+- **A resize** writes `scale` on a step of the field, as a plain number: 0.3, not 0.30000000000000004. A cell which was a string becomes `{ "use": "ok", "scale": 50 }`. A scale which is what the cell would have anyway (that of its state, or the maximum) is not written: the field is taken out, and a cell which then holds nothing but `use` is a string again.
 
 ## When a value is rejected
 

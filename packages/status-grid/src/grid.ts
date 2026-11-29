@@ -50,21 +50,31 @@ export interface Cell {
 	/** A drag and the keys leave the size of the cell alone. */
 	lockScale: boolean;
 	/**
-	 * How large the cell is drawn within its place: from 0, which is nothing, to 1, which is all of it. It is
-	 * within the two limits below, whatever the value says.
+	 * The number of the cell, which is its size: in the numbers of the field, from the field's minimum, which is
+	 * drawn as nothing, to its maximum, which is drawn as all of the place. It is within the two limits below,
+	 * whatever the value says.
 	 */
 	scale: number;
-	/** The least and the most the scale of the cell can be: what it is drawn within, and where a drag stops. */
+	/** How large the cell is drawn within its place: the share of the field's range its scale stands for, from 0 to 1. */
+	share: number;
+	/**
+	 * The least and the most the scale of the cell can be: what it is drawn within, and where a drag stops. They
+	 * are within the range of the field, which they are unless a state or the cell narrows them.
+	 */
 	minScale: number;
 	maxScale: number;
 }
 
-/** What every cell of a field has until a shared cell or the cell itself says otherwise: the field's options. */
+/** What the field's options say about every cell: its background, and the range its scale is in. */
 export interface Defaults {
 	background?: string | null;
-	minScale?: number | null;
-	maxScale?: number | null;
+	min?: number | null;
+	max?: number | null;
 }
+
+/** The range of a scale where the options name none: a percentage. */
+export const DEFAULT_MIN = 0;
+export const DEFAULT_MAX = 100;
 
 export interface State {
 	name: string;
@@ -85,6 +95,9 @@ export interface StatusGrid {
 	states: State[];
 	/** The names of the states the brush can be, in the order the selection wheel shows them. None is reserved. */
 	choices: string[];
+	/** The range of the field, which the scale of every cell is in. */
+	min: number;
+	max: number;
 }
 
 export type Reading = { ok: true; grid: StatusGrid | null } | { ok: false; message: string };
@@ -167,7 +180,7 @@ function readFill(value: unknown, where: string): Fill {
  * Reads the fields of one cell on top of what it starts from. A field which is `null` takes away what was
  * inherited; one which is missing keeps it; one the format does not know is ignored.
  */
-function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, where: string): Omit<Cell, 'state'> {
+function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, where: string, blank: Omit<Cell, 'state'>): Omit<Cell, 'state'> {
 	const cell = { ...base };
 
 	if (raw['color'] === null) cell.fill = { pattern: 'solid', color: NEUTRAL, accent: null, angle: null };
@@ -193,19 +206,14 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 		}
 	}
 
-	if (raw['scale'] === null) cell.scale = 1;
-	else if (raw['scale'] !== undefined) {
-		const scale = raw['scale'];
-		if (typeof scale !== 'number' || !(scale >= 0 && scale <= 1)) throw new Refusal(`${where}: "scale" must be a number from 0 to 1.`);
-		cell.scale = scale;
-	}
-
-	for (const limit of ['minScale', 'maxScale'] as const) {
-		if (raw[limit] === null) cell[limit] = BLANK[limit];
-		else if (raw[limit] !== undefined) {
-			const value = raw[limit];
-			if (typeof value !== 'number' || !(value >= 0 && value <= 1)) throw new Refusal(`${where}: "${limit}" must be a number from 0 to 1.`);
-			cell[limit] = value;
+	// The scale and its two limits are numbers of the field. `null` takes away what was handed down: the scale is
+	// then the field's maximum, which is the full size, and a limit is the end of the field's range.
+	for (const key of ['scale', 'minScale', 'maxScale'] as const) {
+		if (raw[key] === null) cell[key] = blank[key];
+		else if (raw[key] !== undefined) {
+			const value = raw[key];
+			if (typeof value !== 'number' || !Number.isFinite(value)) throw new Refusal(`${where}: "${key}" must be a number.`);
+			cell[key] = value;
 		}
 	}
 
@@ -213,17 +221,23 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 }
 
 /**
- * A cell as it is drawn: its scale within its limits. The limits are handed down like every other field, each on
- * its own, so the least may come out above the most: the most then counts for both.
+ * A cell as it is drawn: its limits within the range of the field, its scale within its limits, and the share of
+ * the range that scale stands for. The limits are handed down like every other field, each on its own, so the
+ * least may come out above the most: the most then counts for both.
  */
-function settled<T extends Omit<Cell, 'state'>>(cell: T): T {
-	const maxScale = cell.maxScale;
-	const minScale = Math.min(cell.minScale, maxScale);
+function settled<T extends Omit<Cell, 'state'>>(cell: T, min: number, max: number): T {
+	const within = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
+	const maxScale = within(cell.maxScale, min, max);
+	const minScale = Math.min(within(cell.minScale, min, max), maxScale);
+	const scale = within(cell.scale, minScale, maxScale);
 
-	return { ...cell, minScale, maxScale, scale: Math.min(maxScale, Math.max(minScale, cell.scale)) };
+	// A range of one number has no shares: a cell is nothing below that number and all of its place from it on.
+	const share = max > min ? (scale - min) / (max - min) : scale >= max ? 1 : 0;
+
+	return { ...cell, minScale, maxScale, scale, share };
 }
 
-const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null }, background: null, tip: null, lockState: false, lockScale: false, scale: 1, minScale: 0, maxScale: 1 };
+const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null }, background: null, tip: null, lockState: false, lockScale: false, scale: DEFAULT_MAX, share: 1, minScale: DEFAULT_MIN, maxScale: DEFAULT_MAX };
 
 /**
  * Reads what a field holds into what is drawn.
@@ -233,8 +247,9 @@ const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, a
  * - A field which holds nothing draws `count` cells in the first of the states, where the options give it
  *   both; without them there is nothing to draw, which is `grid: null`.
  * - A value which does not follow the format is refused as a whole, with a message which names the place.
- * - `defaults` are the background and the limits of the scale of the field's options: what every cell has until
- *   a shared cell or the cell itself says otherwise. One which is not what it should be counts as not set.
+ * - `defaults` are the background of the field's options, which every cell has until a shared cell or the cell
+ *   itself says otherwise, and the range the scale of every cell is in. One which is not what it should be counts
+ *   as not set, and a minimum above the maximum as the two swapped.
  */
 export function read(value: unknown, presets: Preset[] = [], count = 0, defaults: Defaults = {}): Reading {
 	try {
@@ -260,14 +275,14 @@ function unwrap(value: unknown): unknown {
 function parse(input: unknown, presets: Preset[], count: number, defaults: Defaults): StatusGrid | null {
 	const value = unwrap(input);
 
-	// What a cell is before it says anything: nothing but what the field gives every cell.
-	const limit = (given: unknown, otherwise: number) => (typeof given === 'number' && given >= 0 && given <= 1 ? given : otherwise);
-	const blank = {
-		...BLANK,
-		background: isColor(defaults.background) ? defaults.background : null,
-		minScale: limit(defaults.minScale, BLANK.minScale),
-		maxScale: limit(defaults.maxScale, BLANK.maxScale),
-	};
+	// The range of the field, and what a cell is before it says anything: at the maximum, which is its full size,
+	// with the range for its limits and the background of the field.
+	const limit = (given: unknown, otherwise: number) => (typeof given === 'number' && Number.isFinite(given) ? given : otherwise);
+	const low = limit(defaults.min, DEFAULT_MIN);
+	const high = limit(defaults.max, DEFAULT_MAX);
+	const min = Math.min(low, high);
+	const max = Math.max(low, high);
+	const blank: Omit<Cell, 'state'> = { ...BLANK, background: isColor(defaults.background) ? defaults.background : null, scale: max, minScale: min, maxScale: max };
 
 	let data: Record<string, unknown>;
 
@@ -308,7 +323,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 
 		const label = `The shared cell "${cleanText(name)}"`;
 		const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
-		const cell = readFields(raw, from === null ? blank : shared(from, label, depth + 1), label);
+		const cell = readFields(raw, from === null ? blank : shared(from, label, depth + 1), label, blank);
 
 		let kept = from !== null && reserved.get(from) === true;
 		if (raw['reserved'] === null) kept = false;
@@ -359,8 +374,8 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		const first = states[0]?.name;
 		if (count < 1 || first === undefined) return null;
 
-		const cell: Cell = { ...settled(shared(first, 'The first state', 0)), state: first };
-		return { cells: Array.from({ length: Math.min(count, MAX_CELLS) }, () => cell), columns, states, choices };
+		const cell: Cell = { ...settled(shared(first, 'The first state', 0), min, max), state: first };
+		return { cells: Array.from({ length: Math.min(count, MAX_CELLS) }, () => cell), columns, states, choices, min, max };
 	}
 
 	if (!Array.isArray(data['cells'])) throw new Refusal('"cells" must be a list.');
@@ -373,7 +388,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		let cell = plain.get(name);
 
 		if (!cell) {
-			cell = { ...settled(shared(name, where, 0)), state: name };
+			cell = { ...settled(shared(name, where, 0), min, max), state: name };
 			plain.set(name, cell);
 		}
 
@@ -387,13 +402,13 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		if (typeof raw === 'string') return named(raw, where);
 		if (!isRecord(raw)) throw new Refusal(`${where} must be the name of a shared cell, an object or null.`);
 
-		if (raw['use'] === undefined || raw['use'] === null) return { ...settled(readFields(raw, blank, where)), state: null };
+		if (raw['use'] === undefined || raw['use'] === null) return { ...settled(readFields(raw, blank, where, blank), min, max), state: null };
 
 		const name = useOf(raw, where);
-		return { ...settled(readFields(raw, shared(name, where, 0), where)), state: name };
+		return { ...settled(readFields(raw, shared(name, where, 0), where, blank), min, max), state: name };
 	});
 
-	return { cells, columns, states, choices };
+	return { cells, columns, states, choices, min, max };
 }
 
 /**
@@ -453,36 +468,99 @@ export const DRAG_LENGTH = 100;
 export const DEFAULT_SENSITIVITY = 1;
 /** How much finer a drag is while Shift is held. */
 const FINE = 0.1;
-/** How much a key changes the scale of a cell. */
-export const SCALE_STEP = 0.1;
+/** How many steps the Page Up and the Page Down key move. */
+export const PAGE = 10;
+
+/** How many decimals a number is written with, at most 15: 0.25 has two, 1e-7 has seven. */
+function decimalsOf(number: number): number {
+	if (!Number.isFinite(number)) return 0;
+
+	const [digits = '', exponent = '0'] = String(Math.abs(number)).toLowerCase().split('e');
+	const written = digits.includes('.') ? digits.length - digits.indexOf('.') - 1 : 0;
+
+	return Math.min(15, Math.max(0, written - Number(exponent)));
+}
+
+/**
+ * The distance between two scales which can be set by hand, counted from the minimum of the field.
+ *
+ * - `given` where it is a number above 0. Where it is set and is none, the step is 1.
+ * - Where it is not set: the largest power of ten which gives the range at least a hundred steps, and at most 1.
+ *   That is 0.01 from 0 to 1, 0.1 from 0 to 10, and 1 from a range of 100 on. A range of one number has 1.
+ *
+ * These are the rules of the Meter of this repository for a field which holds decimals, so that the two set
+ * their numbers alike. A value has no type of its own to make the step whole, as the Meter's field has.
+ */
+export function stepOf(min: number, max: number, given?: unknown): number {
+	if (given !== undefined && given !== null && given !== '') {
+		const number = typeof given === 'string' ? Number(given) : given;
+		return typeof number === 'number' && Number.isFinite(number) && number > 0 ? number : 1;
+	}
+
+	const range = Math.abs(max - min);
+	if (!(range > 0) || !Number.isFinite(range)) return 1;
+
+	return Number(`1e${Math.min(0, Math.max(-15, Math.floor(Math.log10(range / 100) + 1e-9)))}`);
+}
 
 /**
  * The scale of a cell after the pointer has moved by `movement` pixels up or to the right (negative: down or to
- * the left). It stays within the limits of the cell, which are 0 and 1 unless they are given. It is kept from one movement to the next as it is, not as it was written, so a
- * slow movement of less than a hundredth at a time still adds up.
+ * the left): at a sensitivity of 1, `DRAG_LENGTH` pixels are the whole `span` of the field's range, and Shift
+ * makes it ten times finer. It stays within the limits of the cell. It is kept from one movement to the next as
+ * it is, not as it was written, so a slow movement of less than a step at a time still adds up.
  */
-export function dragged(scale: number, movement: number, sensitivity: number, fine = false, least = 0, most = 1): number {
+export function dragged(scale: number, movement: number, sensitivity: number, fine = false, least = DEFAULT_MIN, most = DEFAULT_MAX, span = most - least): number {
 	const within = (value: number) => Math.min(most, Math.max(least, value));
 	const from = Number.isFinite(scale) ? within(scale) : most;
-	const moved = from + (movement / DRAG_LENGTH) * sensitivity * (fine ? FINE : 1);
+	const moved = from + (movement / DRAG_LENGTH) * sensitivity * (fine ? FINE : 1) * span;
 
 	return Number.isFinite(moved) ? within(moved) : from;
 }
 
 /**
- * What the field stores once the cell at `index` is drawn at `scale`, or `null` when that changes nothing. It is
- * what a drag on a cell writes where the cells can be resized, and the plus and the minus key.
+ * The scale `count` steps up from `scale`, or down for a negative count, before it is held to any limit. A key
+ * counts from the step the scale is on, and a scale between two steps goes to the next one, not past it.
+ */
+export function stepped(scale: number, count: number, min: number, step: number): number {
+	const at = (scale - min) / step;
+	const from = count > 0 ? Math.floor(at + 1e-9) : Math.ceil(at - 1e-9);
+
+	return min + (from + count) * step;
+}
+
+/**
+ * The scale which is written for one which is asked for: the nearest of those which can be set. They are the
+ * steps, counted from the minimum of the field, which lie within the limits of the cell, and those two limits
+ * themselves, also where the steps miss them. Half way between two it is the upper one. It has no more decimals
+ * than the step, the minimum and the limits have between them, so a step of 0.1 gives 0.3 and not
+ * 0.30000000000000004.
+ */
+function onStep(scale: number, min: number, step: number, least: number, most: number): number {
+	const asked = Math.min(most, Math.max(least, scale));
+	const snapped = min + Math.round((asked - min) / step) * step;
+
+	let nearest = snapped >= least && snapped <= most ? snapped : snapped < least ? least : most;
+	if (Math.abs(asked - least) < Math.abs(asked - nearest)) nearest = least;
+	if (Math.abs(asked - most) <= Math.abs(asked - nearest)) nearest = most;
+
+	return Number(nearest.toFixed(Math.max(decimalsOf(step), decimalsOf(min), decimalsOf(least), decimalsOf(most))));
+}
+
+/**
+ * What the field stores once the cell at `index` has the scale `scale`, or `null` when that changes nothing. It
+ * is what a drag on a cell writes where the cells can be resized, and the keys which resize.
  *
  * - Any cell can be resized but one whose size is locked (`lockScale`) and an empty place: a cell which is
  *   written out has no state, but it has a size.
- * - The scale is written in hundredths, from 0 to 1, and within the limits of the cell (`minScale`, `maxScale`).
+ * - The scale is written on the steps of the field and within the limits of the cell (`onStep`). `step` is the
+ *   step of the field's options; without one it is the step which suits the range.
  * - A cell which was only a name becomes an object which uses that name. A cell whose scale is what it would be
- *   without one of its own (that of its state, or 1) does not keep one, and goes back to being a name where
- *   nothing else is left in it.
+ *   without one of its own (that of its state, or the maximum) does not keep one, and goes back to being a name
+ *   where nothing else is left in it.
  * - Everything else in the value is kept as it was written, as `assigned` keeps it, and `grid` may be older than
  *   `input` in the same way.
  */
-export function scaled(input: unknown, grid: StatusGrid, index: number, scale: number): unknown {
+export function scaled(input: unknown, grid: StatusGrid, index: number, scale: number, step = stepOf(grid.min, grid.max)): unknown {
 	const cell = grid.cells[index];
 	if (!cell || cell.lockScale || !Number.isFinite(scale)) return null;
 
@@ -492,11 +570,11 @@ export function scaled(input: unknown, grid: StatusGrid, index: number, scale: n
 	const raw: unknown = target.cells[index];
 	const name = isRecord(raw) ? raw['use'] : raw;
 	const own = isRecord(raw) && typeof raw['scale'] === 'number' ? raw['scale'] : null;
-	// The limits of the cell hold for what it has, for what it would have without a scale of its own, and for
-	// what it is given. A limit may be finer than a hundredth, so the rounded scale is held to it once more.
+
+	// The limits of the cell hold for what it has and for what it would have without a scale of its own.
 	const within = (value: number) => Math.min(cell.maxScale, Math.max(cell.minScale, value));
-	const inherited = within(typeof name === 'string' ? (grid.states.find((state) => state.name === name)?.scale ?? 1) : 1);
-	const next = within(Math.round(within(scale) * 100) / 100);
+	const inherited = within(typeof name === 'string' ? (grid.states.find((state) => state.name === name)?.scale ?? grid.max) : grid.max);
+	const next = onStep(scale, grid.min, step, cell.minScale, cell.maxScale);
 
 	if (next === (own === null ? inherited : within(own))) return null;
 	if (!isRecord(raw) && typeof raw !== 'string') return null;
@@ -512,28 +590,18 @@ export function scaled(input: unknown, grid: StatusGrid, index: number, scale: n
 	return { ...target.value, data: { ...target.data, cells: target.cells } };
 }
 
-/** What the tooltip says for a cell at nothing and at its full size, where the options name no other numbers. */
-export const DEFAULT_SIZE_MIN = 0;
-export const DEFAULT_SIZE_MAX = 100;
-
-/** What follows the size of a cell where the options name nothing else, and the size is a percentage. */
+/** What follows the size of a cell where the options name nothing else, and the range is a percentage. */
 export const DEFAULT_SUFFIX = '%';
 
-/** The most decimals a size is written with. */
-export const MAX_DECIMALS = 6;
-
 /**
- * The size of a cell as text: its scale as a number between `min`, which a cell at nothing has, and `max`, which
- * one at its full size has, with so many decimals, between the two texts of the options, which are joined on as
- * they were typed. From 0 to 100 that number is a percentage.
+ * The size of a cell as text: its scale, as the number it is, between the two texts of the options, which are
+ * joined on as they were typed. The number is written plainly, without the dust a sum can leave at its end.
  */
-export function sizeText(scale: number, prefix = '', suffix = DEFAULT_SUFFIX, min = DEFAULT_SIZE_MIN, max = DEFAULT_SIZE_MAX, decimals = 0): string {
-	const part = Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 1;
-	const places = Number.isFinite(decimals) ? Math.min(MAX_DECIMALS, Math.max(0, Math.round(decimals))) : 0;
-	const number = (min + part * (max - min)).toFixed(places);
+export function sizeText(scale: number, prefix = '', suffix = DEFAULT_SUFFIX): string {
+	const number = Number.isFinite(scale) ? Number(scale.toPrecision(12)) : 0;
 
-	// A number which rounds to nothing is written without a sign.
-	return `${prefix}${Number(number) === 0 ? number.replace('-', '') : number}${suffix}`;
+	// Nothing is written without a sign.
+	return `${prefix}${number === 0 ? '0' : String(number)}${suffix}`;
 }
 
 /** How many cells are in each state, by name. */

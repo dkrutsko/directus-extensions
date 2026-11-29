@@ -129,8 +129,9 @@ function island(columns, rows, seed) {
 		const far = Math.hypot(x * 1.1, y) * 2 + (next() - 0.5) * 0.18 + Math.sin(Math.atan2(y, x) * 3) * 0.08;
 
 		if (far > 0.98) return null;
-		const scale = Math.round(Math.max(0.45, Math.min(1, 1.5 - far * 1.05)) * 20) / 20;
-		return scale === 1 ? 'land' : { use: 'land', scale };
+		// In steps of five, from 45 to 100: the field has no range of its own, so the scale is a percentage.
+		const scale = Math.round(Math.max(0.45, Math.min(1, 1.5 - far * 1.05)) * 20) * 5;
+		return scale === 100 ? 'land' : { use: 'land', scale };
 	});
 }
 
@@ -140,7 +141,7 @@ const bubbles = (count, seed) => {
 
 	return Array.from({ length: count }, () => {
 		const load = Math.round(next() ** 1.6 * 100) / 100;
-		return { use: load > 0.75 ? 'down' : load > 0.45 ? 'warn' : 'ok', scale: Math.max(0.15, load) };
+		return { use: load > 0.75 ? 'down' : load > 0.45 ? 'warn' : 'ok', scale: Math.round(Math.max(0.15, load) * 100) };
 	});
 };
 
@@ -250,9 +251,9 @@ export default collection('demo_status_grid', {
 				value: value(
 					[
 						...Array.from({ length: 6 }, () => ({ use: 'ok', lockState: true, tip: 'State locked' })),
-						...Array.from({ length: 6 }, () => ({ use: 'warn', scale: 0.7, lockScale: true, tip: 'Size locked' })),
-						...Array.from({ length: 6 }, () => ({ use: 'down', scale: 0.7, lockState: true, lockScale: true, tip: 'Both locked' })),
-						...Array.from({ length: 6 }, () => ({ use: 'ok', scale: 0.7 })),
+						...Array.from({ length: 6 }, () => ({ use: 'warn', scale: 70, lockScale: true, tip: 'Size locked' })),
+						...Array.from({ length: 6 }, () => ({ use: 'down', scale: 70, lockState: true, lockScale: true, tip: 'Both locked' })),
+						...Array.from({ length: 6 }, () => ({ use: 'ok', scale: 70 })),
 					],
 					{ columns: 6 },
 				),
@@ -288,7 +289,7 @@ export default collection('demo_status_grid', {
 			}),
 		]),
 
-		group('sizes', 'Sizes', { icon: 'photo_size_select_small', text: 'A cell can be drawn smaller than its place: its `scale` goes from 0 to 1. The place keeps its room, its tooltip and its pointer.' }, [
+		group('sizes', 'Sizes', { icon: 'photo_size_select_small', text: 'A cell can be drawn smaller than its place. Its `scale` is a number in the range of the field, from 0 to 100 unless the field names another: at the minimum the cell is nothing, at the maximum it fills its place. The place keeps its room, its tooltip and its pointer.' }, [
 			grid('island', 'A map', {
 				note: 'Hexagons which get smaller towards the coast, with empty places for the sea.',
 				width: 'half',
@@ -323,48 +324,47 @@ export default collection('demo_status_grid', {
 				brief,
 				value: value(
 					[
-						...Array.from({ length: 6 }, (_, index) => ({ use: 'ok', scale: 0.4 + index * 0.1 })),
-						...Array.from({ length: 6 }, (_, index) => ({ use: 'warn', scale: 0.4 + index * 0.1 })),
-						...Array.from({ length: 4 }, (_, index) => ({ use: 'down', scale: 0.4 + index * 0.1 })),
-						{ use: 'down', scale: 0.5, background: 'var(--theme--primary)', tip: 'A background of its own' },
-						{ use: 'down', scale: 0.5, background: null, tip: 'Its background taken away' },
+						...Array.from({ length: 6 }, (_, index) => ({ use: 'ok', scale: 40 + index * 10 })),
+						...Array.from({ length: 6 }, (_, index) => ({ use: 'warn', scale: 40 + index * 10 })),
+						...Array.from({ length: 4 }, (_, index) => ({ use: 'down', scale: 40 + index * 10 })),
+						{ use: 'down', scale: 50, background: 'var(--theme--primary)', tip: 'A background of its own' },
+						{ use: 'down', scale: 50, background: null, tip: 'Its background taken away' },
 					],
 					{ columns: 6, shared: { warn: { color: '#FFA439', tip: 'Degraded', background: '#FFA43933' } } },
 				),
 			}),
-			grid('ranged', 'A range for the size, and limits for the scale', {
-				note: 'The tooltip shows the size as a number from 50 to 500 with one decimal, and " GB" after it. The field also sets limits: no cell is drawn below half its place or above three quarters of it, and a drag stops there. The second row has limits of its own, from nothing to the full size.',
+			grid('ranged', 'A range and a step for the scale', {
+				note: 'The scale of a cell is a number from 50 to 500 here, which the tooltip shows with " GB" after it. A drag sets it in steps of 25, and Page Up and Page Down move ten of them. The state "Degraded" has limits in its row of States: a cell of it is never below 200 or above 350.',
 				width: 'half',
 				options: {
 					shape: 'rounded',
 					cellSize: 36,
 					gap: 4,
 					resize: true,
-					sizeMin: 50,
-					sizeMax: 500,
-					sizeDecimals: 1,
+					min: 50,
+					max: 500,
+					step: 25,
 					sizeSuffix: ' GB',
-					minScale: 0.5,
-					maxScale: 0.75,
 					background: 'var(--theme--background-normal)',
-					states: HEALTH,
+					states: [HEALTH[0], { ...HEALTH[1], minScale: 200, maxScale: 350 }, HEALTH[2]],
 				},
 				brief,
-				value: value(
-					[
-						...[0.1, 0.3, 0.5, 0.6, 0.75, 1].map((scale) => ({ use: 'ok', scale })),
-						...[0.1, 0.3, 0.5, 0.6, 0.75, 1].map((scale) => ({ use: 'warn', scale, minScale: 0, maxScale: 1, tip: 'Limits of its own' })),
-					],
-					{ columns: 6 },
-				),
+				value: value([...[50, 140, 230, 320, 410, 500].map((scale) => ({ use: 'ok', scale })), ...[50, 140, 230, 320, 410, 500].map((scale) => ({ use: 'warn', scale }))], { columns: 6 }),
+			}),
+			grid('unit', 'A scale from 0 to 1', {
+				note: 'With a maximum of 1 the scale is a part of the whole, and the step which suits that range is a hundredth.',
+				width: 'half',
+				options: { shape: 'circle', cellSize: 36, gap: 4, resize: true, max: 1, states: HEALTH },
+				brief,
+				value: value([0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1].map((scale) => ({ use: 'ok', scale }))),
 			}),
 			grid('state_scale', 'A scale set by the state', {
-				note: 'The value gives the state "Spare" a scale of 0.4, so every cell of it is small without saying so.',
+				note: 'The value gives the state "Spare" a scale of 40, so every cell of it is small without saying so.',
 				options: { shape: 'circle', cellSize: 20, gap: 3 },
 				value: value(scatter(120, [['used', 5], ['spare', 3]], 17), {
 					shared: {
 						used: { color: '#6644FF', tip: 'In use' },
-						spare: { color: '#6644FF', tip: 'Spare', scale: 0.4 },
+						spare: { color: '#6644FF', tip: 'Spare', scale: 40 },
 					},
 				}),
 			}),
@@ -528,7 +528,7 @@ export default collection('demo_status_grid', {
 					{ color: '#6644FF', tip: 'Written out, in purple' },
 					{ color: { type: 'split', colors: ['#3399FF', '#FFA439'] }, tip: 'Written out, split' },
 					{ use: 'warn', tip: 'Degraded since Tuesday' },
-					{ use: 'ok', scale: 0.5, tip: 'Healthy, at half its size' },
+					{ use: 'ok', scale: 50, tip: 'Healthy, at half its size' },
 					'down',
 					'ok',
 				]),

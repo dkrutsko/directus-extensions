@@ -37,7 +37,16 @@ test.beforeAll(async ({ api }) => {
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
 			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
 			grid('quiet', { resize: true, cellSize: 40, gap: 6, tooltip: false }),
-			grid('ranged', { resize: true, cellSize: 40, gap: 6, sizeMin: 50, sizeMax: 500, sizeDecimals: 1, sizeSuffix: ' GB', minScale: 0.5, maxScale: 0.75 }),
+			grid('ranged', {
+				resize: true,
+				cellSize: 40,
+				gap: 6,
+				min: 50,
+				max: 500,
+				step: 25,
+				sizeSuffix: ' GB',
+				states: [...STATES, { name: 'held', label: 'Held', color: '#2ECDA7', minScale: 275, maxScale: 387.5 }],
+			}),
 			grid('backed', {
 				resize: true,
 				cellSize: 40,
@@ -75,12 +84,12 @@ test.beforeAll(async ({ api }) => {
 			quiet: { version: 1, data: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] } },
 			ranged: {
 				version: 1,
-				data: { cells: ['ok', { use: 'ok', scale: 0.6 }, { use: 'ok', scale: 0.1 }, { use: 'ok', scale: 0.1, minScale: 0, maxScale: 1 }, { use: 'ok', minScale: 0.6, maxScale: 0.6 }] },
+				data: { cells: ['held', { use: 'held', scale: 320 }, { use: 'held', scale: 95 }, { use: 'ok', scale: 95 }, { use: 'held', minScale: 320, maxScale: 320 }] },
 			},
 			backed: {
 				version: 1,
 				data: {
-					cells: ['ok', { use: 'ok', scale: 0.5 }, { use: 'lit', scale: 0.5 }, { use: 'ok', scale: 0.5, background: '#112233' }, { use: 'ok', scale: 0.5, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 0.5 }, { color: { type: 'hollow', colors: '#6644FF' } }, { color: '#6644FF80' }],
+					cells: ['ok', { use: 'ok', scale: 50 }, { use: 'lit', scale: 50 }, { use: 'ok', scale: 50, background: '#112233' }, { use: 'ok', scale: 50, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 50 }, { color: { type: 'hollow', colors: '#6644FF' } }, { color: '#6644FF80' }],
 				},
 			},
 			seven: { version: 1, data: { cells: ['s1', 's2', 's3'] } },
@@ -433,9 +442,9 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 
 	// The plus and the minus key resize the cell which has the focus, by a tenth.
 	await cell(page, 'sizes', 0).focus();
-	await page.keyboard.press('+');
-	await page.keyboard.press('-');
-	await page.keyboard.press('-');
+	await page.keyboard.press('PageUp');
+	await page.keyboard.press('PageDown');
+	await page.keyboard.press('PageDown');
 
 	// With a brush a drag paints, and resizes nothing. A click paints the cell whose size is locked, and leaves the
 	// one whose state is locked.
@@ -453,7 +462,7 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect
 		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).sizes.data.cells)
-		.toEqual([{ use: 'down', scale: 0.42 }, { use: 'down', scale: 0.9 }, { use: 'down', lockScale: true }, { use: 'ok', lockState: true, scale: 0.9 }]);
+		.toEqual([{ use: 'down', scale: 42 }, { use: 'down', scale: 90 }, { use: 'down', lockScale: true }, { use: 'ok', lockState: true, scale: 90 }]);
 });
 
 test('a cell shows its own tooltip at once, and only where it has a text', async ({ page, api }) => {
@@ -515,7 +524,7 @@ test('a cell shows its own tooltip at once, and only where it has a text', async
 });
 
 test('a press which does not move changes nothing to look at', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 0.5, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 50, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
 	await open(page);
 
 	for (const name of ['sized', 'cells']) {
@@ -548,7 +557,7 @@ test('a press which does not move changes nothing to look at', async ({ page, ap
 });
 
 test('the tooltip says the size of a cell where sizes say something, and the size alone while a drag resizes', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 0.5, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 50, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
 	await open(page);
 
 	const tip = page.locator('.sg-tip');
@@ -599,6 +608,10 @@ test('the tooltip says the size of a cell where sizes say something, and the siz
 	await page.keyboard.press('ArrowLeft');
 	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 40 units');
 	await page.keyboard.press('+');
+	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 41 units');
+	await page.keyboard.press('PageUp');
+	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 51 units');
+	await page.keyboard.press('-');
 	await expect(tip).toHaveText('Rack 2 \u00b7 Load: 50 units');
 });
 
@@ -783,45 +796,46 @@ test('a cell which is smaller than its place shows its background: that of the f
 	expect(await fill(7)).toBe('rgb(221, 221, 221)');
 
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.data.cells[0]).toEqual({ use: 'ok', scale: 0.52 });
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.data.cells[0]).toEqual({ use: 'ok', scale: 52 });
 });
 
-test('a cell is drawn within the limits of its scale, a drag stops at them, and the tooltip shows the size in the numbers of the field', async ({ page, api }) => {
+test('the scale of a cell is a number in the range of the field: drawn by its share, set on the steps, held by the limits of its state', async ({ page, api }) => {
 	await open(page);
 
 	const ranged = field(page, 'ranged');
 	const tip = page.locator('.sg-tip');
 	const drawnAt = (index: number) => ranged.locator(`.sg-cell[data-index="${index}"] + .sg-look`).getAttribute('transform');
 
-	// The field holds every cell between a half and three quarters: a cell without a scale, which would be at its
-	// full size, and one which the value has at a tenth. A cell with limits of its own is drawn by those.
+	// From 50 to 500. The state "Held" keeps its cells between 275 and 387.5, which is a half and three quarters of
+	// the way: a cell of it without a scale, which would be at 500, and one which the value has at 95. A cell of
+	// another state is drawn where it is, a tenth of the way.
 	expect(await drawnAt(0)).toMatch(/scale\(0\.75\)$/);
 	expect(await drawnAt(1)).toMatch(/scale\(0\.6\)$/);
 	expect(await drawnAt(2)).toMatch(/scale\(0\.5\)$/);
 	expect(await drawnAt(3)).toMatch(/scale\(0\.1\)$/);
 	expect(await drawnAt(4)).toMatch(/scale\(0\.6\)$/);
 
-	// The size is a number from 50 to 500, with one decimal: 50 and 450 times the scale. The pointer is put on
-	// another cell first, which brings the field into view: that is a scroll, and a scroll takes a tooltip away.
+	// The tooltip says the scale itself, with the suffix of the field. The pointer is put on another cell first,
+	// which brings the field into view: that is a scroll, and a scroll takes a tooltip away.
 	await middle(page, 'ranged', 1);
 	await cell(page, 'ranged', 0).hover();
-	await expect(tip).toHaveText('Healthy \u00b7 387.5 GB');
+	await expect(tip).toHaveText('Held \u00b7 387.5 GB');
 	await cell(page, 'ranged', 2).hover();
-	await expect(tip).toHaveText('Healthy \u00b7 275.0 GB');
+	await expect(tip).toHaveText('Held \u00b7 275 GB');
 	await cell(page, 'ranged', 3).hover();
-	await expect(tip).toHaveText('Healthy \u00b7 95.0 GB');
+	await expect(tip).toHaveText('Healthy \u00b7 95 GB');
 
-	// A drag far to the left stops at the least, and one far up at the most.
+	// A drag far to the left stops at the least of the cell, and one far up at the most, which no step is on.
 	const from = await middle(page, 'ranged', 1);
 	await page.mouse.move(from.x, from.y);
 	await page.mouse.down();
 	await page.mouse.move(from.x - 300, from.y, { steps: 6 });
-	await expect(tip).toHaveText('275.0 GB');
+	await expect(tip).toHaveText('275 GB');
 	await page.mouse.up();
 	expect(await drawnAt(1)).toMatch(/scale\(0\.5\)$/);
 
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.data.cells[1]).toEqual({ use: 'ok', scale: 0.5 });
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.data.cells[1]).toEqual({ use: 'held', scale: 275 });
 
 	const again = await middle(page, 'ranged', 1);
 	await page.mouse.move(again.x, again.y);
@@ -830,6 +844,17 @@ test('a cell is drawn within the limits of its scale, a drag stops at them, and 
 	await expect(tip).toHaveText('387.5 GB');
 	await page.mouse.up();
 	expect(await drawnAt(1)).toMatch(/scale\(0\.75\)$/);
+
+	// The keys move on the steps of the field, which are 25 from 50: from 95 the plus key goes to 100, not past
+	// it, Page Up ten steps on to 350, and the minus key one back.
+	await page.mouse.move(5, 5);
+	await cell(page, 'ranged', 3).focus();
+	await page.keyboard.press('+');
+	await expect(ranged.getByRole('button', { name: 'Cell 4 of 5: Healthy, 100 GB' })).toBeVisible();
+	await page.keyboard.press('PageUp');
+	await expect(ranged.getByRole('button', { name: 'Cell 4 of 5: Healthy, 350 GB' })).toBeVisible();
+	await page.keyboard.press('-');
+	await expect(ranged.getByRole('button', { name: 'Cell 4 of 5: Healthy, 325 GB' })).toBeVisible();
 
 	// A cell whose least is its most cannot be resized, and does not look as if it could.
 	await expect(cell(page, 'ranged', 4)).not.toHaveClass(/sg-sized/);
@@ -840,6 +865,9 @@ test('a cell is drawn within the limits of its scale, a drag stops at them, and 
 	await page.mouse.move(held.x - 100, held.y, { steps: 4 });
 	await page.mouse.up();
 	expect(await drawnAt(4)).toMatch(/scale\(0\.6\)$/);
+
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.data.cells[3]).toEqual({ use: 'ok', scale: 325 });
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {
