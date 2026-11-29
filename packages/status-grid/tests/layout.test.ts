@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_CHOICES, SHAPES, columnsThatFit, frame, marks, neighbour, outline, wheel } from '../src/layout';
-import type { Grid } from '../src/layout';
+import type { Tiling } from '../src/layout';
 
-const grid = (over: Partial<Grid> = {}): Grid => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
+const tiling = (over: Partial<Tiling> = {}): Tiling => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
 
 describe('frame', () => {
 	it('lays squares in rows, from left to right and from the top down', () => {
-		const drawn = frame(grid(), 3, 5);
+		const drawn = frame(tiling(), 3, 5);
 
 		expect(drawn.places.map(({ x, y }) => [x, y])).toEqual([
 			[10, 10],
@@ -19,7 +19,7 @@ describe('frame', () => {
 	});
 
 	it('shifts every second row of staggered squares by half a step', () => {
-		const drawn = frame(grid({ staggered: true }), 2, 4);
+		const drawn = frame(tiling({ staggered: true }), 2, 4);
 
 		expect(drawn.places.map(({ x }) => x)).toEqual([10, 32, 21, 43]);
 		expect(drawn.width).toBe(53);
@@ -29,7 +29,7 @@ describe('frame', () => {
 		const step = (22 * Math.sqrt(3)) / 2;
 
 		for (const shape of ['circle', 'hexagon'] as const) {
-			const drawn = frame(grid({ shape, staggered: true }), 2, 4);
+			const drawn = frame(tiling({ shape, staggered: true }), 2, 4);
 			const [first, , third] = drawn.places;
 
 			expect(third!.y - first!.y).toBeCloseTo(step, 1);
@@ -39,26 +39,26 @@ describe('frame', () => {
 
 	it('staggers hexagons and diamonds whether they are asked to or not', () => {
 		for (const shape of ['hexagon', 'diamond'] as const) {
-			const drawn = frame(grid({ shape }), 2, 4);
+			const drawn = frame(tiling({ shape }), 2, 4);
 			expect(drawn.places[2]!.x).toBeGreaterThan(drawn.places[0]!.x);
 		}
 	});
 
 	it('keeps circles in columns unless they are staggered', () => {
-		const drawn = frame(grid({ shape: 'circle' }), 2, 4);
+		const drawn = frame(tiling({ shape: 'circle' }), 2, 4);
 		expect(drawn.places[2]!.x).toBe(drawn.places[0]!.x);
 		expect(drawn.places[2]!.y - drawn.places[0]!.y).toBe(22);
 	});
 
 	it('turns every second triangle over, and starts each row with the other kind', () => {
-		const drawn = frame(grid({ shape: 'triangle' }), 3, 6);
+		const drawn = frame(tiling({ shape: 'triangle' }), 3, 6);
 		expect(drawn.places.map(({ flipped }) => flipped)).toEqual([false, true, false, true, false, true]);
 	});
 
 	it('keeps the gap between a triangle and the one beside it', () => {
 		const size = 30;
 		const gap = 3;
-		const [up, down] = frame(grid({ shape: 'triangle', size, gap }), 2, 2).places;
+		const [up, down] = frame(tiling({ shape: 'triangle', size, gap }), 2, 2).places;
 
 		// The right edge of the first runs parallel to the left edge of the second; the distance between the two
 		// lines is the gap. Both lean by 60 degrees, so it is the horizontal distance times sin 60.
@@ -72,13 +72,35 @@ describe('frame', () => {
 	});
 
 	it('draws nothing for no cells, and one row for a column count below one', () => {
-		expect(frame(grid(), 4, 0)).toMatchObject({ width: 0, height: 0, rows: 0, places: [] });
-		expect(frame(grid(), 0, 3)).toMatchObject({ columns: 1, rows: 3 });
+		expect(frame(tiling(), 4, 0)).toMatchObject({ width: 0, height: 0, rows: 0, places: [] });
+		expect(frame(tiling(), 0, 3)).toMatchObject({ columns: 1, rows: 3 });
+	});
+
+	it('packs flat hexagons with columns closer than their rows, every second column half a row lower', () => {
+		// From one flat side to the one across a hexagon of 20 is 17.32; with the gap of 2 the rows are 19.32 apart.
+		const across = (20 * Math.sqrt(3)) / 2 + 2;
+		const drawn = frame(tiling({ shape: 'flat-hexagon' }), 3, 6);
+		const [first, second, third, fourth] = drawn.places;
+
+		expect(second!.x - first!.x).toBeCloseTo((across * Math.sqrt(3)) / 2, 1);
+		expect(second!.y - first!.y).toBeCloseTo(across / 2, 1);
+		expect(third!.y).toBe(first!.y);
+		expect(fourth!.x).toBe(first!.x);
+		expect(fourth!.y - first!.y).toBeCloseTo(across, 1);
+
+		// Any two neighbours are as far apart as the two flat sides and the gap.
+		expect(Math.hypot(second!.x - first!.x, second!.y - first!.y)).toBeCloseTo(across, 1);
+		expect(Math.hypot(third!.x - second!.x, third!.y - second!.y)).toBeCloseTo(across, 1);
+
+		// The drawing holds the lower column: two rows and half a row.
+		expect(drawn.width).toBeCloseTo(20 + across * Math.sqrt(3), 1);
+		expect(drawn.height).toBeCloseTo(across * 2.5 - 2, 1);
+		expect(first!.y).toBeCloseTo((20 * Math.sqrt(3)) / 4, 1);
 	});
 
 	it('starts every shape at the top left corner of the drawing', () => {
 		for (const shape of SHAPES) {
-			const drawn = frame(grid({ shape }), 4, 12);
+			const drawn = frame(tiling({ shape }), 4, 12);
 			expect(Math.min(...drawn.places.map(({ x }) => x)), shape).toBe(10);
 			expect(drawn.width, shape).toBeGreaterThan(0);
 			expect(drawn.height, shape).toBeGreaterThan(0);
@@ -88,27 +110,27 @@ describe('frame', () => {
 
 describe('columnsThatFit', () => {
 	it('counts the cells of a row which fit the width', () => {
-		expect(columnsThatFit(grid(), 64)).toBe(3);
-		expect(columnsThatFit(grid(), 63)).toBe(2);
+		expect(columnsThatFit(tiling(), 64)).toBe(3);
+		expect(columnsThatFit(tiling(), 63)).toBe(2);
 	});
 
 	it('leaves room for the shifted row', () => {
-		expect(columnsThatFit(grid({ staggered: true }), 64)).toBe(2);
-		expect(columnsThatFit(grid({ staggered: true }), 75)).toBe(3);
+		expect(columnsThatFit(tiling({ staggered: true }), 64)).toBe(2);
+		expect(columnsThatFit(tiling({ staggered: true }), 75)).toBe(3);
 	});
 
 	it('is at least one, whatever the width', () => {
-		expect(columnsThatFit(grid(), 0)).toBe(1);
-		expect(columnsThatFit(grid(), -5)).toBe(1);
-		expect(columnsThatFit(grid(), Number.NaN)).toBe(1);
+		expect(columnsThatFit(tiling(), 0)).toBe(1);
+		expect(columnsThatFit(tiling(), -5)).toBe(1);
+		expect(columnsThatFit(tiling(), Number.NaN)).toBe(1);
 	});
 
 	it('gives a row which is as wide as the drawing says', () => {
 		for (const shape of SHAPES) {
 			for (const available of [100, 333, 720]) {
-				const columns = columnsThatFit(grid({ shape, staggered: true }), available);
-				expect(frame(grid({ shape, staggered: true }), columns, columns * 3).width, `${shape} in ${available}`).toBeLessThanOrEqual(available);
-				expect(frame(grid({ shape, staggered: true }), columns + 1, (columns + 1) * 3).width, `${shape} in ${available}`).toBeGreaterThan(available);
+				const columns = columnsThatFit(tiling({ shape, staggered: true }), available);
+				expect(frame(tiling({ shape, staggered: true }), columns, columns * 3).width, `${shape} in ${available}`).toBeLessThanOrEqual(available);
+				expect(frame(tiling({ shape, staggered: true }), columns + 1, (columns + 1) * 3).width, `${shape} in ${available}`).toBeGreaterThan(available);
 			}
 		}
 	});
@@ -137,6 +159,13 @@ describe('outline', () => {
 		const d = outline('hexagon', 20);
 		expect(d.startsWith('M0 -11.55')).toBe(true);
 		expect(d).toContain('L10 -5.77');
+	});
+
+	it('gives a flat hexagon a flat side at the top and the size between two corners', () => {
+		const d = outline('flat-hexagon', 20);
+		expect(d.startsWith('M10 0')).toBe(true);
+		expect(d).toContain('L5 8.66');
+		expect(d).toContain('L-10 0');
 	});
 });
 
@@ -184,6 +213,7 @@ describe('marks', () => {
 
 	it('runs the stripes parallel to a side of the shape', () => {
 		expect(slope(marks('hexagon', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 6), 2);
+		expect(slope(marks('flat-hexagon', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
 		expect(slope(marks('triangle', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
 		expect(slope(marks('triangle', 20, true).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
 		expect(slope(marks('diamond', 20).stripes)).toBeCloseTo(-1, 2);
@@ -206,6 +236,13 @@ describe('marks', () => {
 		expect(hexagon.stripeWidth).toBe(5);
 		expect(offsets(hexagon.stripes).slice(0, 4).map(Math.round)).toEqual([5, 5, 15, 15]);
 		expect(offsets(hexagon.stripes)[4]).toBeGreaterThan(17.5);
+
+		// A flat hexagon is narrower between its flat sides than between its corners, and the stripes share that.
+		const flat = marks('flat-hexagon', 35);
+		const half = (35 * Math.sqrt(3)) / 4;
+		expect(flat.stripeWidth).toBeCloseTo((half * 2) / 7, 2);
+		expect(offsets(flat.stripes)[3]! + flat.stripeWidth / 2).toBeCloseTo(half, 1);
+		expect(flat.dot).toBeLessThan(half);
 
 		const diamond = marks('diamond', 35);
 		const side = 35 / Math.SQRT2 / 2;

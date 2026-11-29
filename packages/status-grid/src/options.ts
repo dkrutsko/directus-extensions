@@ -1,9 +1,9 @@
 // Reads the options of a field. They arrive as the schema stores them, which a schema written by hand can fill
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
-import type { Grid, Shape } from './layout';
-import { MAX_CELLS, MAX_COLUMNS, PATTERNS, isColor } from './mosaic';
-import type { Pattern, Preset } from './mosaic';
+import type { Tiling, Shape } from './layout';
+import { DEFAULT_SENSITIVITY, MAX_CELLS, MAX_COLUMNS, PATTERNS, isColor } from './grid';
+import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
 export const DEFAULT_SIZE = 20;
@@ -13,17 +13,19 @@ export const DEFAULT_GAP = 2;
 export const MAX_GAP = 24;
 
 export interface Options {
-	grid: Grid;
+	tiling: Tiling;
 	/** The cells of one row. `null`: as many as fit the width. */
 	columns: number | null;
 	/** The shared cells every item of the field starts with. */
 	presets: Preset[];
 	/** How many cells a field without a value draws. */
 	count: number;
-	/** A long press on a cell opens its choices around it. */
-	wheel: boolean;
-	/** A drag from a cell gives its state to the cells it passes. */
+	/** The states of the cells can be changed: a right click or a long press picks a brush, a click or a drag paints. */
 	paint: boolean;
+	/** The size of a cell can be changed: without a brush, a drag from a cell makes it larger or smaller. */
+	resize: boolean;
+	/** How much of the way from nothing to the full size a drag of `DRAG_LENGTH` pixels covers. Above 0. */
+	sensitivity: number;
 	legend: boolean;
 }
 
@@ -32,6 +34,11 @@ function whole(value: unknown, min: number, max: number): number | null {
 	if (typeof number !== 'number' || !Number.isFinite(number)) return null;
 
 	return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function positive(value: unknown): number | null {
+	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+	return typeof number === 'number' && Number.isFinite(number) && number > 0 ? number : null;
 }
 
 function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T): T {
@@ -76,7 +83,7 @@ export function readOptions(raw: Record<string, unknown>): Options {
 	const shape = oneOf(raw['shape'], SHAPES, DEFAULT_SHAPE);
 
 	return {
-		grid: {
+		tiling: {
 			shape,
 			staggered: raw['staggered'] === true && STAGGERABLE.includes(shape),
 			size: whole(raw['cellSize'], MIN_SIZE, MAX_SIZE) ?? DEFAULT_SIZE,
@@ -86,8 +93,9 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		columns: whole(raw['columns'], 0, MAX_COLUMNS) || null,
 		presets: readStates(raw['states']),
 		count: whole(raw['cellCount'], 0, MAX_CELLS) ?? 0,
-		wheel: raw['wheel'] !== false,
-		paint: raw['paint'] === true,
+		paint: raw['paint'] !== false,
+		resize: raw['resize'] === true,
+		sensitivity: positive(raw['sensitivity']) ?? DEFAULT_SENSITIVITY,
 		legend: raw['legend'] !== false,
 	};
 }

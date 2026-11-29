@@ -4,26 +4,27 @@ import { readOptions, readStates } from '../src/options';
 describe('readOptions', () => {
 	it('has a default for everything', () => {
 		expect(readOptions({})).toEqual({
-			grid: { shape: 'square', staggered: false, size: 20, gap: 2 },
+			tiling: { shape: 'square', staggered: false, size: 20, gap: 2 },
 			columns: null,
 			presets: [],
 			count: 0,
-			wheel: true,
-			paint: false,
+			paint: true,
+			resize: false,
+			sensitivity: 1,
 			legend: true,
 		});
 	});
 
 	it('reads what the form stores', () => {
-		const options = readOptions({ shape: 'circle', staggered: true, cellSize: 12, gap: 0, columns: 24, cellCount: 48, wheel: false, paint: true, legend: false });
+		const options = readOptions({ shape: 'circle', staggered: true, cellSize: 12, gap: 0, columns: 24, cellCount: 48, paint: false, resize: true, sensitivity: 2.5, legend: false });
 
-		expect(options).toMatchObject({ grid: { shape: 'circle', staggered: true, size: 12, gap: 0 }, columns: 24, count: 48, wheel: false, paint: true, legend: false });
+		expect(options).toMatchObject({ tiling: { shape: 'circle', staggered: true, size: 12, gap: 0 }, columns: 24, count: 48, paint: false, resize: true, sensitivity: 2.5, legend: false });
 	});
 
 	it('keeps numbers within their limits', () => {
-		expect(readOptions({ cellSize: 2, gap: -4 }).grid).toMatchObject({ size: 6, gap: 0 });
-		expect(readOptions({ cellSize: 500, gap: 99 }).grid).toMatchObject({ size: 96, gap: 24 });
-		expect(readOptions({ cellSize: '32', gap: 1.6 }).grid).toMatchObject({ size: 32, gap: 2 });
+		expect(readOptions({ cellSize: 2, gap: -4 }).tiling).toMatchObject({ size: 6, gap: 0 });
+		expect(readOptions({ cellSize: 500, gap: 99 }).tiling).toMatchObject({ size: 96, gap: 24 });
+		expect(readOptions({ cellSize: '32', gap: 1.6 }).tiling).toMatchObject({ size: 32, gap: 2 });
 		expect(readOptions({ cellCount: 1e9 }).count).toBe(10_000);
 	});
 
@@ -34,18 +35,27 @@ describe('readOptions', () => {
 	});
 
 	it('falls back for what it does not know', () => {
-		expect(readOptions({ shape: 'star', cellSize: 'big', legend: null, wheel: null, paint: 'yes' })).toMatchObject({
-			grid: { shape: 'square', size: 20 },
-			wheel: true,
-			paint: false,
+		expect(readOptions({ shape: 'star', cellSize: 'big', legend: null, paint: null, resize: 'yes', sensitivity: 'fast' })).toMatchObject({
+			tiling: { shape: 'square', size: 20 },
+			paint: true,
+			resize: false,
+			sensitivity: 1,
 			legend: true,
 		});
 	});
 
+	it('takes a sensitivity above 0 only', () => {
+		expect(readOptions({ sensitivity: 0.25 }).sensitivity).toBe(0.25);
+		expect(readOptions({ sensitivity: '3' }).sensitivity).toBe(3);
+		expect(readOptions({ sensitivity: 0 }).sensitivity).toBe(1);
+		expect(readOptions({ sensitivity: -2 }).sensitivity).toBe(1);
+	});
+
 	it('staggers only the shapes which can stand both ways', () => {
-		expect(readOptions({ shape: 'rounded', staggered: true }).grid.staggered).toBe(true);
-		expect(readOptions({ shape: 'hexagon', staggered: true }).grid.staggered).toBe(false);
-		expect(readOptions({ shape: 'square', staggered: 'yes' }).grid.staggered).toBe(false);
+		expect(readOptions({ shape: 'rounded', staggered: true }).tiling.staggered).toBe(true);
+		expect(readOptions({ shape: 'hexagon', staggered: true }).tiling.staggered).toBe(false);
+		expect(readOptions({ shape: 'flat-hexagon', staggered: true }).tiling).toEqual({ shape: 'flat-hexagon', staggered: false, size: 20, gap: 2 });
+		expect(readOptions({ shape: 'square', staggered: 'yes' }).tiling.staggered).toBe(false);
 	});
 });
 

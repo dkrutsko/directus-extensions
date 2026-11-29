@@ -1,9 +1,9 @@
-// The demo of the Mosaic interface: one form (a singleton) with every option at least once. The sandbox builds it
+// The demo of the Status Grid interface: one form (a singleton) with every option at least once. The sandbox builds it
 // from this file; how a definition works is in sandbox/README.md, "Demos".
 import { collection, field, group } from '../../../sandbox/demo/define.mjs';
 
-/** A JSON field on the Mosaic. */
-const mosaic = (key, name, spec) => field(key, name, { type: 'json', interface: 'mosaic', ...spec });
+/** A JSON field on the Status Grid. */
+const grid = (key, name, spec) => field(key, name, { type: 'json', interface: 'status-grid', ...spec });
 
 /** A value of the format: the cells, and whatever else `data` takes. */
 const value = (cells, rest = {}) => ({ version: 1, data: { ...rest, cells } });
@@ -77,32 +77,60 @@ const seats = (rows) =>
 		return index % 5 === 0 ? 'taken' : 'free';
 	});
 
-export default collection('demo_mosaic', {
-	name: 'Mosaic',
+/**
+ * A map: a blob of cells on a field of `columns` by `rows`, with empty places around it. The cells get smaller
+ * towards its edge, and each is written with its scale.
+ */
+function island(columns, rows, seed) {
+	const next = numbers(seed);
+
+	return Array.from({ length: columns * rows }, (_, index) => {
+		const x = ((index % columns) + (Math.floor(index / columns) % 2) / 2) / (columns - 1) - 0.5;
+		const y = Math.floor(index / columns) / (rows - 1) - 0.5;
+		const far = Math.hypot(x * 1.1, y) * 2 + (next() - 0.5) * 0.18 + Math.sin(Math.atan2(y, x) * 3) * 0.08;
+
+		if (far > 0.98) return null;
+		const scale = Math.round(Math.max(0.45, Math.min(1, 1.5 - far * 1.05)) * 20) / 20;
+		return scale === 1 ? 'land' : { use: 'land', scale };
+	});
+}
+
+/** A bubble chart of a kind: every cell at the scale of its number, in the state of its band. */
+const bubbles = (count, seed) => {
+	const next = numbers(seed);
+
+	return Array.from({ length: count }, () => {
+		const load = Math.round(next() ** 1.6 * 100) / 100;
+		return { use: load > 0.75 ? 'down' : load > 0.45 ? 'warn' : 'ok', scale: Math.max(0.15, load), tip: `${Math.round(load * 100)}% load` };
+	});
+};
+
+export default collection('demo_status_grid', {
+	name: 'Status Grid',
 	icon: 'grid_view',
-	note: 'The Mosaic interface with every option',
+	note: 'The Status Grid interface with every option',
 	singleton: true,
 	about:
-		'**Mosaic** draws the cells of a JSON value as a cluster of small shapes, each in the colours of its state. ' +
-		'A click moves a cell to the next state. A long press or a right click opens the selection wheel, where a state is picked as the brush: then a click gives a cell that state, and a drag can paint with it.',
+		'**Status Grid** draws the cells of a JSON value as a grid of small shapes, each in the colours of its state and at a size of its own. ' +
+		'A long press or a right click opens the selection wheel, where a state is picked as the brush: then a click gives a cell that state, and a drag paints with it. Where a field allows it, a drag without a brush resizes a cell.',
 
 	fields: [
-		group('recipes', 'Recipes', { open: true, icon: 'menu_book', text: 'Click a cell to change its state. The states are set once, in the options of the field.' }, [
-			mosaic('rack', 'States set in the field', {
+		group('recipes', 'Recipes', { open: true, icon: 'menu_book', text: 'Click a state in the legend, or click the cells with the right button, to pick a brush. Then click or drag over the cells to paint. The states are set once, in the options of the field.' }, [
+			grid('rack', 'States set in the field', {
 				note: 'Four states, and a value which only names them.',
 				options: { shape: 'rounded', states: [...HEALTH, OFF] },
 				brief,
 				value: value([...health(88, 7), ...Array.from({ length: 8 }, () => 'off')]),
 			}),
-			mosaic('start', 'An empty field', {
-				note: 'The field holds `null`. It draws 36 cells in the first state, and the first click stores them.',
+			grid('start', 'An empty field', {
+				note: 'The field holds `null`. It draws 36 cells in the first state, and the first cell which is painted stores them.',
 				width: 'half',
 				options: { shape: 'circle', cellSize: 24, gap: 4, cellCount: 36, states: HEALTH },
 				brief,
 				value: null,
 			}),
-			mosaic('seats', 'Empty places and locked cells', {
-				note: 'A `null` in the list leaves a place empty. A locked cell does not answer to a click.',
+			grid('seats', 'Empty places and locked cells', {
+				note: 'A `null` in the list leaves a place empty. A locked cell takes no paint.',
 				width: 'half',
 				options: {
 					shape: 'rounded',
@@ -116,7 +144,7 @@ export default collection('demo_mosaic', {
 				brief,
 				value: value(seats(6), { columns: 13 }),
 			}),
-			mosaic('honeycomb', 'A dense honeycomb, as a reading', {
+			grid('honeycomb', 'A dense honeycomb, as a reading', {
 				note: '1,400 hexagons of 9 pixels. The value brings its own states, and the field is read-only.',
 				readonly: true,
 				options: { shape: 'hexagon', cellSize: 9, gap: 1 },
@@ -129,7 +157,7 @@ export default collection('demo_mosaic', {
 					},
 				}),
 			}),
-			mosaic('heatmap', 'A heatmap of a fixed width', {
+			grid('heatmap', 'A heatmap of a fixed width', {
 				note: 'The value sets 48 cells to a row, and eight shades as its own states.',
 				readonly: true,
 				options: { cellSize: 12, gap: 1, legend: false },
@@ -140,54 +168,102 @@ export default collection('demo_mosaic', {
 			}),
 		]),
 
-		group('editing', 'Editing', { icon: 'touch_app', text: 'Without a brush a click steps to the next state. Hold the pointer down on the cells, or click them with the right button, for the selection wheel: the state picked there is the brush, which the legend shows. A right click puts the brush away, and so does the middle of the wheel.' }, [
-			mosaic('wheel', 'The selection wheel', {
-				note: 'Three states stand in a triangle around the middle. Click one, and every cell clicked after that takes it. A right click, or a click on the brush in the legend, goes back to stepping.',
+		group('editing', 'Editing', { icon: 'touch_app', text: 'Hold the pointer down on the cells, or click them with the right button, for the selection wheel: the state picked there is the brush, which the legend shows and picks too. A click then paints a cell, and a drag every cell it passes. A right click puts the brush away, and so does the middle of the wheel. Without a brush a click changes nothing.' }, [
+			grid('wheel', 'The selection wheel', {
+				note: 'Three states stand in a triangle around the middle. Click one, and every cell clicked after that takes it.',
 				width: 'half',
 				options: { shape: 'hexagon', cellSize: 32, gap: 3, states: HEALTH },
 				brief,
 				value: value(health(18, 21)),
 			}),
-			mosaic('rings', 'A wheel of two rings', {
+			grid('rings', 'A wheel of two rings', {
 				note: 'Twelve states are more than one ring holds, so they stand on two, six on each.',
 				width: 'half',
 				options: { shape: 'circle', cellSize: 28, gap: 4, states: TWELVE },
 				brief,
 				value: value(Array.from({ length: 24 }, (_, index) => TWELVE[index % TWELVE.length].name)),
 			}),
-			mosaic('paint', 'Painting', {
-				note: 'Press and drag. With a brush the cells the pointer crosses take it; without one they take the state of the cell the drag began on.',
-				options: { cellSize: 16, paint: true, states: [...HEALTH, OFF] },
+			grid('paint', 'Painting', {
+				note: 'Pick a brush, then press and drag: the cells the pointer crosses take it, the first one included.',
+				options: { cellSize: 16, states: [...HEALTH, OFF] },
 				brief,
 				value: value([...Array.from({ length: 3 }, () => 'down'), ...Array.from({ length: 3 }, () => 'warn'), ...Array.from({ length: 234 }, () => 'ok')]),
 			}),
-			mosaic('plain', 'Clicks only', {
-				note: 'Without the wheel there is no brush: a cell only steps through its states, and the legend is only a legend.',
+			grid('resize', 'Resizing', {
+				note: 'Without a brush, drag from a cell up or to the right to make it larger, and down or to the left to make it smaller. Shift is ten times finer, and the plus and the minus key do it for the cell with the focus. With a brush the drag paints.',
 				width: 'half',
-				options: { shape: 'rounded', cellSize: 24, wheel: false, states: HEALTH },
+				options: { shape: 'circle', cellSize: 36, gap: 4, resize: true, states: HEALTH },
+				brief,
+				value: value(bubbles(24, 14)),
+			}),
+			grid('gentle', 'Resizing, a quarter as sensitive', {
+				note: 'A sensitivity of 0.25: the pointer travels 400 pixels from nothing to the full size. Painting is off here, so the sizes are all that can be changed.',
+				width: 'half',
+				options: { shape: 'hexagon', cellSize: 36, gap: 4, resize: true, sensitivity: 0.25, paint: false, states: HEALTH },
+				brief,
+				value: value(bubbles(24, 5)),
+			}),
+			grid('plain', 'Not painted', {
+				note: 'With Paint States off there is no brush and no wheel: the legend is only a legend. The tooltips are still there.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 24, paint: false, states: HEALTH },
 				brief,
 				value: value(health(24, 30)),
 			}),
-			mosaic('reading', 'Read-only', {
-				note: 'A read-only field takes no click, no press and no key.',
+			grid('reading', 'Read-only', {
+				note: 'A read-only field takes no click, no press and no key, whatever its options say.',
 				width: 'half',
 				readonly: true,
-				options: { shape: 'circle', cellSize: 24, gap: 4, states: HEALTH },
+				options: { shape: 'circle', cellSize: 24, gap: 4, resize: true, states: HEALTH },
 				brief,
 				value: value(health(16, 6)),
 			}),
 		]),
 
-		group('shapes', 'Shapes', { icon: 'category', text: 'The same 60 cells in each shape.' }, [
+		group('sizes', 'Sizes', { icon: 'photo_size_select_small', text: 'A cell can be drawn smaller than its place: its `scale` goes from 0 to 1. The place keeps its room, its tooltip and its pointer.' }, [
+			grid('island', 'A map', {
+				note: 'Hexagons which get smaller towards the coast, with empty places for the sea.',
+				width: 'half',
+				readonly: true,
+				options: { shape: 'hexagon', cellSize: 18, gap: 2, legend: false },
+				value: value(island(17, 17, 4), { columns: 17, shared: { land: { color: 'var(--theme--primary)' } } }),
+			}),
+			grid('island_flat', 'The same map in flat hexagons', {
+				width: 'half',
+				readonly: true,
+				options: { shape: 'flat-hexagon', cellSize: 20, gap: 2, legend: false },
+				value: value(island(17, 15, 4), { columns: 17, shared: { land: { color: 'var(--theme--primary)' } } }),
+			}),
+			grid('load', 'A second number', {
+				note: 'The state is the band a number falls in, and the scale is the number itself.',
+				readonly: true,
+				options: { shape: 'rounded', cellSize: 28, gap: 3, states: HEALTH },
+				brief,
+				value: value(bubbles(96, 2)),
+			}),
+			grid('state_scale', 'A scale set by the state', {
+				note: 'The value gives the state "Spare" a scale of 0.4, so every cell of it is small without saying so.',
+				options: { shape: 'circle', cellSize: 20, gap: 3 },
+				value: value(scatter(120, [['used', 5], ['spare', 3]], 17), {
+					shared: {
+						used: { color: '#6644FF', tip: 'In use' },
+						spare: { color: '#6644FF', tip: 'Spare', scale: 0.4 },
+					},
+				}),
+			}),
+		]),
+
+		group('shapes', 'Shapes', { icon: 'category', text: 'The same 60 cells in each shape. A hexagon has a corner at its top; a flat hexagon has a flat side there, and stands in columns.' }, [
 			...[
 				['square', 'Squares'],
-				['rounded', 'Rounded squares'],
+				['rounded', 'Rounded Squares'],
 				['circle', 'Circles'],
 				['hexagon', 'Hexagons'],
+				['flat-hexagon', 'Flat Hexagons'],
 				['triangle', 'Triangles'],
 				['diamond', 'Diamonds'],
 			].map(([shape, name]) =>
-				mosaic(`shape_${shape}`, name, {
+				grid(`shape_${shape.replace('-', '_')}`, name, {
 					width: 'half',
 					options: shape === 'square' ? { states: HEALTH } : { shape, states: HEALTH },
 					brief,
@@ -197,38 +273,38 @@ export default collection('demo_mosaic', {
 		]),
 
 		group('arrangement', 'Arrangement, size and gap', { icon: 'view_comfy', text: 'Squares and circles stand in columns or staggered. The other shapes have one arrangement.' }, [
-			mosaic('bricks', 'Squares, staggered', {
+			grid('bricks', 'Squares, staggered', {
 				width: 'half',
 				options: { staggered: true, states: HEALTH },
 				brief,
 				value: value(health(60, 5)),
 			}),
-			mosaic('packed', 'Circles, staggered', {
+			grid('packed', 'Circles, staggered', {
 				width: 'half',
 				options: { shape: 'circle', staggered: true, states: HEALTH },
 				brief,
 				value: value(health(60, 5)),
 			}),
-			mosaic('tight', 'Small, no gap', {
+			grid('tight', 'Small, no gap', {
 				width: 'half',
 				options: { shape: 'hexagon', cellSize: 8, gap: 0, states: HEALTH },
 				brief,
 				value: value(health(400, 9)),
 			}),
-			mosaic('roomy', 'Large, wide gap', {
+			grid('roomy', 'Large, wide gap', {
 				width: 'half',
 				options: { shape: 'hexagon', cellSize: 44, gap: 6, states: HEALTH },
 				brief,
 				value: value(health(14, 9)),
 			}),
-			mosaic('four', 'Four cells to a row', {
+			grid('four', 'Four cells to a row', {
 				note: 'Set in the field. Without it the width decides.',
 				width: 'half',
 				options: { shape: 'diamond', cellSize: 32, columns: 4, states: HEALTH },
 				brief,
 				value: value(health(16, 2)),
 			}),
-			mosaic('triangles', 'Triangles, no gap', {
+			grid('triangles', 'Triangles, no gap', {
 				width: 'half',
 				options: { shape: 'triangle', cellSize: 28, gap: 0, states: HEALTH },
 				brief,
@@ -240,19 +316,20 @@ export default collection('demo_mosaic', {
 			...[
 				['square', 'Squares'],
 				['hexagon', 'Hexagons'],
+				['flat-hexagon', 'Flat Hexagons'],
 				['circle', 'Circles'],
 				['triangle', 'Triangles'],
 				['diamond', 'Diamonds'],
-				['rounded', 'Rounded squares'],
+				['rounded', 'Rounded Squares'],
 			].map(([shape, name]) =>
-				mosaic(`pattern_${shape}`, name, {
+				grid(`pattern_${shape.replace('-', '_')}`, name, {
 					width: 'half',
 					options: { shape, cellSize: 36, gap: 4, states: PATTERNS },
 					brief,
 					value: value(patterns(15)),
 				}),
 			),
-			mosaic('pattern_small', 'The patterns at 12 pixels', {
+			grid('pattern_small', 'The patterns at 12 pixels', {
 				note: 'A split, a dot and a hollow cell still read. Stripes run together below about 10 pixels.',
 				options: { shape: 'rounded', cellSize: 12, states: PATTERNS },
 				brief,
@@ -261,7 +338,7 @@ export default collection('demo_mosaic', {
 		]),
 
 		group('values', 'What a value can say', { icon: 'data_object', text: 'The format is in `docs/format.md` of the package.' }, [
-			mosaic('own', 'States of its own', {
+			grid('own', 'States of its own', {
 				note: 'The value changes "Down" of the field to stripes, and adds a state "Maintenance". Other items keep the field\'s states.',
 				width: 'half',
 				options: { shape: 'rounded', cellSize: 24, states: HEALTH },
@@ -273,15 +350,15 @@ export default collection('demo_mosaic', {
 					},
 				}),
 			}),
-			mosaic('cycle', 'A cycle of its own', {
-				note: 'The value lets a click step through "Healthy" and "Degraded" only. "Down" is set by whoever writes the value.',
+			grid('choices', 'Choices of its own', {
+				note: 'The value offers only "Healthy" and "Degraded" to the brush. "Down" is set by whoever writes the value.',
 				width: 'half',
 				options: { shape: 'rounded', cellSize: 24, states: HEALTH },
 				brief,
-				value: value(health(24, 12), { cycle: ['ok', 'warn'] }),
+				value: value(health(24, 12), { choices: ['ok', 'warn'] }),
 			}),
-			mosaic('inline', 'Cells written out', {
-				note: 'A cell with a colour of its own has no state: it is drawn, and a click leaves it alone.',
+			grid('inline', 'Cells written out', {
+				note: 'A cell with a colour of its own has no state: it is drawn, and the brush leaves it alone.',
 				width: 'half',
 				options: { shape: 'circle', cellSize: 24, gap: 4, states: HEALTH },
 				brief,
@@ -291,12 +368,12 @@ export default collection('demo_mosaic', {
 					{ color: '#6644FF', tip: 'Written out, in purple' },
 					{ color: { type: 'split', colors: ['#3399FF', '#FFA439'] }, tip: 'Written out, split' },
 					{ use: 'warn', tip: 'Degraded since Tuesday' },
-					'ok',
+					{ use: 'ok', scale: 0.5, tip: 'Healthy, at half its size' },
 					'down',
 					'ok',
 				]),
 			}),
-			mosaic('broken', 'A value which is not a mosaic', {
+			grid('broken', 'A value which is not a status grid', {
 				note: 'A value which does not follow the format is not drawn, and the notice names the place.',
 				options: { states: HEALTH },
 				brief,

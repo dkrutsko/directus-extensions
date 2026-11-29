@@ -1,5 +1,5 @@
-// The value of a mosaic: what a field stores, how it is read, and what a click writes back. No Vue, DOM or
-// Directus, so the unit tests run it in Node. docs/format.md describes the format for whoever writes a value.
+// The value of a status grid: what a field stores, how it is read, and what the brush and a drag write back. No
+// Vue, DOM or Directus, so the unit tests run it in Node. docs/format.md describes the format for whoever writes a value.
 
 export const VERSION = 1;
 
@@ -32,26 +32,30 @@ export interface Cell {
 	/** The name of the shared cell this one names, which is its state. `null` for a cell which is written out. */
 	state: string | null;
 	locked: boolean;
+	/** How large the cell is drawn within its place: from 0, which is nothing, to 1, which is all of it. */
+	scale: number;
 }
 
 export interface State {
 	name: string;
 	fill: Fill;
 	tip: string | null;
+	/** The scale a cell of this state has unless it sets its own. */
+	scale: number;
 }
 
-export interface Mosaic {
+export interface StatusGrid {
 	/** One entry per place, in reading order. `null` is a place which is left empty. */
 	cells: (Cell | null)[];
 	/** The cells of one row, where the value says so. */
 	columns: number | null;
 	/** Every shared cell: those of the field's options first, then those the value adds. */
 	states: State[];
-	/** The names a click steps through, in order. */
-	cycle: string[];
+	/** The names of the states the brush can be, in the order the selection wheel shows them. */
+	choices: string[];
 }
 
-export type Reading = { ok: true; mosaic: Mosaic | null } | { ok: false; message: string };
+export type Reading = { ok: true; grid: StatusGrid | null } | { ok: false; message: string };
 
 /** A shared cell as the options of a field give it, already in the form the value uses. */
 export interface Preset {
@@ -128,23 +132,30 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 		cell.locked = raw['locked'];
 	}
 
+	if (raw['scale'] === null) cell.scale = 1;
+	else if (raw['scale'] !== undefined) {
+		const scale = raw['scale'];
+		if (typeof scale !== 'number' || !(scale >= 0 && scale <= 1)) throw new Refusal(`${where}: "scale" must be a number from 0 to 1.`);
+		cell.scale = scale;
+	}
+
 	return cell;
 }
 
-const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null }, tip: null, locked: false };
+const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null }, tip: null, locked: false, scale: 1 };
 
 /**
  * Reads what a field holds into what is drawn.
  *
  * - `presets` are the shared cells of the field's options. The value's own `shared` is laid over them by name, so
  *   an item can change one, add one, or bring all of its own.
- * - A field which holds nothing draws `count` cells in the first state of the cycle, where the options give it
- *   both; without them there is nothing to draw, which is `mosaic: null`.
+ * - A field which holds nothing draws `count` cells in the first of the states, where the options give it
+ *   both; without them there is nothing to draw, which is `grid: null`.
  * - A value which does not follow the format is refused as a whole, with a message which names the place.
  */
 export function read(value: unknown, presets: Preset[] = [], count = 0): Reading {
 	try {
-		return { ok: true, mosaic: parse(value, presets, count) };
+		return { ok: true, grid: parse(value, presets, count) };
 	} catch (error) {
 		if (error instanceof Refusal) return { ok: false, message: error.message };
 		throw error;
@@ -163,7 +174,7 @@ function unwrap(value: unknown): unknown {
 	}
 }
 
-function parse(input: unknown, presets: Preset[], count: number): Mosaic | null {
+function parse(input: unknown, presets: Preset[], count: number): StatusGrid | null {
 	const value = unwrap(input);
 
 	let data: Record<string, unknown>;
@@ -171,7 +182,7 @@ function parse(input: unknown, presets: Preset[], count: number): Mosaic | null 
 	if (value === null || value === undefined) {
 		data = {};
 	} else {
-		if (!isRecord(value) || value['version'] !== VERSION) throw new Refusal(`The value is not a mosaic of version ${VERSION}.`);
+		if (!isRecord(value) || value['version'] !== VERSION) throw new Refusal(`The value is not a status grid of version ${VERSION}.`);
 		if (!isRecord(value['data'])) throw new Refusal('"data" must be an object.');
 		data = value['data'];
 	}
@@ -217,15 +228,15 @@ function parse(input: unknown, presets: Preset[], count: number): Mosaic | null 
 	const states: State[] = [];
 	for (const name of written.keys()) {
 		const cell = shared(name, `The shared cell "${cleanText(name)}"`, 0);
-		states.push({ name, fill: cell.fill, tip: cell.tip });
+		states.push({ name, fill: cell.fill, tip: cell.tip, scale: cell.scale });
 	}
 
-	let cycle = states.map((state) => state.name);
-	if (data['cycle'] !== undefined && data['cycle'] !== null) {
-		if (!Array.isArray(data['cycle'])) throw new Refusal('"cycle" must be a list of names of shared cells.');
+	let choices = states.map((state) => state.name);
+	if (data['choices'] !== undefined && data['choices'] !== null) {
+		if (!Array.isArray(data['choices'])) throw new Refusal('"choices" must be a list of names of shared cells.');
 
-		cycle = data['cycle'].map((name) => {
-			if (typeof name !== 'string' || !written.has(name)) throw new Refusal(`"cycle": there is no shared cell "${cleanText(String(name))}".`);
+		choices = data['choices'].map((name) => {
+			if (typeof name !== 'string' || !written.has(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(String(name))}".`);
 			return name;
 		});
 	}
@@ -240,11 +251,11 @@ function parse(input: unknown, presets: Preset[], count: number): Mosaic | null 
 	}
 
 	if (value === null || value === undefined) {
-		const first = cycle[0];
+		const first = choices[0] ?? states[0]?.name;
 		if (count < 1 || first === undefined) return null;
 
 		const cell: Cell = { ...shared(first, 'The first state', 0), state: first };
-		return { cells: Array.from({ length: Math.min(count, MAX_CELLS) }, () => cell), columns, states, cycle };
+		return { cells: Array.from({ length: Math.min(count, MAX_CELLS) }, () => cell), columns, states, choices };
 	}
 
 	if (!Array.isArray(data['cells'])) throw new Refusal('"cells" must be a list.');
@@ -263,27 +274,14 @@ function parse(input: unknown, presets: Preset[], count: number): Mosaic | null 
 		return { ...readFields(raw, shared(name, where, 0), where), state: name };
 	});
 
-	return { cells, columns, states, cycle };
+	return { cells, columns, states, choices };
 }
 
 /**
- * What the field stores once the cell at `index` is in the state `name`, or `null` when that changes nothing. It
- * is what the selection wheel and the paintbrush write, and what a click writes through `cycled`.
- *
- * - Only a cell which names a shared cell has a state to change. A cell which is written out, a locked one and an
- *   empty place stay as they are.
- * - Only a state of the cycle can be given: what a click cannot reach, nothing else reaches either.
- * - Everything else in the value is kept as it was written: the other cells, the value's own shared cells, and
- *   whatever a writer keeps beside them. A cell which is an object keeps its other fields.
- * - A field which held nothing gets a value of all its cells, each by the name of its state.
- *
- * `mosaic` says which cells can change, and may be older than `input`: while a drag paints, every cell is written
- * onto the value the one before left, and whether a cell can change does not depend on its state.
+ * The value as a list of cells which one of them can be replaced in, or `null` where there is none to write to. A
+ * field which held nothing gets a value of all its cells, each by the name of its state.
  */
-export function assigned(input: unknown, mosaic: Mosaic, index: number, name: string): unknown {
-	const cell = mosaic.cells[index];
-	if (!cell || cell.locked || cell.state === null || !mosaic.cycle.includes(name)) return null;
-
+function writable(input: unknown, grid: StatusGrid): { value: Record<string, unknown>; data: Record<string, unknown>; cells: unknown[] } | null {
 	let value: unknown;
 	try {
 		value = unwrap(input);
@@ -292,45 +290,109 @@ export function assigned(input: unknown, mosaic: Mosaic, index: number, name: st
 	}
 
 	if (value === null || value === undefined) {
-		if (cell.state === name) return null;
-
-		const cells: unknown[] = mosaic.cells.map((entry) => entry?.state ?? null);
-		cells[index] = name;
-		return { version: VERSION, data: { cells } };
+		const cells: unknown[] = grid.cells.map((entry) => entry?.state ?? null);
+		return { value: { version: VERSION }, data: {}, cells };
 	}
 
 	if (!isRecord(value) || !isRecord(value['data']) || !Array.isArray(value['data']['cells'])) return null;
 
-	const cells = [...value['data']['cells']];
-	const raw: unknown = cells[index];
-	if ((isRecord(raw) ? raw['use'] : raw) === name) return null;
-
-	cells[index] = isRecord(raw) ? { ...raw, use: name } : name;
-
-	return { ...value, data: { ...value['data'], cells } };
+	return { value, data: value['data'], cells: [...value['data']['cells']] };
 }
 
 /**
- * What the field stores after a click on the cell at `index`: the value with that cell in the next state of the
- * cycle (`step` 1) or the one before (`step` -1), or `null` when the click changes nothing. A cell whose state is
- * not in the cycle goes to the first state of it, or the last when stepping back.
+ * What the field stores once the cell at `index` is in the state `name`, or `null` when that changes nothing. It
+ * is what the brush writes, with a click and with a drag.
+ *
+ * - Only a cell which names a shared cell has a state to change. A cell which is written out, a locked one and an
+ *   empty place stay as they are.
+ * - Only one of the choices can be given: what the selection wheel does not offer, nothing else gives either.
+ * - Everything else in the value is kept as it was written: the other cells, the value's own shared cells, and
+ *   whatever a writer keeps beside them. A cell which is an object keeps its other fields, its scale among them.
+ * - A field which held nothing gets a value of all its cells, each by the name of its state.
+ *
+ * `grid` says which cells can change, and may be older than `input`: while a drag paints, every cell is written
+ * onto the value the one before left, and whether a cell can change does not depend on its state.
  */
-export function cycled(input: unknown, mosaic: Mosaic, index: number, step: 1 | -1): unknown {
-	const cell = mosaic.cells[index];
-	if (!cell || cell.state === null || mosaic.cycle.length === 0) return null;
+export function assigned(input: unknown, grid: StatusGrid, index: number, name: string): unknown {
+	const cell = grid.cells[index];
+	if (!cell || cell.locked || cell.state === null || !grid.choices.includes(name)) return null;
 
-	const at = mosaic.cycle.indexOf(cell.state);
-	const size = mosaic.cycle.length;
-	const next = mosaic.cycle[at === -1 ? (step === 1 ? 0 : size - 1) : (at + step + size) % size] as string;
+	const target = writable(input, grid);
+	if (!target) return null;
 
-	return assigned(input, mosaic, index, next);
+	const raw: unknown = target.cells[index];
+	if ((isRecord(raw) ? raw['use'] : raw) === name) return null;
+
+	target.cells[index] = isRecord(raw) ? { ...raw, use: name } : name;
+
+	return { ...target.value, data: { ...target.data, cells: target.cells } };
+}
+
+/** How many pixels a drag covers, at a sensitivity of 1, to take a cell from nothing to its full size. */
+export const DRAG_LENGTH = 100;
+export const DEFAULT_SENSITIVITY = 1;
+/** How much finer a drag is while Shift is held. */
+const FINE = 0.1;
+/** How much a key changes the scale of a cell. */
+export const SCALE_STEP = 0.1;
+
+/**
+ * The scale of a cell after the pointer has moved by `movement` pixels up or to the right (negative: down or to
+ * the left). It stays from 0 to 1. It is kept from one movement to the next as it is, not as it was written, so a
+ * slow movement of less than a hundredth at a time still adds up.
+ */
+export function dragged(scale: number, movement: number, sensitivity: number, fine = false): number {
+	const from = Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 1;
+	const moved = from + (movement / DRAG_LENGTH) * sensitivity * (fine ? FINE : 1);
+
+	return Number.isFinite(moved) ? Math.min(1, Math.max(0, moved)) : from;
+}
+
+/**
+ * What the field stores once the cell at `index` is drawn at `scale`, or `null` when that changes nothing. It is
+ * what a drag on a cell writes where the cells can be resized, and the plus and the minus key.
+ *
+ * - Any cell can be resized but a locked one and an empty place: a cell which is written out has no state, but
+ *   it has a size.
+ * - The scale is written in hundredths, from 0 to 1.
+ * - A cell which was only a name becomes an object which uses that name. A cell whose scale is what it would be
+ *   without one of its own (that of its state, or 1) does not keep one, and goes back to being a name where
+ *   nothing else is left in it.
+ * - Everything else in the value is kept as it was written, as `assigned` keeps it, and `grid` may be older than
+ *   `input` in the same way.
+ */
+export function scaled(input: unknown, grid: StatusGrid, index: number, scale: number): unknown {
+	const cell = grid.cells[index];
+	if (!cell || cell.locked || !Number.isFinite(scale)) return null;
+
+	const target = writable(input, grid);
+	if (!target) return null;
+
+	const raw: unknown = target.cells[index];
+	const name = isRecord(raw) ? raw['use'] : raw;
+	const own = isRecord(raw) && typeof raw['scale'] === 'number' ? raw['scale'] : null;
+	const inherited = typeof name === 'string' ? (grid.states.find((state) => state.name === name)?.scale ?? 1) : 1;
+	const next = Math.round(Math.min(1, Math.max(0, scale)) * 100) / 100;
+
+	if (next === (own ?? inherited)) return null;
+	if (!isRecord(raw) && typeof raw !== 'string') return null;
+
+	if (next !== inherited) {
+		target.cells[index] = isRecord(raw) ? { ...raw, scale: next } : { use: raw, scale: next };
+	} else if (isRecord(raw)) {
+		const { scale: _dropped, ...rest } = raw;
+		const keys = Object.keys(rest);
+		target.cells[index] = keys.length === 1 && keys[0] === 'use' && typeof rest['use'] === 'string' ? rest['use'] : rest;
+	}
+
+	return { ...target.value, data: { ...target.data, cells: target.cells } };
 }
 
 /** How many cells are in each state, by name. */
-export function tally(mosaic: Mosaic): Map<string, number> {
+export function tally(grid: StatusGrid): Map<string, number> {
 	const counts = new Map<string, number>();
 
-	for (const cell of mosaic.cells) {
+	for (const cell of grid.cells) {
 		if (cell && cell.state !== null) counts.set(cell.state, (counts.get(cell.state) ?? 0) + 1);
 	}
 

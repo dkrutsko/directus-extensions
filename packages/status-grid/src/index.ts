@@ -2,17 +2,18 @@ import { defineInterface } from '@directus/extensions-sdk';
 import InterfaceComponent from './interface.vue';
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Shape } from './layout';
-import { MAX_CELLS, MAX_COLUMNS, PATTERNS } from './mosaic';
-import type { Pattern } from './mosaic';
+import { DEFAULT_SENSITIVITY, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, PATTERNS } from './grid';
+import type { Pattern } from './grid';
 import { DEFAULT_GAP, DEFAULT_SHAPE, DEFAULT_SIZE, MAX_GAP, MAX_SIZE, MIN_SIZE } from './options';
 
 // What the form calls each choice. A record has to name every one of them, so a new one cannot be left without a
 // name here.
 const SHAPE_NAMES: Record<Shape, string> = {
 	square: 'Squares',
-	rounded: 'Rounded squares',
+	rounded: 'Rounded Squares',
 	circle: 'Circles',
 	hexagon: 'Hexagons',
+	'flat-hexagon': 'Flat Hexagons',
 	triangle: 'Triangles',
 	diamond: 'Diamonds',
 };
@@ -26,23 +27,24 @@ const PATTERN_NAMES: Record<Pattern, string> = {
 };
 
 /**
- * Mosaic
+ * Status Grid
  *
- * An interface for `json` fields. It draws the cells which the value lists as a cluster of small shapes, each in
- * the colours of its state, and a click moves a cell to the next state. The format of the value is declared in
- * mosaic.ts and described in docs/format.md; options.ts reads the options below for the component.
+ * An interface for `json` fields. It draws the cells which the value lists as a grid of small shapes, each in the
+ * colours of its state and at a size of its own. A state is picked as the brush and painted onto cells, and a drag
+ * resizes a cell. The format of the value is declared in grid.ts and described in docs/format.md; options.ts reads
+ * the options below for the component.
  *
- * There is no option which turns the editing off: a field which is only a reading is a read-only field, which the
- * field's own settings make it.
+ * Two options say what can be changed by hand, the states (`paint`) and the sizes (`resize`). A field which is only
+ * a reading is a read-only field, which the field's own settings make it.
  *
  * The id and the option keys are stored in the schema of every project which uses the interface: never rename
  * them. Two keys are longer than they might be, `cellSize` and `cellCount`, because the form passes its own `width`,
  * `type` and `length` to every interface under those names.
  */
 export default defineInterface({
-	id: 'mosaic',
-	name: 'Mosaic',
-	description: 'A cluster of small shapes, each in one of a set of states, which a click moves to the next state',
+	id: 'status-grid',
+	name: 'Status Grid',
+	description: 'A grid of small shapes, each in one of a set of states and at a size of its own, painted with a brush',
 	icon: 'grid_view',
 	component: InterfaceComponent,
 	types: ['json'],
@@ -68,7 +70,7 @@ export default defineInterface({
 				interface: 'boolean',
 				options: { label: 'Shift every second row' },
 				note: 'Squares are laid like bricks, circles are packed like a honeycomb.',
-				// Hexagons, triangles and diamonds have one arrangement. The rule looks at the form's own
+				// Hexagons of both kinds, triangles and diamonds have one arrangement. The rule looks at the form's own
 				// `shape`, which is the default above while the key was never stored.
 				hidden: true,
 				conditions: [{ name: 'A shape which can stand both ways', rule: { shape: { _in: [...STAGGERABLE] } }, hidden: false }],
@@ -118,7 +120,7 @@ export default defineInterface({
 				width: 'half',
 				interface: 'input',
 				options: { min: 0, max: MAX_CELLS, placeholder: '0' },
-				note: 'A field without a value draws this many cells in the first state, and the first click stores them.',
+				note: 'A field without a value draws this many cells in the first state, and the first change stores them.',
 			},
 		},
 		{
@@ -128,7 +130,7 @@ export default defineInterface({
 			meta: {
 				width: 'full',
 				interface: 'list',
-				note: 'The states every item starts with, in the order a click steps through them. A value can change them or add its own.',
+				note: 'The states every item starts with, in the order the selection wheel shows them. A value can change them or add its own.',
 				options: {
 					template: '{{ name }}',
 					addLabel: 'Add a state',
@@ -188,28 +190,16 @@ export default defineInterface({
 			},
 		},
 		{
-			field: 'wheel',
-			name: 'Selection Wheel',
+			field: 'paint',
+			name: 'Paint States',
 			type: 'boolean',
 			meta: {
 				width: 'half',
 				interface: 'boolean',
-				options: { label: 'A long press opens the brushes' },
-				note: 'Holding the pointer down on the cells, or a right click, shows every state to pick as the brush. A click then gives a cell that state. A right click, or the middle of the wheel, puts the brush away.',
+				options: { label: 'The states of the cells can be changed' },
+				note: 'A right click or a long press on the cells shows every state to pick as the brush. A click or a drag then paints cells with it. A right click puts the brush away.',
 			},
 			schema: { default_value: true },
-		},
-		{
-			field: 'paint',
-			name: 'Paint',
-			type: 'boolean',
-			meta: {
-				width: 'half',
-				interface: 'boolean',
-				options: { label: 'A drag paints the cells it passes' },
-				note: 'With a brush, a drag paints with it. Without one, a drag gives the state of the cell it began on to every cell it crosses.',
-			},
-			schema: { default_value: false },
 		},
 		{
 			field: 'legend',
@@ -221,6 +211,31 @@ export default defineInterface({
 				options: { label: 'List the states under the cells' },
 			},
 			schema: { default_value: true },
+		},
+		{
+			field: 'resize',
+			name: 'Resize Cells',
+			type: 'boolean',
+			meta: {
+				width: 'half',
+				interface: 'boolean',
+				options: { label: 'The sizes of the cells can be changed' },
+				note: 'Without a brush, a drag from a cell up or to the right makes it larger, and one down or to the left makes it smaller.',
+			},
+			schema: { default_value: false },
+		},
+		{
+			field: 'sensitivity',
+			name: 'Sensitivity',
+			type: 'float',
+			meta: {
+				width: 'half',
+				interface: 'input',
+				options: { placeholder: String(DEFAULT_SENSITIVITY), min: 0 },
+				note: `At 1, a drag of ${DRAG_LENGTH} pixels takes a cell from nothing to its full size. Shift: ten times finer.`,
+				hidden: true,
+				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
+			},
 		},
 	],
 });

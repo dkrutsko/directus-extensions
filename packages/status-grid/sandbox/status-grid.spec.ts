@@ -1,0 +1,486 @@
+// Browser tests of the Status Grid interface in the sandbox Directus (see ../../../sandbox/README.md).
+import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
+
+// The page of a test, as the fixture's own helper takes it.
+type Page = Parameters<typeof openItem>[0];
+
+const COLLECTION = 'sandbox_status_grid';
+
+const STATES = [
+	{ name: 'ok', label: 'Healthy', color: '#2ECDA7' },
+	{ name: 'warn', label: 'Degraded', color: '#FFA439', pattern: 'stripes', accent: '#172940' },
+	{ name: 'down', label: 'Down', color: '#E35169' },
+];
+
+const grid = (field: string, options: object, meta: object = {}) => ({
+	field,
+	type: 'json',
+	schema: {},
+	meta: { interface: 'status-grid', special: ['cast-json'], options: { states: STATES, ...options }, ...meta },
+});
+
+let id: number;
+
+test.beforeAll(async ({ api }) => {
+	await api.drop(COLLECTION);
+
+	await api.post('/collections', {
+		collection: COLLECTION,
+		meta: { icon: 'grid_view' },
+		schema: {},
+		fields: [
+			{ field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } },
+			grid('cells', { shape: 'hexagon' }),
+			grid('fresh', { shape: 'circle', cellCount: 6 }),
+			grid('both', {}),
+			grid('plain', { paint: false }),
+			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
+			grid('flat', { shape: 'flat-hexagon', cellSize: 30, columns: 3 }),
+			grid('fixed', {}, { readonly: true }),
+			grid('broken', {}),
+		],
+	});
+
+	id = (
+		await api.post(`/items/${COLLECTION}`, {
+			cells: { version: 1, stamp: 'kept', data: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } },
+			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
+			fixed: { version: 1, data: { cells: ['ok', 'down'] } },
+			broken: { version: 1, data: { cells: ['nope'] } },
+		})
+	).id;
+});
+
+// Opens the item and waits until the form has come to rest: a wheel and a tooltip go when the page scrolls, as it
+// does while a form which has just opened is still laid out.
+async function open(page: Page) {
+	await openItem(page, COLLECTION, id);
+	await page.waitForLoadState('networkidle');
+}
+
+const field = (page: Page, name: string) => page.locator(`main .field[data-field="${name}"] .status-grid`);
+const cell = (page: Page, name: string, index: number) => field(page, name).locator(`.sg-cell[data-index="${index}"]`);
+const wheel = (page: Page) => page.getByRole('menu', { name: /: the brush$/ });
+const legend = (page: Page, name: string) => field(page, name).locator('.sg-legend li');
+const key = (page: Page, name: string, label: string) => field(page, name).locator('button.sg-key', { hasText: label });
+
+// Where a cell is in the window: its middle. The pointer is put on the cell first, which waits until the cell is
+// what a press there would hit: right after the page opens, the app's own veil is still fading over the form.
+async function middle(page: Page, name: string, index: number) {
+	const target = cell(page, name, index);
+	await target.hover();
+	const box = await target.boundingBox();
+	if (!box) throw new Error(`cell ${index} of ${name} is not drawn`);
+	return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test('draws a cell for every entry which is not empty, and a legend with the count of each state', async ({ page }) => {
+	await open(page);
+
+	const cells = field(page, 'cells');
+	await expect(cells.locator('.sg-cell')).toHaveCount(4);
+	await expect(cells.locator('.sg-legend li')).toHaveText(['Healthy1', 'Degraded1', 'Down1']);
+	await expect(cells.getByRole('button', { name: 'Cell 4 of 5: Rack 4' })).toBeVisible();
+});
+
+test('a click changes nothing without a brush, and gives a cell the brush with one; the value is saved', async ({ page, api }) => {
+	await open(page);
+
+	// No brush: clicks, with Shift or without, are no change.
+	await cell(page, 'cells', 0).click();
+	await cell(page, 'cells', 1).click({ modifiers: ['Shift'] });
+	await expect(legend(page, 'cells')).toHaveText(['Healthy1', 'Degraded1', 'Down1']);
+	await expect(wheel(page)).toBeHidden();
+
+	await key(page, 'cells', 'Degraded').click();
+	await cell(page, 'cells', 0).click();
+	await cell(page, 'cells', 3).click();
+	// The last cell is written out, so it has no state to change. It says so (`aria-disabled`), and Playwright would
+	// wait for it to be enabled: the click is forced to prove that it changes nothing.
+	await cell(page, 'cells', 4).click({ force: true });
+	await expect(legend(page, 'cells')).toHaveText(['Healthy0', 'Degraded3', 'Down0']);
+	await page.keyboard.press('ControlOrMeta+s');
+
+	await expect
+		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells)
+		.toEqual({ version: 1, stamp: 'kept', data: { cells: ['warn', 'warn', null, { use: 'warn', tip: 'Rack 4' }, { color: '#6644FF' }] } });
+});
+
+test('the keys move between the cells, open the wheel where there is no brush, and paint with one', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { columns: 2, cells: ['ok', 'ok', 'ok', 'ok'] } } });
+	await open(page);
+
+	const cells = field(page, 'cells');
+	await cell(page, 'cells', 0).focus();
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowDown');
+	await expect(cell(page, 'cells', 3)).toBeFocused();
+	await expect(cells.locator('.sg-ring')).toBeVisible();
+
+	// Without a brush Enter opens the wheel, on its middle. The arrows go round, and Enter picks.
+	await page.keyboard.press('Enter');
+	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Down' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(wheel(page)).toBeHidden();
+	await expect(cell(page, 'cells', 3)).toBeFocused();
+
+	// With the brush Enter and Space paint.
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Home');
+	await page.keyboard.press('Space');
+	await page.keyboard.press('ControlOrMeta+s');
+
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(['down', 'ok', 'ok', 'down']);
+});
+
+test('an empty field draws the cells of its options, and the first cell which is painted stores them', async ({ page, api }) => {
+	await open(page);
+
+	await expect(field(page, 'fresh').locator('.sg-cell')).toHaveCount(6);
+
+	await key(page, 'fresh', 'Degraded').click();
+	await cell(page, 'fresh', 2).click();
+	await page.keyboard.press('ControlOrMeta+s');
+
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).fresh).toEqual({ version: 1, data: { cells: ['ok', 'ok', 'warn', 'ok', 'ok', 'ok'] } });
+});
+
+test('a long press opens the wheel, which waits for a click; a choice is the brush, and a click gives it to a cell', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } } });
+	await open(page);
+
+	const cells = field(page, 'cells');
+	const from = await middle(page, 'cells', 1);
+
+	// The press opens the wheel and changes nothing, and so does letting go: the pointer is free again.
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await expect(wheel(page)).toBeVisible();
+	await page.mouse.up();
+	await expect(wheel(page)).toBeVisible();
+	await expect(wheel(page).getByRole('menuitemradio')).toHaveCount(3);
+	await expect(legend(page, 'cells')).toHaveText(['Healthy6', 'Degraded0', 'Down0']);
+
+	await wheel(page).getByRole('menuitemradio', { name: 'Down' }).hover();
+	await expect(page.locator('.sg-wheel-label')).toHaveText('Down');
+	await wheel(page).getByRole('menuitemradio', { name: 'Down' }).click();
+	await expect(wheel(page)).toBeHidden();
+
+	// The legend shows the brush, and no cell has changed yet.
+	await expect(cells.locator('.sg-key.sg-picked')).toHaveText('Down0');
+	await expect(cells).toHaveClass(/sg-brush/);
+
+	// A click gives a cell the brush, and a second click on it changes nothing.
+	await cell(page, 'cells', 1).click();
+	await cell(page, 'cells', 1).click();
+	await cell(page, 'cells', 4).click();
+	await expect(legend(page, 'cells')).toHaveText(['Healthy4', 'Degraded0', 'Down2']);
+
+	// With a brush a long press still opens the wheel, between the cells too, with the brush marked. Its middle puts
+	// the brush away.
+	const frame = await cells.locator('.sg-frame').boundingBox();
+	const beside = { x: frame!.x + 420, y: frame!.y + 12 };
+
+	await page.mouse.move(beside.x, beside.y);
+	await page.mouse.down();
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Down' })).toHaveAttribute('aria-checked', 'true');
+	await page.mouse.up();
+	await wheel(page).getByRole('menuitem', { name: 'No brush' }).click();
+	await expect(wheel(page)).toBeHidden();
+	await expect(cells.locator('.sg-picked')).toHaveCount(0);
+
+	// With a brush a right click puts it away and opens nothing, on a cell and beside the cells.
+	await key(page, 'cells', 'Degraded').click();
+	await page.mouse.click(beside.x, beside.y, { button: 'right' });
+	await expect(cells.locator('.sg-picked')).toHaveCount(0);
+	await expect(wheel(page)).toBeHidden();
+
+	await key(page, 'cells', 'Degraded').click();
+	await cell(page, 'cells', 2).click({ button: 'right' });
+	await expect(cells.locator('.sg-picked')).toHaveCount(0);
+	await expect(wheel(page)).toBeHidden();
+
+	// So does Escape on a cell, which stays in the form: the page is still the item's.
+	await key(page, 'cells', 'Degraded').click();
+	await cell(page, 'cells', 0).click();
+	await page.keyboard.press('Escape');
+	await expect(cells.locator('.sg-picked')).toHaveCount(0);
+	await expect(legend(page, 'cells')).toHaveText(['Healthy3', 'Degraded1', 'Down2']);
+
+	// Without a brush a click is no change again.
+	await cell(page, 'cells', 1).click();
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(['warn', 'down', 'ok', 'ok', 'down', 'ok']);
+});
+
+test('the wheel closes as a menu does, and the keys and the legend pick the brush as well', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { cells: ['ok', 'ok', 'ok', { color: '#6644FF' }] } } });
+	await open(page);
+
+	const cells = field(page, 'cells');
+	const first = cell(page, 'cells', 0);
+
+	await first.click({ button: 'right' });
+	await expect(wheel(page)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(wheel(page)).toBeHidden();
+	await expect(first).toBeFocused();
+
+	// A click anywhere else closes it, and does nothing to what is there: the corner holds the logo, a link.
+	await first.click({ button: 'right' });
+	await page.mouse.click(5, 5);
+	await expect(wheel(page)).toBeHidden();
+	await expect(page).toHaveURL(new RegExp(`/content/${COLLECTION}/${id}$`));
+
+	// A right click on the cells beside an open wheel opens a new one there, with its animation: the old one is
+	// not moved, it is gone.
+	await first.click({ button: 'right' });
+	const old = await page.locator('.sg-wheel').elementHandle();
+	const before = await page.locator('.sg-wheel').boundingBox();
+	const frame = await cells.locator('.sg-frame').boundingBox();
+	await page.mouse.click(frame!.x + 400, frame!.y + 12, { button: 'right' });
+	await expect(wheel(page)).toBeVisible();
+	expect(await old!.evaluate((element) => element.isConnected)).toBe(false);
+	expect((await page.locator('.sg-wheel').boundingBox())!.x).toBeGreaterThan(before!.x);
+	expect(await page.locator('.sg-wheel').evaluate((element) => getComputedStyle(element).animationName)).not.toBe('none');
+
+	// So does a long press there: the open wheel is gone the moment the press begins, and a new one opens when the
+	// press has been held. Letting go leaves it open.
+	const second = await page.locator('.sg-wheel').elementHandle();
+	await page.mouse.move(frame!.x + 200, frame!.y + 12);
+	await page.mouse.down();
+	await expect(page.locator('.sg-wheel')).toBeHidden();
+	await expect(wheel(page)).toBeVisible();
+	expect(await second!.evaluate((element) => element.isConnected)).toBe(false);
+	await page.mouse.up();
+	await page.waitForTimeout(500);
+	await expect(wheel(page)).toBeVisible();
+
+	// A press beside the cells takes the wheel away at once too, and no long press brings one back there.
+	await page.mouse.move(5, 5);
+	await page.mouse.down();
+	await expect(page.locator('.sg-wheel')).toBeHidden();
+	await page.waitForTimeout(600);
+	await page.mouse.up();
+	await expect(page.locator('.sg-veil')).toHaveCount(0);
+	await expect(page).toHaveURL(new RegExp(`/content/${COLLECTION}/${id}$`));
+
+	// A right click beside the cells closes it as well.
+	await first.click({ button: 'right' });
+	await page.mouse.click(5, 5, { button: 'right' });
+	await expect(wheel(page)).toBeHidden();
+	await expect(legend(page, 'cells')).toHaveText(['Healthy3', 'Degraded0', 'Down0']);
+
+	// The keys: Alt with Down opens it on the middle, the arrows go round, Enter picks, and Enter gives the brush.
+	await first.focus();
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Degraded' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(wheel(page)).toBeHidden();
+	await expect(first).toBeFocused();
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('Space');
+	await expect(legend(page, 'cells')).toHaveText(['Healthy1', 'Degraded2', 'Down0']);
+
+	// The legend: a click on the brush puts it away, a click on another state takes that one.
+	await cells.locator('.sg-key.sg-picked').click();
+	await expect(cells.locator('.sg-picked')).toHaveCount(0);
+	await key(page, 'cells', 'Down').click();
+	await cell(page, 'cells', 2).click();
+	await expect(legend(page, 'cells')).toHaveText(['Healthy0', 'Degraded2', 'Down1']);
+
+	// A cell which is written out has no state: the brush leaves it alone.
+	await cell(page, 'cells', 3).click({ force: true });
+	await expect(cells.locator('.sg-cell')).toHaveCount(4);
+	await expect(legend(page, 'cells')).toHaveText(['Healthy0', 'Degraded2', 'Down1']);
+});
+
+test('a drag paints the cells it crosses with the brush, and changes nothing without one', async ({ page, api }) => {
+	const start = ['down', 'ok', 'ok', 'ok', { use: 'ok', locked: true }, 'ok', null, 'ok'];
+	const value = { version: 1, data: { columns: 8, cells: start } };
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: value, both: value });
+	await open(page);
+
+	const drag = async (name: string, from: number, to: number) => {
+		const begin = await middle(page, name, from);
+		const end = await middle(page, name, to);
+
+		await page.mouse.move(begin.x, begin.y);
+		await page.mouse.down();
+		await page.mouse.move(end.x, end.y, { steps: 4 });
+		await page.mouse.up();
+	};
+
+	// Without a brush a drag is no change, and no long press either.
+	await drag('cells', 0, 7);
+	await expect(legend(page, 'cells')).toHaveText(['Healthy6', 'Degraded0', 'Down1']);
+	await expect(wheel(page)).toBeHidden();
+
+	// With a brush the drag paints with it, the first cell included. The locked cell and the empty place are passed
+	// over.
+	await key(page, 'both', 'Degraded').click();
+	await drag('both', 0, 7);
+	await expect(legend(page, 'both')).toHaveText(['Healthy1', 'Degraded6', 'Down0']);
+
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect
+		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).both.data.cells)
+		.toEqual(['warn', 'warn', 'warn', 'warn', { use: 'ok', locked: true }, 'warn', null, 'warn']);
+	expect((await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(start);
+});
+
+test('a drag resizes a cell where the option is on, the keys do too, and with a brush the drag paints', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { sizes: { version: 1, data: { cells: ['ok', 'ok', { use: 'ok', locked: true }, 'ok'] } } });
+	await open(page);
+
+	const sizes = field(page, 'sizes');
+
+	// The pointer moves in equal steps. The first one leaves the place the press began on, which does not count;
+	// the others resize by a hundredth for every pixel, at the sensitivity of 1.
+	const pull = async (index: number, x: number, y: number, steps: number) => {
+		const from = await middle(page, 'sizes', index);
+
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		await page.mouse.move(from.x + x, from.y + y, { steps });
+		await page.mouse.up();
+	};
+
+	// To the left by 60 in five steps: 48 count, so the cell is at 0.52. It is drawn as a look within its place.
+	await pull(0, -60, 0, 5);
+	await expect(sizes.locator('.sg-look')).toHaveCount(1);
+	await expect(sizes.locator('.sg-look')).toHaveAttribute('transform', /scale\(0\.52\)$/);
+	await expect(sizes.getByRole('button', { name: 'Cell 1 of 4: Healthy, 52%' })).toBeVisible();
+
+	// Down by 30 in three steps: 20 count. Up from the full size is no change, and a locked cell is not resized.
+	await pull(1, 0, 30, 3);
+	await pull(3, 0, -40, 4);
+	await pull(2, -60, 0, 5);
+	await expect(sizes.locator('.sg-look')).toHaveCount(2);
+	await expect(wheel(page)).toBeHidden();
+
+	// The place of a smaller cell still takes the pointer: a second drag from its middle, up, makes it larger.
+	await pull(1, 0, -20, 2);
+
+	// The plus and the minus key resize the cell which has the focus, by a tenth.
+	await cell(page, 'sizes', 0).focus();
+	await page.keyboard.press('+');
+	await page.keyboard.press('-');
+	await page.keyboard.press('-');
+
+	// With a brush a drag paints, and resizes nothing.
+	await key(page, 'sizes', 'Down').click();
+	const begin = await middle(page, 'sizes', 0);
+	const end = await middle(page, 'sizes', 1);
+	await page.mouse.move(begin.x, begin.y);
+	await page.mouse.down();
+	await page.mouse.move(end.x, end.y, { steps: 4 });
+	await page.mouse.up();
+	await expect(legend(page, 'sizes')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
+
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect
+		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).sizes.data.cells)
+		.toEqual([{ use: 'down', scale: 0.42 }, { use: 'down', scale: 0.9 }, { use: 'ok', locked: true }, 'ok']);
+});
+
+test('a cell shows its own tooltip at once, and only where it has a text', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } } });
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+
+	// No tooltip of the browser: a cell has no title.
+	await expect(field(page, 'cells').locator('title')).toHaveCount(0);
+
+	await cell(page, 'cells', 3).hover();
+	await expect(tip).toHaveText('Rack 4');
+	// The build gives the name of the animation an ending of its own.
+	expect(await tip.evaluate((element) => getComputedStyle(element).animationName)).toMatch(/^sg-tip-(?!below)/);
+
+	// It stands above its cell.
+	const box = await tip.boundingBox();
+	const under = await cell(page, 'cells', 3).boundingBox();
+	expect(box!.y + box!.height).toBeLessThanOrEqual(under!.y);
+
+	// Another cell has another tooltip, a new element, so the animation plays again.
+	const old = await tip.elementHandle();
+	await cell(page, 'cells', 0).hover();
+	await expect(tip).toHaveText('Healthy');
+	expect(await old!.evaluate((element) => element.isConnected)).toBe(false);
+
+	// A cell without a text has none, and neither has the room beside the cells.
+	await cell(page, 'cells', 4).hover({ force: true });
+	await expect(tip).toHaveCount(0);
+	await cell(page, 'cells', 1).hover();
+	await expect(tip).toHaveText('Degraded');
+	await legend(page, 'cells').first().hover();
+	await expect(tip).toHaveCount(0);
+
+	// A press takes it away.
+	await cell(page, 'cells', 1).hover();
+	await expect(tip).toHaveCount(1);
+	await page.mouse.down();
+	await expect(tip).toHaveCount(0);
+	await page.mouse.up();
+
+	// A read-only field has tooltips as well.
+	await cell(page, 'fixed', 1).hover();
+	await expect(tip).toHaveText('Down');
+});
+
+test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {
+	await open(page);
+
+	const boxes = await Promise.all([0, 1, 2, 3].map(async (index) => (await cell(page, 'flat', index).boundingBox())!));
+	const [first, second, third, fourth] = boxes as [(typeof boxes)[0], (typeof boxes)[0], (typeof boxes)[0], (typeof boxes)[0]];
+
+	// 30 wide between two corners, and lower than wide: the flat sides are at the top and the bottom.
+	expect(first.width).toBeCloseTo(30, 0);
+	expect(first.height).toBeCloseTo(25.98, 0);
+
+	expect(second.y - first.y).toBeCloseTo((25.98 + 2) / 2, 0);
+	expect(third.y).toBeCloseTo(first.y, 0);
+	expect(fourth.x).toBeCloseTo(first.x, 0);
+	expect(fourth.y - first.y).toBeCloseTo(25.98 + 2, 0);
+});
+
+test('a field which is not painted takes no brush', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { plain: { version: 1, data: { cells: ['ok', 'ok'] } } });
+	await open(page);
+
+	const at = await middle(page, 'plain', 1);
+	await page.mouse.move(at.x, at.y);
+	await page.mouse.down();
+	await page.waitForTimeout(700);
+	await page.mouse.up();
+
+	await expect(wheel(page)).toBeHidden();
+	await expect(legend(page, 'plain')).toHaveText(['Healthy2', 'Degraded0', 'Down0']);
+
+	// No brush: the legend is only a legend, and the cells are a picture.
+	await expect(field(page, 'plain').locator('button.sg-key')).toHaveCount(0);
+	await expect(field(page, 'plain').locator('.sg-cell[tabindex]')).toHaveCount(0);
+});
+
+test('a read-only field is a picture which takes no click, and a value which is not a status grid is a notice', async ({ page }) => {
+	await open(page);
+
+	const fixed = field(page, 'fixed');
+	await expect(fixed.getByRole('img', { name: 'Fixed: 2 cells. 1 Healthy, 1 Down' })).toBeVisible();
+	await cell(page, 'fixed', 0).click();
+	await cell(page, 'fixed', 0).click({ button: 'right' });
+	await expect(wheel(page)).toBeHidden();
+	await expect(fixed.locator('.sg-legend li')).toHaveText(['Healthy1', 'Degraded0', 'Down1']);
+	await expect(fixed.locator('.sg-cell[tabindex]')).toHaveCount(0);
+
+	await expect(field(page, 'broken')).toHaveText('Cell 1: there is no shared cell "nope".');
+});

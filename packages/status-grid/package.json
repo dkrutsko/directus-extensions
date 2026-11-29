@@ -1,18 +1,18 @@
 {
-  "name": "directus-extension-mosaic",
-  "description": "A cluster of small shapes for Directus, each in one of a set of states, which a click moves to the next state",
-  "version": "1.0.0",
+  "name": "directus-extension-status-grid",
+  "description": "A grid of small shapes for Directus, each in one of a set of states and at a size of its own, painted with a brush",
+  "version": "0.1.0",
   "license": "MIT",
   "author": {
     "name": "David Krutsko",
     "email": "dave@krutsko.net",
     "url": "https://krutsko.net"
   },
-  "homepage": "https://github.com/dkrutsko/directus-extensions/tree/main/packages/mosaic#readme",
+  "homepage": "https://github.com/dkrutsko/directus-extensions/tree/main/packages/status-grid#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dkrutsko/directus-extensions.git",
-    "directory": "packages/mosaic"
+    "directory": "packages/status-grid"
   },
   "bugs": {
     "url": "https://github.com/dkrutsko/directus-extensions/issues"
@@ -22,7 +22,7 @@
     "directus",
     "directus-extension",
     "directus-extension-interface",
-    "mosaic",
+    "status-grid",
     "status",
     "grid",
     "hexagon",
