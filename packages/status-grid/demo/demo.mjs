@@ -5,8 +5,8 @@ import { collection, field, group } from '../../../sandbox/demo/define.mjs';
 /** A JSON field on the Status Grid. */
 const grid = (key, name, spec) => field(key, name, { type: 'json', interface: 'status-grid', ...spec });
 
-/** A value of the format: the cells, and whatever else `data` takes. */
-const value = (cells, rest = {}) => ({ version: 1, data: { ...rest, cells } });
+/** A value of the format: the cells, and whatever else stands beside them. */
+const value = (cells, rest = {}) => ({ ...rest, cells });
 
 /** The same numbers on every build: a demo must not change from one run to the next. */
 function numbers(seed) {

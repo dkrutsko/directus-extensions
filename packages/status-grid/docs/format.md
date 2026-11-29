@@ -2,39 +2,25 @@
 
 This is the reference for whoever writes the value of a field which uses the **Status Grid** interface: a flow, a hook, a script that talks to the API, or a person with a JSON editor. The interface draws the cells it is given, in the order they are listed, and changes one only when someone paints over it or resizes it.
 
-The format has a version, currently `1`.
-
 ## At a glance
 
 ```json
 {
-	"version": 1,
-	"data": {
-		"shared": {
-			"ok": { "color": "#2ECDA7", "tip": "Healthy" },
-			"warn": { "color": "#FFA439", "tip": "Degraded" },
-			"down": { "color": { "type": "stripes", "colors": ["#E35169", "#7A1F30"] }, "tip": "Down" }
-		},
-		"columns": 4,
-		"cells": ["ok", "ok", "warn", null, { "use": "down", "tip": "Rack 4, since Tuesday" }, { "use": "ok", "scale": 50 }, { "color": "#6644FF" }]
-	}
+	"shared": {
+		"ok": { "color": "#2ECDA7", "tip": "Healthy" },
+		"warn": { "color": "#FFA439", "tip": "Degraded" },
+		"down": { "color": { "type": "stripes", "colors": ["#E35169", "#7A1F30"] }, "tip": "Down" }
+	},
+	"columns": 4,
+	"cells": ["ok", "ok", "warn", null, { "use": "down", "tip": "Rack 4, since Tuesday" }, { "use": "ok", "scale": 50 }, { "color": "#6644FF" }]
 }
 ```
 
 This draws seven places in rows of four: two green cells, an amber one, an empty place, a red striped one with a tooltip of its own, a green one at half its size and a purple one. Any of the three states can be picked as the brush and painted onto the cells which have a state. The purple cell has none, so the brush leaves it alone.
 
-## The wrapper
-
-A field without a status grid holds `null`. Any other value is an object with these fields:
-
-| Field | Value |
-|---|---|
-| `version` | Always the number `1`. |
-| `data` | The status grid: an object. |
-
-Any other field next to these is ignored and kept when a change by hand writes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
-
 ## The status grid
+
+A field without a status grid holds `null`. Any other value is the status grid itself: an object with these fields.
 
 | Field | Value |
 |---|---|
@@ -43,7 +29,7 @@ Any other field next to these is ignored and kept when a change by hand writes t
 | `columns` | Optional. The number of cells in a row, from 1 to 1,000. Without it the field's option decides, and without that the width of the form. |
 | `choices` | Optional. A list of names of shared cells: the states the selection wheel offers as the brush, in its order. Without it, every shared cell. A [reserved](#shared-cells) one is never offered, whether it is named here or not. |
 
-A status grid can have 10,000 cells. Other fields in `data` are ignored and kept.
+A status grid can have 10,000 cells. Any other field next to these is ignored and kept when a change by hand writes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
 
 ## Cells
 
@@ -205,7 +191,7 @@ A value's shared cell replaces the field's state of the same name as a whole, as
 
 ## What a change by hand writes
 
-The value as it was, with the one cell changed (a drag which paints changes one cell after the other). The brush is not in the value: it belongs to the form which is open. The wrapper's other fields, `shared`, `columns`, `choices` and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "version": 1, "data": { "cells": [...] } }` with every cell by the name of its state.
+The value as it was, with the one cell changed (a drag which paints changes one cell after the other). The brush is not in the value: it belongs to the form which is open. `shared`, `columns`, `choices`, the fields the format does not know and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "cells": [...] }` with every cell by the name of its state.
 
 - **The brush** writes the name of its state: over a string, or into the `use` of an object.
 - **A resize** writes `scale` on a step of the field, as a plain number: 0.3, not 0.30000000000000004. A cell which was a string becomes `{ "use": "ok", "scale": 50 }`. A scale which is what the cell would have anyway (that of its state, or the maximum) is not written: the field is taken out, and a cell which then holds nothing but `use` is a string again.

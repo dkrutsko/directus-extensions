@@ -1,8 +1,6 @@
 // The value of a status grid: what a field stores, how it is read, and what the brush and a drag write back. No
 // Vue, DOM or Directus, so the unit tests run it in Node. docs/format.md describes the format for whoever writes a value.
 
-export const VERSION = 1;
-
 export const PATTERNS = ['solid', 'split', 'dot', 'stripes', 'checker', 'hollow'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
@@ -289,9 +287,14 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	if (value === null || value === undefined) {
 		data = {};
 	} else {
-		if (!isRecord(value) || value['version'] !== VERSION) throw new Refusal(`The value is not a status grid of version ${VERSION}.`);
-		if (!isRecord(value['data'])) throw new Refusal('"data" must be an object.');
-		data = value['data'];
+		if (!isRecord(value)) throw new Refusal('The value must be an object which holds "cells".');
+
+		// An earlier draft wrapped the status grid in `version` and `data`: say so, where a value still has it.
+		if (value['cells'] === undefined && isRecord(value['data']) && Array.isArray(value['data']['cells'])) {
+			throw new Refusal('The value wraps its cells in "data": move what "data" holds up, so that the value itself holds "cells".');
+		}
+
+		data = value;
 	}
 
 	// The shared cells as they were written, by name, in the order which becomes the order of the states.
@@ -415,7 +418,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
  * The value as a list of cells which one of them can be replaced in, or `null` where there is none to write to. A
  * field which held nothing gets a value of all its cells, each by the name of its state.
  */
-function writable(input: unknown, grid: StatusGrid): { value: Record<string, unknown>; data: Record<string, unknown>; cells: unknown[] } | null {
+function writable(input: unknown, grid: StatusGrid): { data: Record<string, unknown>; cells: unknown[] } | null {
 	let value: unknown;
 	try {
 		value = unwrap(input);
@@ -425,12 +428,12 @@ function writable(input: unknown, grid: StatusGrid): { value: Record<string, unk
 
 	if (value === null || value === undefined) {
 		const cells: unknown[] = grid.cells.map((entry) => entry?.state ?? null);
-		return { value: { version: VERSION }, data: {}, cells };
+		return { data: {}, cells };
 	}
 
-	if (!isRecord(value) || !isRecord(value['data']) || !Array.isArray(value['data']['cells'])) return null;
+	if (!isRecord(value) || !Array.isArray(value['cells'])) return null;
 
-	return { value, data: value['data'], cells: [...value['data']['cells']] };
+	return { data: value, cells: [...value['cells']] };
 }
 
 /**
@@ -460,7 +463,7 @@ export function assigned(input: unknown, grid: StatusGrid, index: number, name: 
 
 	target.cells[index] = isRecord(raw) ? { ...raw, use: name } : name;
 
-	return { ...target.value, data: { ...target.data, cells: target.cells } };
+	return { ...target.data, cells: target.cells };
 }
 
 /** How many pixels a drag covers, at a sensitivity of 1, to take a cell from nothing to its full size. */
@@ -587,7 +590,7 @@ export function scaled(input: unknown, grid: StatusGrid, index: number, scale: n
 		target.cells[index] = keys.length === 1 && keys[0] === 'use' && typeof rest['use'] === 'string' ? rest['use'] : rest;
 	}
 
-	return { ...target.value, data: { ...target.data, cells: target.cells } };
+	return { ...target.data, cells: target.cells };
 }
 
 /** What follows the size of a cell where the options name nothing else, and the range is a percentage. */

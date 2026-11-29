@@ -8,7 +8,7 @@ const PRESETS: Preset[] = [
 	{ name: 'down', cell: { color: '#E35169', tip: 'Down' } },
 ];
 
-const value = (cells: unknown[], rest: Record<string, unknown> = {}) => ({ version: 1, data: { ...rest, cells } });
+const value = (cells: unknown[], rest: Record<string, unknown> = {}) => ({ ...rest, cells });
 
 function drawn(input: unknown, presets = PRESETS, count = 0): StatusGrid {
 	const reading = read(input, presets, count);
@@ -253,15 +253,32 @@ describe('read', () => {
 	});
 
 	it('ignores what the format does not know', () => {
-		const grid = drawn({ version: 1, stamp: 'x', data: { cells: [{ use: 'ok', weight: 3 }], extra: true } });
+		const grid = drawn({ stamp: 'x', cells: [{ use: 'ok', weight: 3 }], extra: true });
 		expect(grid.cells[0]?.state).toBe('ok');
 	});
 
+	it('says what to do with a value which still wraps its cells in "data"', () => {
+		const wrapped = 'The value wraps its cells in "data": move what "data" holds up, so that the value itself holds "cells".';
+
+		expect(refusal({ version: 1, data: { cells: ['ok'] } })).toBe(wrapped);
+		expect(refusal({ data: { cells: [] } })).toBe(wrapped);
+
+		// A value which holds cells of its own is read as it is, whatever else it holds.
+		expect(drawn({ version: 1, data: { cells: ['down'] }, cells: ['ok'] }).cells.map((cell) => cell?.state)).toEqual(['ok']);
+
+		// And neither change by hand writes into a value which is refused.
+		const old = { version: 1, data: { cells: ['ok'] } };
+		const grid = drawn(value(['ok']));
+		expect(assigned(old, grid, 0, 'down')).toBeNull();
+		expect(scaled(old, grid, 0, 50)).toBeNull();
+	});
+
 	it('refuses a value which is not the format, and names the place', () => {
-		expect(refusal([])).toBe('The value is not a status grid of version 1.');
-		expect(refusal({ version: 2, data: { cells: [] } })).toBe('The value is not a status grid of version 1.');
-		expect(refusal({ version: 1 })).toBe('"data" must be an object.');
-		expect(refusal({ version: 1, data: {} })).toBe('"cells" must be a list.');
+		expect(refusal([])).toBe('The value must be an object which holds "cells".');
+		expect(refusal(['ok'])).toBe('The value must be an object which holds "cells".');
+		expect(refusal(7)).toBe('The value must be an object which holds "cells".');
+		expect(refusal({})).toBe('"cells" must be a list.');
+		expect(refusal({ data: {} })).toBe('"cells" must be a list.');
 		expect(refusal(value(['ok', 'missing']))).toBe('Cell 2: there is no shared cell "missing".');
 		expect(refusal(value([7]))).toBe('Cell 1 must be the name of a shared cell, an object or null.');
 		expect(refusal(value([{ color: 'red' }]))).toBe('Cell 1: "red" is not a hex color or a theme variable.');
@@ -377,11 +394,11 @@ describe('assigned and what it keeps', () => {
 	});
 
 	it('keeps everything else of the value as it was written', () => {
-		const input = { version: 1, stamp: 'kept', data: { columns: 2, shared: { fix: { color: '#000' } }, cells: ['ok', null, { color: '#111' }] } };
+		const input = { stamp: 'kept', columns: 2, shared: { fix: { color: '#000' } }, cells: ['ok', null, { color: '#111' }] };
 		const output = give(input, 0, 'warn');
 
-		expect(output).toEqual({ version: 1, stamp: 'kept', data: { columns: 2, shared: { fix: { color: '#000' } }, cells: ['warn', null, { color: '#111' }] } });
-		expect(input.data.cells[0]).toBe('ok');
+		expect(output).toEqual({ stamp: 'kept', columns: 2, shared: { fix: { color: '#000' } }, cells: ['warn', null, { color: '#111' }] });
+		expect(input.cells[0]).toBe('ok');
 	});
 
 	it('stores an object for a value which arrived as text', () => {
@@ -670,15 +687,15 @@ describe('scaled', () => {
 	});
 
 	it('stores every cell of an empty field with the first one which is resized', () => {
-		expect(size(null, 1, 50, undefined, {}, PRESETS, 3)).toEqual({ version: 1, data: { cells: ['ok', { use: 'ok', scale: 50 }, 'ok'] } });
+		expect(size(null, 1, 50, undefined, {}, PRESETS, 3)).toEqual({ cells: ['ok', { use: 'ok', scale: 50 }, 'ok'] });
 	});
 
 	it('resizes onto the value the movement before left, and keeps the rest of the value', () => {
-		const input = { version: 1, stamp: 'kept', data: { columns: 2, cells: ['ok', 'ok'] } };
+		const input = { stamp: 'kept', columns: 2, cells: ['ok', 'ok'] };
 		const grid = drawn(input);
 		const once = scaled(input, grid, 0, 80);
 
-		expect(scaled(once, grid, 0, 60)).toEqual({ version: 1, stamp: 'kept', data: { columns: 2, cells: [{ use: 'ok', scale: 60 }, 'ok'] } });
+		expect(scaled(once, grid, 0, 60)).toEqual({ stamp: 'kept', columns: 2, cells: [{ use: 'ok', scale: 60 }, 'ok'] });
 	});
 });
 
@@ -728,7 +745,7 @@ describe('scaled within limits', () => {
 
 describe('seeThrough', () => {
 	const fill = (color: unknown) => {
-		const reading = read({ version: 1, data: { cells: [{ color }] } });
+		const reading = read({ cells: [{ color }] });
 		if (!reading.ok || !reading.grid) throw new Error('not read');
 		return reading.grid.cells[0]!.fill;
 	};

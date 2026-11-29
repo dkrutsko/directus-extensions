@@ -78,36 +78,24 @@ test.beforeAll(async ({ api }) => {
 
 	id = (
 		await api.post(`/items/${COLLECTION}`, {
-			cells: { version: 1, stamp: 'kept', data: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } },
-			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
-			kept: { version: 1, data: { cells: ['ok', 'lost', 'ok'] } },
-			quiet: { version: 1, data: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] } },
-			ranged: {
-				version: 1,
-				data: { cells: ['held', { use: 'held', scale: 320 }, { use: 'held', scale: 95 }, { use: 'ok', scale: 95 }, { use: 'held', minScale: 320, maxScale: 320 }] },
-			},
+			cells: { stamp: 'kept', cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] },
+			flat: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] },
+			kept: { cells: ['ok', 'lost', 'ok'] },
+			quiet: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] },
+			ranged: { cells: ['held', { use: 'held', scale: 320 }, { use: 'held', scale: 95 }, { use: 'ok', scale: 95 }, { use: 'held', minScale: 320, maxScale: 320 }] },
 			backed: {
-				version: 1,
-				data: {
-					cells: ['ok', { use: 'ok', scale: 50 }, { use: 'lit', scale: 50 }, { use: 'ok', scale: 50, background: '#112233' }, { use: 'ok', scale: 50, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 50 }, { color: { type: 'hollow', colors: '#6644FF' } }, { color: '#6644FF80' }],
-				},
+				cells: ['ok', { use: 'ok', scale: 50 }, { use: 'lit', scale: 50 }, { use: 'ok', scale: 50, background: '#112233' }, { use: 'ok', scale: 50, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 50 }, { color: { type: 'hollow', colors: '#6644FF' } }, { color: '#6644FF80' }],
 			},
-			seven: { version: 1, data: { cells: ['s1', 's2', 's3'] } },
+			seven: { cells: ['s1', 's2', 's3'] },
 			many: {
-				version: 1,
-				data: {
-					shared: Object.fromEntries(Array.from({ length: 23 }, (_, index) => [`n${index + 1}`, { color: index % 2 === 0 ? '#2ECDA7' : '#6644FF', tip: `Number ${index + 1}` }])),
-					cells: ['n1', 'n2', 'n3'],
-				},
+				shared: Object.fromEntries(Array.from({ length: 23 }, (_, index) => [`n${index + 1}`, { color: index % 2 === 0 ? '#2ECDA7' : '#6644FF', tip: `Number ${index + 1}` }])),
+				cells: ['n1', 'n2', 'n3'],
 			},
 			looks: {
-				version: 1,
-				data: {
-					cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }, { color: { type: 'checker', colors: '#6644FF' } }],
-				},
+				cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }, { color: { type: 'checker', colors: '#6644FF' } }],
 			},
-			fixed: { version: 1, data: { cells: ['ok', 'down'] } },
-			broken: { version: 1, data: { cells: ['nope'] } },
+			fixed: { cells: ['ok', 'down'] },
+			broken: { cells: ['nope'] },
 		})
 	).id;
 });
@@ -164,11 +152,11 @@ test('a click changes nothing without a brush, and gives a cell the brush with o
 
 	await expect
 		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells)
-		.toEqual({ version: 1, stamp: 'kept', data: { cells: ['warn', 'warn', null, { use: 'warn', tip: 'Rack 4' }, { color: '#6644FF' }] } });
+		.toEqual({ stamp: 'kept', cells: ['warn', 'warn', null, { use: 'warn', tip: 'Rack 4' }, { color: '#6644FF' }] });
 });
 
 test('the keys move between the cells, open the wheel where there is no brush, and paint with one', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { columns: 2, cells: ['ok', 'ok', 'ok', 'ok'] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { columns: 2, cells: ['ok', 'ok', 'ok', 'ok'] } });
 	await open(page);
 
 	const cells = field(page, 'cells');
@@ -201,7 +189,7 @@ test('the keys move between the cells, open the wheel where there is no brush, a
 	await page.keyboard.press('Space');
 	await page.keyboard.press('ControlOrMeta+s');
 
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(['down', 'ok', 'ok', 'down']);
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.cells).toEqual(['down', 'ok', 'ok', 'down']);
 });
 
 test('an empty field draws the cells of its options, and the first cell which is painted stores them', async ({ page, api }) => {
@@ -213,11 +201,11 @@ test('an empty field draws the cells of its options, and the first cell which is
 	await cell(page, 'fresh', 2).click();
 	await page.keyboard.press('ControlOrMeta+s');
 
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).fresh).toEqual({ version: 1, data: { cells: ['ok', 'ok', 'warn', 'ok', 'ok', 'ok'] } });
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).fresh).toEqual({ cells: ['ok', 'ok', 'warn', 'ok', 'ok', 'ok'] });
 });
 
 test('a long press opens the wheel, which waits for a click; a choice is the brush, and a click gives it to a cell', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } });
 	await open(page);
 
 	const cells = field(page, 'cells');
@@ -281,11 +269,11 @@ test('a long press opens the wheel, which waits for a click; a choice is the bru
 	// Without a brush a click is no change again.
 	await cell(page, 'cells', 1).click();
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(['warn', 'down', 'ok', 'ok', 'down', 'ok']);
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.cells).toEqual(['warn', 'down', 'ok', 'ok', 'down', 'ok']);
 });
 
 test('the wheel closes as a menu does, and the keys and the legend pick the brush as well', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { cells: ['ok', 'ok', 'ok', { color: '#6644FF' }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { cells: ['ok', 'ok', 'ok', { color: '#6644FF' }] } });
 	await open(page);
 
 	const cells = field(page, 'cells');
@@ -372,7 +360,7 @@ test('the wheel closes as a menu does, and the keys and the legend pick the brus
 
 test('a drag paints the cells it crosses with the brush, and changes nothing without one', async ({ page, api }) => {
 	const start = ['down', 'ok', 'ok', 'ok', { use: 'ok', lockState: true }, 'ok', null, { use: 'ok', lockScale: true }];
-	const value = { version: 1, data: { columns: 8, cells: start } };
+	const value = { columns: 8, cells: start };
 	await api.patch(`/items/${COLLECTION}/${id}`, { cells: value, both: value });
 	await open(page);
 
@@ -399,13 +387,13 @@ test('a drag paints the cells it crosses with the brush, and changes nothing wit
 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect
-		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).both.data.cells)
+		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).both.cells)
 		.toEqual(['warn', 'warn', 'warn', 'warn', { use: 'ok', lockState: true }, 'warn', null, { use: 'warn', lockScale: true }]);
-	expect((await api.get(`/items/${COLLECTION}/${id}`)).cells.data.cells).toEqual(start);
+	expect((await api.get(`/items/${COLLECTION}/${id}`)).cells.cells).toEqual(start);
 });
 
 test('a drag resizes a cell where the option is on, the keys do too, and with a brush the drag paints', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { sizes: { version: 1, data: { cells: ['ok', 'ok', { use: 'ok', lockScale: true }, { use: 'ok', lockState: true }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { sizes: { cells: ['ok', 'ok', { use: 'ok', lockScale: true }, { use: 'ok', lockState: true }] } });
 	await open(page);
 
 	const sizes = field(page, 'sizes');
@@ -461,12 +449,12 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect
-		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).sizes.data.cells)
+		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).sizes.cells)
 		.toEqual([{ use: 'down', scale: 42 }, { use: 'down', scale: 90 }, { use: 'down', lockScale: true }, { use: 'ok', lockState: true, scale: 90 }]);
 });
 
 test('a cell shows its own tooltip at once, and only where it has a text', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { version: 1, data: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } });
 	await open(page);
 
 	const tip = page.locator('.sg-tip');
@@ -524,7 +512,7 @@ test('a cell shows its own tooltip at once, and only where it has a text', async
 });
 
 test('a press which does not move changes nothing to look at', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 50, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { cells: ['ok', { use: 'warn', scale: 50, tip: 'Rack 2' }, { color: '#6644FF' }] } });
 	await open(page);
 
 	for (const name of ['sized', 'cells']) {
@@ -557,7 +545,7 @@ test('a press which does not move changes nothing to look at', async ({ page, ap
 });
 
 test('the tooltip says the size of a cell where sizes say something, and the size alone while a drag resizes', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { version: 1, data: { cells: ['ok', { use: 'warn', scale: 50, tip: 'Rack 2' }, { color: '#6644FF' }] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { sized: { cells: ['ok', { use: 'warn', scale: 50, tip: 'Rack 2' }, { color: '#6644FF' }] } });
 	await open(page);
 
 	const tip = page.locator('.sg-tip');
@@ -796,7 +784,7 @@ test('a cell which is smaller than its place shows its background: that of the f
 	expect(await fill(7)).toBe('rgb(221, 221, 221)');
 
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.data.cells[0]).toEqual({ use: 'ok', scale: 52 });
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.cells[0]).toEqual({ use: 'ok', scale: 52 });
 });
 
 test('the scale of a cell is a number in the range of the field: drawn by its share, set on the steps, held by the limits of its state', async ({ page, api }) => {
@@ -835,7 +823,7 @@ test('the scale of a cell is a number in the range of the field: drawn by its sh
 	expect(await drawnAt(1)).toMatch(/scale\(0\.5\)$/);
 
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.data.cells[1]).toEqual({ use: 'held', scale: 275 });
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.cells[1]).toEqual({ use: 'held', scale: 275 });
 
 	const again = await middle(page, 'ranged', 1);
 	await page.mouse.move(again.x, again.y);
@@ -867,7 +855,7 @@ test('the scale of a cell is a number in the range of the field: drawn by its sh
 	expect(await drawnAt(4)).toMatch(/scale\(0\.6\)$/);
 
 	await page.keyboard.press('ControlOrMeta+s');
-	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.data.cells[3]).toEqual({ use: 'ok', scale: 325 });
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).ranged.cells[3]).toEqual({ use: 'ok', scale: 325 });
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {
@@ -929,7 +917,7 @@ test('the cells stand in a box with the border of an input, and a notice stands 
 });
 
 test('a field which is not painted takes no brush', async ({ page, api }) => {
-	await api.patch(`/items/${COLLECTION}/${id}`, { plain: { version: 1, data: { cells: ['ok', 'ok'] } } });
+	await api.patch(`/items/${COLLECTION}/${id}`, { plain: { cells: ['ok', 'ok'] } });
 	await open(page);
 
 	const at = await middle(page, 'plain', 1);

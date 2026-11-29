@@ -24,7 +24,7 @@ Choose one:
 The field now draws 48 cells in the first state. Click a state in the legend, or click the cells with the right button and pick one from the wheel: it is the brush. A click on a cell now gives it that state, a drag paints every cell it passes, and saving the item stores the cells. To make the field a reading which nobody changes by hand, tick **Readonly** in the field's settings. A flow or a script can write the value as well: [the format](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/docs/format.md) is a list of the names of the states.
 
 ```json
-{ "version": 1, "data": { "cells": ["ok", "ok", "warn", "ok", "down"] } }
+{ "cells": ["ok", "ok", "warn", "ok", "down"] }
 ```
 
 ## Options
@@ -81,11 +81,8 @@ The value lists the cells, and can do more than name the field's states: bring s
 
 ```json
 {
-	"version": 1,
-	"data": {
-		"columns": 3,
-		"cells": ["ok", { "use": "ok", "scale": 50 }, null, { "use": "down", "tip": "Rack 4, since Tuesday" }, "warn", "ok"]
-	}
+	"columns": 3,
+	"cells": ["ok", { "use": "ok", "scale": 50 }, null, { "use": "down", "tip": "Rack 4, since Tuesday" }, "warn", "ok"]
 }
 ```
 
