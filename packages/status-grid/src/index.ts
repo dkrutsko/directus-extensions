@@ -197,7 +197,7 @@ export default defineInterface({
 							meta: {
 								width: 'half',
 								interface: 'select-color',
-								note: 'For a split, a dot, stripes and a checkerboard, and for the inside of a hollow cell.',
+								note: 'The other colour of a pattern. Empty: a faint tint of the first.',
 							},
 						},
 						{
@@ -211,6 +211,16 @@ export default defineInterface({
 								note: 'Which way a split is cut and stripes run. Drawn at the nearest angle the shape of the field has.',
 								hidden: true,
 								conditions: [{ name: 'A pattern with a direction', rule: { pattern: { _in: ['split', 'stripes'] } }, hidden: false }],
+							},
+						},
+						{
+							field: 'background',
+							name: 'Background',
+							type: 'string',
+							meta: {
+								width: 'half',
+								interface: 'select-color',
+								note: 'Behind a cell of this state which is drawn smaller than its place. Empty: that of the field.',
 							},
 						},
 						{
@@ -289,6 +299,16 @@ export default defineInterface({
 				note: 'Over the cell the pointer is on: its text, and its size where sizes say something.',
 			},
 			schema: { default_value: true },
+		},
+		{
+			field: 'background',
+			name: 'Cell Background',
+			type: 'string',
+			meta: {
+				width: 'half-right',
+				interface: 'select-color',
+				note: 'Behind a cell which is drawn smaller than its place, so its place still shows. Empty: none.',
+			},
 		},
 		// The texts around the size of a cell in its tooltip, as the Meter of this repository has them around its
 		// value: kept as typed, so the space of " GB" is the user's to type. Their sides are named: the form lays

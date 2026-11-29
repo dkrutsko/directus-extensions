@@ -420,6 +420,60 @@ describe('marks', () => {
 	});
 });
 
+describe('marks of one colour', () => {
+	const numbers = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number);
+
+	it('gives the first colour of a split the half the second one leaves', () => {
+		// The same line, and the far corners on the other side of it: mirrored in the centre.
+		for (const shape of SHAPES) {
+			const both = marks(shape, 20);
+			const second = numbers(both.split);
+			const first = numbers(both.first.split);
+
+			expect(first.slice(0, 4), shape).toEqual(second.slice(0, 4));
+			expect(first[4]! + second[6]!, shape).toBeCloseTo(0, 1);
+			expect(first[5]! + second[7]!, shape).toBeCloseTo(0, 1);
+		}
+
+		expect(marks('square', 20, false, 0).first.split).toBe('M-40 0L40 0L40 -40L-40 -40Z');
+		expect(marks('square', 20, false, 90).first.split).toBe('M0 40L0 -40L-40 -40L-40 40Z');
+	});
+
+	it('draws the gaps between the stripes, as thick as the stripes and halfway between them', () => {
+		// A square of 35 which lies flat: stripes at 15 and 5 above and below the middle, so gaps at 10, 0 and 10.
+		const flat = marks('square', 35, false, 0);
+		const heights = (d: string) => d.split('M').filter(Boolean).map((line) => numbers(line)[1]!).sort((one, other) => one - other);
+
+		expect(heights(flat.stripes).filter((y) => Math.abs(y) < 17.5)).toEqual([-15, -5, 5, 15]);
+		expect(heights(flat.first.stripes).filter((y) => Math.abs(y) < 17.5)).toEqual([-10, 0, 10]);
+	});
+
+	it('gives the first colour of a checkerboard the fields the second one leaves', () => {
+		const count = (d: string) => d.split('M').filter(Boolean).length;
+
+		expect(count(marks('square', 30).first.checker) + count(marks('square', 30).checker)).toBe(9);
+		expect(count(marks('square', 30).first.checker)).toBe(5);
+		expect(count(marks('hexagon', 30).first.checker)).toBe(12);
+		expect(count(marks('triangle', 30).first.checker)).toBe(6);
+		expect(count(marks('triangle', 30, true).first.checker)).toBe(6);
+		expect(checker('square', 30, false, 2, 'first')).toBe('M-15 -15L0 -15L0 0L-15 0ZM0 0L15 0L15 15L0 15Z');
+
+		// No field is in both.
+		for (const shape of SHAPES) {
+			const second = new Set(marks(shape, 30).checker.split('M').filter(Boolean));
+			for (const field of marks(shape, 30).first.checker.split('M').filter(Boolean)) expect(second.has(field), shape).toBe(false);
+		}
+	});
+
+	it('leaves the dot out of the cell: the outline, and the circle of the dot within it', () => {
+		const { first, dot } = marks('square', 40);
+
+		expect(first.dot.startsWith(outline('square', 40))).toBe(true);
+		expect(first.dot.endsWith(`M${-dot} 0A${dot} ${dot} 0 1 0 ${dot} 0A${dot} ${dot} 0 1 0 ${-dot} 0Z`)).toBe(true);
+		expect(marks('triangle', 40, true).first.dot.startsWith(outline('triangle', 40, true))).toBe(true);
+	});
+});
+
 describe('checker', () => {
 	// How many fields a path draws, and how many corners each has.
 	const fields = (d: string) => d.split('M').filter(Boolean).map((field) => field.split('L').length);

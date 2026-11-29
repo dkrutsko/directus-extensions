@@ -37,6 +37,13 @@ test.beforeAll(async ({ api }) => {
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
 			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
 			grid('quiet', { resize: true, cellSize: 40, gap: 6, tooltip: false }),
+			grid('backed', {
+				resize: true,
+				cellSize: 40,
+				gap: 6,
+				background: '#DDDDDD',
+				states: [...STATES, { name: 'lit', label: 'Lit', color: '#2ECDA7', background: '#FFEEAA' }],
+			}),
 			grid('seven', {
 				shape: 'hexagon',
 				cellSize: 64,
@@ -65,6 +72,12 @@ test.beforeAll(async ({ api }) => {
 			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
 			kept: { version: 1, data: { cells: ['ok', 'lost', 'ok'] } },
 			quiet: { version: 1, data: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] } },
+			backed: {
+				version: 1,
+				data: {
+					cells: ['ok', { use: 'ok', scale: 0.5 }, { use: 'lit', scale: 0.5 }, { use: 'ok', scale: 0.5, background: '#112233' }, { use: 'ok', scale: 0.5, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 0.5 }],
+				},
+			},
 			seven: { version: 1, data: { cells: ['s1', 's2', 's3'] } },
 			many: {
 				version: 1,
@@ -75,7 +88,9 @@ test.beforeAll(async ({ api }) => {
 			},
 			looks: {
 				version: 1,
-				data: { cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }] },
+				data: {
+					cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }, { color: { type: 'checker', colors: '#6644FF' } }],
+				},
 			},
 			fixed: { version: 1, data: { cells: ['ok', 'down'] } },
 			broken: { version: 1, data: { cells: ['nope'] } },
@@ -615,11 +630,11 @@ test('a split and stripes are turned by their angle, a checkerboard and a filled
 	await open(page);
 
 	const looks = field(page, 'looks');
-	await expect(looks.locator('.sg-cell')).toHaveCount(6);
+	await expect(looks.locator('.sg-cell')).toHaveCount(7);
 
-	// Each of the six cells has a look of its own: the same split at three angles is three looks.
+	// Each of the seven cells has a look of its own: the same split at three angles is three looks.
 	const tiles = looks.locator('.sg-svg defs > g');
-	await expect(tiles).toHaveCount(6);
+	await expect(tiles).toHaveCount(7);
 
 	// What the second colour of a look covers, by the box of its part of the drawing in its own measures: 40 wide.
 	const second = (index: number) => tiles.nth(index).locator('path').nth(1).evaluate((path) => path.getAttribute('d')!);
@@ -634,6 +649,14 @@ test('a split and stripes are turned by their angle, a checkerboard and a filled
 	// The hollow cell is filled with its second colour, within a line of its first.
 	const ring = await tiles.nth(3).locator('path').first().evaluate((path) => ({ fill: getComputedStyle(path).fill, stroke: getComputedStyle(path).stroke, opacity: getComputedStyle(path).fillOpacity }));
 	expect(ring).toEqual({ fill: 'rgb(255, 164, 57)', stroke: 'rgb(102, 68, 255)', opacity: '1' });
+
+	// A checkerboard of one colour, which was not written as a list: the cell in a tint of the colour, and over it
+	// the five fields of the first colour.
+	const single = await tiles.nth(6).locator('path').evaluateAll((paths) => paths.map((path) => ({ fill: getComputedStyle(path).fill, opacity: getComputedStyle(path).fillOpacity, fields: path.getAttribute('d')!.split('M').length - 1 })));
+	expect(single).toEqual([
+		{ fill: 'rgb(102, 68, 255)', opacity: '0.15', fields: 1 },
+		{ fill: 'rgb(102, 68, 255)', opacity: '1', fields: 5 },
+	]);
 
 	// The legend and the wheel draw the same looks.
 	await expect(legend(page, 'looks')).toHaveText(['Upright1', 'Flat1', 'Board1', 'Ring1']);
@@ -706,6 +729,41 @@ test('the choices of the wheel do not overlap, each other or the button in the m
 	expect(box.y).toBeGreaterThanOrEqual(0);
 	expect(box.x + box.width).toBeLessThanOrEqual(view.width);
 	expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+});
+
+test('a cell which is smaller than its place shows its background: that of the field, of its state or its own', async ({ page, api }) => {
+	await open(page);
+
+	const backed = field(page, 'backed');
+	const fill = (index: number) => cell(page, 'backed', index).evaluate((element) => getComputedStyle(element).fill);
+
+	// A cell at its full size shows none: it covers its place.
+	expect(await fill(0)).toBe('rgba(0, 0, 0, 0)');
+	// A smaller one shows the background of the field, or the one of its state, or its own. `null` takes it away.
+	expect(await fill(1)).toBe('rgb(221, 221, 221)');
+	expect(await fill(2)).toBe('rgb(255, 238, 170)');
+	expect(await fill(3)).toBe('rgb(17, 34, 51)');
+	expect(await fill(4)).toBe('rgba(0, 0, 0, 0)');
+	// A cell at nothing is its place alone, and a cell which is written out has the background of the field too.
+	expect(await fill(5)).toBe('rgb(221, 221, 221)');
+	expect(await fill(6)).toBe('rgb(221, 221, 221)');
+	await expect(backed.locator('.sg-look')).toHaveCount(5);
+
+	// The place is as large as a cell, whatever the size of the look in it.
+	const box = (await cell(page, 'backed', 1).boundingBox())!;
+	expect(box.width).toBeCloseTo(40, 0);
+	expect(box.height).toBeCloseTo(40, 0);
+
+	// A drag takes the first cell below its full size, and its place shows. Back at the full size it is gone.
+	const from = await middle(page, 'backed', 0);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 60, from.y, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(() => fill(0)).toBe('rgb(221, 221, 221)');
+
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.data.cells[0]).toEqual({ use: 'ok', scale: 0.52 });
 });
 
 test('flat hexagons stand in columns, every second one half a row lower', async ({ page }) => {

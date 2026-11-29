@@ -6,9 +6,6 @@ export const VERSION = 1;
 export const PATTERNS = ['solid', 'split', 'dot', 'stripes', 'checker', 'hollow'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
-/** The patterns which need a second colour. A hollow cell can have one, for its inside. */
-const TWO_COLORS: readonly Pattern[] = ['split', 'dot', 'stripes', 'checker'];
-
 /** The patterns which have a direction, and so take an angle. */
 export const TURNABLE: readonly Pattern[] = ['split', 'stripes'];
 
@@ -25,7 +22,11 @@ export const NEUTRAL = 'var(--theme--background-accent)';
 export interface Fill {
 	pattern: Pattern;
 	color: string;
-	/** The second colour, for the patterns which have one. For a hollow cell it is the inside, where one is set. */
+	/**
+	 * The second colour of a pattern: the other half of a split, the dot, the stripes, every second field of a
+	 * checkerboard, the inside of a hollow cell. `null`: a faint tint of the first colour takes its place. A solid
+	 * cell has none.
+	 */
 	accent: string | null;
 	/**
 	 * The angle of a split and of stripes, in degrees as a protractor reads them, from 0 up to 180. `null`: the
@@ -37,6 +38,11 @@ export interface Fill {
 export interface Cell {
 	fill: Fill;
 	tip: string | null;
+	/**
+	 * The colour of the place of the cell, which shows around a cell that is drawn smaller than its place. `null`:
+	 * none.
+	 */
+	background: string | null;
 	/** The name of the shared cell this one names, which is its state. `null` for a cell which is written out. */
 	state: string | null;
 	/** The brush leaves the state of the cell alone. */
@@ -110,12 +116,9 @@ function readFill(value: unknown, where: string): Fill {
 		throw new Refusal(`${where}: the "type" of a color must be one of ${PATTERNS.join(', ')}.`);
 	}
 
-	const colors = value['colors'];
-	const wanted = TWO_COLORS.includes(pattern as Pattern) ? 2 : 1;
-	if (!Array.isArray(colors) || colors.length < wanted || colors.length > 2) {
-		const count = wanted === 2 ? 'two colors' : pattern === 'hollow' ? 'one color or two' : 'one color';
-		throw new Refusal(`${where}: "${pattern}" needs ${count} in "colors".`);
-	}
+	// One colour or two, for every pattern. One alone need not be a list.
+	const colors: unknown[] = typeof value['colors'] === 'string' ? [value['colors']] : Array.isArray(value['colors']) ? value['colors'] : [];
+	if (colors.length < 1 || colors.length > 2) throw new Refusal(`${where}: "${pattern}" needs one color or two in "colors".`);
 
 	for (const color of colors) {
 		if (!isColor(color)) throw new Refusal(`${where}: "${cleanText(String(color))}" is not a hex color or a theme variable.`);
@@ -128,9 +131,10 @@ function readFill(value: unknown, where: string): Fill {
 		angle = (((Math.round(value['angle'] * 100) / 100) % 180) + 180) % 180;
 	}
 
-	const second = wanted === 2 || (pattern === 'hollow' && colors.length === 2);
+	// A solid cell draws its first colour and nothing else: a second one is taken and not used.
+	const accent = pattern !== 'solid' && colors.length === 2 ? (colors[1] as string) : null;
 
-	return { pattern: pattern as Pattern, color: colors[0], accent: second ? colors[1] : null, angle };
+	return { pattern: pattern as Pattern, color: colors[0] as string, accent, angle };
 }
 
 /**
@@ -142,6 +146,12 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 
 	if (raw['color'] === null) cell.fill = { pattern: 'solid', color: NEUTRAL, accent: null, angle: null };
 	else if (raw['color'] !== undefined) cell.fill = readFill(raw['color'], where);
+
+	if (raw['background'] === null) cell.background = null;
+	else if (raw['background'] !== undefined) {
+		if (!isColor(raw['background'])) throw new Refusal(`${where}: "background" must be a hex color or a theme variable.`);
+		cell.background = raw['background'];
+	}
 
 	if (raw['tip'] === null) cell.tip = null;
 	else if (raw['tip'] !== undefined) {
@@ -167,7 +177,7 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 	return cell;
 }
 
-const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null }, tip: null, lockState: false, lockScale: false, scale: 1 };
+const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null }, background: null, tip: null, lockState: false, lockScale: false, scale: 1 };
 
 /**
  * Reads what a field holds into what is drawn.
@@ -177,10 +187,12 @@ const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, a
  * - A field which holds nothing draws `count` cells in the first of the states, where the options give it
  *   both; without them there is nothing to draw, which is `grid: null`.
  * - A value which does not follow the format is refused as a whole, with a message which names the place.
+ * - `background` is the background of the field's options: what every cell has until a shared cell or the cell
+ *   itself says otherwise.
  */
-export function read(value: unknown, presets: Preset[] = [], count = 0): Reading {
+export function read(value: unknown, presets: Preset[] = [], count = 0, background: string | null = null): Reading {
 	try {
-		return { ok: true, grid: parse(value, presets, count) };
+		return { ok: true, grid: parse(value, presets, count, isColor(background) ? background : null) };
 	} catch (error) {
 		if (error instanceof Refusal) return { ok: false, message: error.message };
 		throw error;
@@ -199,8 +211,11 @@ function unwrap(value: unknown): unknown {
 	}
 }
 
-function parse(input: unknown, presets: Preset[], count: number): StatusGrid | null {
+function parse(input: unknown, presets: Preset[], count: number, background: string | null): StatusGrid | null {
 	const value = unwrap(input);
+
+	// What a cell is before it says anything: nothing but the background of the field.
+	const blank = { ...BLANK, background };
 
 	let data: Record<string, unknown>;
 
@@ -241,7 +256,7 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 
 		const label = `The shared cell "${cleanText(name)}"`;
 		const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
-		const cell = readFields(raw, from === null ? BLANK : shared(from, label, depth + 1), label);
+		const cell = readFields(raw, from === null ? blank : shared(from, label, depth + 1), label);
 
 		let kept = from !== null && reserved.get(from) === true;
 		if (raw['reserved'] === null) kept = false;
@@ -306,7 +321,7 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 		if (typeof raw === 'string') return { ...shared(raw, where, 0), state: raw };
 		if (!isRecord(raw)) throw new Refusal(`${where} must be the name of a shared cell, an object or null.`);
 
-		if (raw['use'] === undefined || raw['use'] === null) return { ...readFields(raw, BLANK, where), state: null };
+		if (raw['use'] === undefined || raw['use'] === null) return { ...readFields(raw, blank, where), state: null };
 
 		const name = useOf(raw, where);
 		return { ...readFields(raw, shared(name, where, 0), where), state: name };

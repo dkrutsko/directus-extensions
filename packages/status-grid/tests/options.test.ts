@@ -14,8 +14,16 @@ describe('readOptions', () => {
 			sizePrefix: '',
 			sizeSuffix: '%',
 			legend: true,
+			background: null,
 			tooltip: true,
 		});
+	});
+
+	it('reads the background of the cells, which is a colour or none', () => {
+		expect(readOptions({ background: '#EEEEEE' }).background).toBe('#EEEEEE');
+		expect(readOptions({ background: 'var(--theme--background-normal)' }).background).toBe('var(--theme--background-normal)');
+		expect(readOptions({ background: 'grey' }).background).toBeNull();
+		expect(readOptions({ background: '' }).background).toBeNull();
 	});
 
 	it('shows the tooltip unless it is turned off', () => {
@@ -89,8 +97,20 @@ describe('readStates', () => {
 		]);
 	});
 
-	it('draws a pattern of two colours solid while the second one is missing', () => {
-		expect(readStates([{ name: 'a', color: '#111', pattern: 'dot' }])[0]?.cell).toEqual({ color: '#111', tip: 'a' });
+	it('draws a pattern with one colour where the second one is missing', () => {
+		for (const pattern of ['split', 'dot', 'stripes', 'checker', 'hollow']) {
+			expect(readStates([{ name: 'a', color: '#111', pattern }])[0]?.cell, pattern).toEqual({ color: { type: pattern, colors: ['#111'] }, tip: 'a' });
+			expect(readStates([{ name: 'a', color: '#111', accent: 'red', pattern }])[0]?.cell, pattern).toEqual({ color: { type: pattern, colors: ['#111'] }, tip: 'a' });
+		}
+
+		expect(readStates([{ name: 'a', color: '#111', accent: '#222', pattern: 'solid' }])[0]?.cell).toEqual({ color: '#111', tip: 'a' });
+		expect(readStates([{ name: 'a', color: '#111', pattern: 'stripes', angle: 90 }])[0]?.cell['color']).toEqual({ type: 'stripes', colors: ['#111'], angle: 90 });
+	});
+
+	it('gives a state the background of its row', () => {
+		expect(readStates([{ name: 'a', color: '#111', background: '#EEEEEE' }])[0]?.cell).toEqual({ color: '#111', background: '#EEEEEE', tip: 'a' });
+		expect(readStates([{ name: 'a', background: 'var(--theme--background-normal)' }])[0]?.cell).toEqual({ background: 'var(--theme--background-normal)', tip: 'a' });
+		expect(readStates([{ name: 'a', color: '#111', background: 'grey' }])[0]?.cell).toEqual({ color: '#111', tip: 'a' });
 	});
 
 	it('leaves out a colour which is none, a row without a name and a second row of a name', () => {
@@ -112,7 +132,6 @@ describe('readStates', () => {
 	it('fills a hollow cell with the second colour where the row has one', () => {
 		expect(readStates([{ name: 'a', color: '#111', accent: '#222', pattern: 'hollow' }])[0]?.cell['color']).toEqual({ type: 'hollow', colors: ['#111', '#222'] });
 		expect(readStates([{ name: 'a', color: '#111', accent: 'red', pattern: 'hollow' }])[0]?.cell['color']).toEqual({ type: 'hollow', colors: ['#111'] });
-		expect(readStates([{ name: 'a', color: '#111', pattern: 'checker' }])[0]?.cell['color']).toBe('#111');
 	});
 
 	it('reserves a state whose row is ticked', () => {

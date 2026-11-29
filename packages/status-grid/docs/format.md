@@ -55,7 +55,8 @@ An entry of `cells` is one of three things:
   | Field | Value | Meaning |
   |---|---|---|
   | `use` | string | The name of a shared cell to start from. It is the state of the cell. |
-  | `color` | string or object | The [colour](#colours) of the cell, or a pattern of two. |
+  | `color` | string or object | The [colour](#colours) of the cell, or a pattern of one colour or two. |
+  | `background` | string | The [colour](#colours) of the cell's place, which shows around a cell that is drawn smaller than its place. See [the background of a cell](#the-background-of-a-cell). |
   | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
   | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
   | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
@@ -78,20 +79,30 @@ A colour takes one of two forms, and nothing else:
 
 A colour name (`red`), `rgb()` and a `var()` with a fallback are rejected, and the status grid is then not drawn. A cell without a colour is a quiet grey of the theme.
 
-`color` is either one colour, or an object for a pattern:
+`color` is either one colour, or an object for a pattern. A cell's `background` is always one colour.
+
+A pattern:
 
 ```json
 { "type": "split", "colors": ["#2ECDA7", "#E35169"], "angle": 90 }
 ```
 
-| `type` | `colors` | What is drawn |
-|---|---|---|
-| `solid` | one | The cell in that colour. The same as writing the colour alone. |
-| `split` | two | The cell cut in two through its middle: the first colour above the cut, the second below it. A cut which stands upright has the first colour to its left. Takes an `angle`. |
-| `dot` | two | The cell in the first colour, with a dot of the second in its middle. |
-| `stripes` | two | The cell in the first colour, with stripes of the second, as thick as the gaps between them. Takes an `angle`. |
-| `checker` | two | A checkerboard which follows the sides of the shape, the first colour at the top left. A square, a rounded square and a circle have three rows and columns, a diamond the same board on its corner. A hexagon of either kind is cut into 24 triangles along its sides, and a triangle into nine smaller ones, each in the other colour than its neighbours. |
-| `hollow` | one or two | Only the edge of the cell, in the first colour. With one colour the inside is a faint tint of it; a second colour is the inside. |
+| `type` | What is drawn |
+|---|---|
+| `solid` | The cell in the first colour. The same as writing the colour alone. A second colour is taken and not used. |
+| `split` | The cell cut in two through its middle: the first colour above the cut, the second below it. A cut which stands upright has the first colour to its left. Takes an `angle`. |
+| `dot` | The cell in the first colour, with a dot of the second in its middle. |
+| `stripes` | The cell in the first colour, with stripes of the second, as thick as the gaps between them. Takes an `angle`. |
+| `checker` | A checkerboard which follows the sides of the shape, the first colour at the top left. A square, a rounded square and a circle have three rows and columns, a diamond the same board on its corner. A hexagon of either kind is cut into 24 triangles along its sides, and a triangle into nine smaller ones, each in the other colour than its neighbours. |
+| `hollow` | Only the edge of the cell, in the first colour. The second colour is the inside. |
+
+**`colors` is one colour or two, for every type.** Two are a list. One is a list of one, or the colour alone:
+
+```json
+{ "type": "stripes", "colors": "#E35169" }
+```
+
+**With one colour, a faint tint of it takes the place of the second:** the other half of a split, the dot, the stripes, every second field of a checkerboard, the inside of a hollow cell. The tint is see-through, so it shows what lies behind the cell, which is the form or the cell's [background](#the-background-of-a-cell). No colour and more than two are rejected.
 
 Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripes and a checkerboard run together into a blend; the others still read.
 
@@ -125,6 +136,23 @@ The angles each shape has:
 So every shape but the triangle has four: flat, upright and two which lean.
 
 **Stripes** are laid out by how the shape lies across them. Where they run along a side, a stripe lies on that side and the pattern ends where the shape does: four stripes and three gaps cross a square, a diamond and a hexagon from side to side, and a triangle from its side to the corner across. At the other angles a stripe passes through the middle and the others follow at equal distances, so the shape ends in the tip of a stripe or of a gap.
+
+## The background of a cell
+
+`background` is one [colour](#colours), not a pattern. It fills the place of the cell, in the shape of a cell at its full size, and the cell is drawn over it. So **it shows only around a cell which is smaller than its place**, one with a `scale` below 1, where it keeps the place in sight; a cell at `scale` 0 is its background alone. A cell at its full size shows none, not through a tint either.
+
+It is handed down like every other field of a cell, and each step can set another or take it away with `null`:
+
+1. **The field:** its **Cell Background** option is the background of every cell, the ones which are written out too. Without it there is none.
+2. **A state of the field:** a row of **States** can name its own.
+3. **A shared cell of the value:** `"shared": { "down": { "color": "#E35169", "background": "#E3516933" } }`.
+4. **The cell:** `{ "use": "down", "scale": 0.5, "background": "#00000011" }`.
+
+A value's shared cell replaces the field's state of the same name as a whole, as below, so it does not keep the background of that state's row; it still has the one of the field.
+
+```json
+{ "use": "ok", "scale": 0.5, "background": "var(--theme--background-normal)" }
+```
 
 ## Shared cells
 

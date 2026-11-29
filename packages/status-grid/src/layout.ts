@@ -235,6 +235,13 @@ export interface Marks {
 	checker: string;
 	/** The radius of the dot. */
 	dot: number;
+	/**
+	 * The other part of each pattern: what the first colour fills, before it is cut to the outline. A fill of one
+	 * colour draws it over a faint tint of the whole cell, which so shows where the second colour would be. The
+	 * stripes are the lines of the gaps, as thick as the stripes; the dot is the outline with the dot left out of
+	 * it, to be filled by the even-odd rule.
+	 */
+	first: { split: string; stripes: string; checker: string; dot: string };
 	/** How thick the line of a hollow cell is. It is drawn twice as thick and cut to the outline, so it lies inside. */
 	rim: number;
 }
@@ -339,8 +346,11 @@ export const CHECKS: Record<Shape, number> = {
  *   the other colour than its neighbours. With one field along a side these are the six which meet in the middle,
  *   with two there are 24.
  * - A triangle is cut into smaller triangles, and those which point the other way are in the second colour.
+ *
+ * `part` asks for the other fields instead, those of the first colour.
  */
-export function checker(shape: Shape, size: number, flipped = false, checks = CHECKS[shape]): string {
+export function checker(shape: Shape, size: number, flipped = false, checks = CHECKS[shape], part: 'second' | 'first' = 'second'): string {
+	const second = part === 'second';
 	const count = Math.max(1, Math.floor(checks));
 	const fields: [number, number][][] = [];
 
@@ -355,7 +365,7 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
 
 		for (let i = -2 * count; i < 2 * count; i++) {
 			for (let j = -2 * count; j < 2 * count; j++) {
-				const field = [at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+				const field = second ? [at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)] : [at(i, j), at(i + 1, j), at(i, j + 1)];
 				const x = (field[0]![0] + field[1]![0] + field[2]![0]) / 3;
 				const y = (field[0]![1] + field[1]![1] + field[2]![1]) / 3;
 
@@ -373,7 +383,8 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
 		];
 
 		for (let i = 0; i < count; i++) {
-			for (let j = 0; i + j < count - 1; j++) fields.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+			if (second) for (let j = 0; i + j < count - 1; j++) fields.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+			else for (let j = 0; i + j < count; j++) fields.push([at(i, j), at(i + 1, j), at(i, j + 1)]);
 		}
 	} else {
 		// A board over the square, or over the square a diamond is: that one is turned by 45 degrees afterwards.
@@ -384,7 +395,7 @@ export function checker(shape: Shape, size: number, flipped = false, checks = CH
 
 		for (let row = 0; row < count; row++) {
 			for (let column = 0; column < count; column++) {
-				if ((row + column) % 2 === 0) continue;
+				if (((row + column) % 2 === 1) !== second) continue;
 
 				const left = -board / 2 + column * step;
 				const top = -board / 2 + row * step;
@@ -445,6 +456,14 @@ export function marks(shape: Shape, size: number, flipped = false, asked: number
 		[-far * sx - far * sy, -far * sy + far * sx],
 	]);
 
+	// The other half, above the line or to its left.
+	const splitFirst = points([
+		[-far * sx, -far * sy],
+		[far * sx, far * sy],
+		[far * sx + far * sy, far * sy - far * sx],
+		[-far * sx + far * sy, -far * sy - far * sx],
+	]);
+
 	// How far the shape reaches across its stripes, to both sides of its centre, and whether it ends there in a
 	// side which the stripes run along or in a corner.
 	const [dx, dy] = along(angle ?? DEFAULT_ANGLE[shape].stripes);
@@ -474,21 +493,32 @@ export function marks(shape: Shape, size: number, flipped = false, asked: number
 
 	const period = thick * 2;
 	const lines: string[] = [];
+	const gaps: string[] = [];
+
+	// A line across the cell whose middle is `off` the centre, across the direction of the stripes.
+	const lineAt = (off: number) => `M${round(-off * dy - far * dx)} ${round(off * dx - far * dy)}L${round(-off * dy + far * dx)} ${round(off * dx + far * dy)}`;
 
 	for (let line = -5; line <= 5; line++) {
-		// The middle of the stripe, moved off the centre across the direction of the stripes.
-		const x = -(first + line * period) * dy;
-		const y = (first + line * period) * dx;
-		lines.push(`M${round(x - far * dx)} ${round(y - far * dy)}L${round(x + far * dx)} ${round(y + far * dy)}`);
+		lines.push(lineAt(first + line * period));
+		// The gap after it is as thick as the stripe, and half a period further on.
+		gaps.push(lineAt(first + line * period + thick));
 	}
+
+	const dot = round(inside * 0.5);
 
 	return {
 		split,
 		stripes: lines.join(''),
 		stripeWidth: round(thick),
 		checker: checker(shape, size, flipped),
-		dot: round(inside * 0.5),
+		dot,
 		rim: round(Math.max(1, size * 0.12)),
+		first: {
+			split: splitFirst,
+			stripes: gaps.join(''),
+			checker: checker(shape, size, flipped, CHECKS[shape], 'first'),
+			dot: `${outline(shape, size, flipped)}M${-dot} 0A${dot} ${dot} 0 1 0 ${dot} 0A${dot} ${dot} 0 1 0 ${-dot} 0Z`,
+		},
 	};
 }
 

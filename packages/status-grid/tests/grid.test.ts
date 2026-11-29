@@ -55,7 +55,7 @@ describe('read', () => {
 	it('reads a name as the shared cell of that name', () => {
 		const [first, second] = drawn(value(['ok', 'down'])).cells;
 
-		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null, angle: null }, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 1 });
+		expect(first).toEqual({ fill: { pattern: 'solid', color: '#2ECDA7', accent: null, angle: null }, background: null, tip: 'Healthy', state: 'ok', lockState: false, lockScale: false, scale: 1 });
 		expect(second?.state).toBe('down');
 	});
 
@@ -80,7 +80,7 @@ describe('read', () => {
 	it('reads a cell which is written out, without a state', () => {
 		const [cell] = drawn(value([{ color: { type: 'split', colors: ['#111', '#222'] }, tip: 'Own' }])).cells;
 
-		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222', angle: null }, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 1 });
+		expect(cell).toEqual({ fill: { pattern: 'split', color: '#111', accent: '#222', angle: null }, background: null, tip: 'Own', state: null, lockState: false, lockScale: false, scale: 1 });
 	});
 
 	it('keeps an empty place', () => {
@@ -114,7 +114,7 @@ describe('read', () => {
 
 		expect(grid.choices).toEqual(['ok', 'warn', 'down']);
 		expect(grid.states.map((state) => [state.name, state.reserved])).toEqual([['ok', false], ['warn', false], ['down', false], ['lost', true]]);
-		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null, angle: null }, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 1 });
+		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null, angle: null }, background: null, tip: 'Lost', state: 'lost', lockState: false, lockScale: false, scale: 1 });
 		expect(drawn(value([], { choices: ['lost', 'ok'] }), presets).choices).toEqual(['ok']);
 	});
 
@@ -188,8 +188,66 @@ describe('read', () => {
 		expect(fill({ type: 'checker', colors: ['#111', '#222'] })).toEqual({ pattern: 'checker', color: '#111', accent: '#222', angle: null });
 		expect(fill({ type: 'hollow', colors: ['#111', '#222'] })).toEqual({ pattern: 'hollow', color: '#111', accent: '#222', angle: null });
 		expect(fill({ type: 'hollow', colors: ['#111'] })).toEqual({ pattern: 'hollow', color: '#111', accent: null, angle: null });
-		expect(refusal(value([{ color: { type: 'checker', colors: ['#111'] } }]))).toBe('Cell 1: "checker" needs two colors in "colors".');
 		expect(refusal(value([{ color: { type: 'hollow', colors: [] } }]))).toBe('Cell 1: "hollow" needs one color or two in "colors".');
+	});
+
+	it('reads every pattern with one colour or two, and one colour which is not in a list', () => {
+		const fill = (color: unknown) => drawn(value([{ color }])).cells[0]?.fill;
+
+		for (const type of ['split', 'dot', 'stripes', 'checker', 'hollow']) {
+			// One colour: the second is none, which is drawn as a tint of the first.
+			expect(fill({ type, colors: ['#111'] }), type).toEqual({ pattern: type, color: '#111', accent: null, angle: null });
+			expect(fill({ type, colors: '#111' }), type).toEqual({ pattern: type, color: '#111', accent: null, angle: null });
+			expect(fill({ type, colors: ['#111', '#222'] }), type).toEqual({ pattern: type, color: '#111', accent: '#222', angle: null });
+		}
+
+		// A solid cell takes a second colour and does nothing with it.
+		expect(fill({ type: 'solid', colors: ['#111', '#222'] })).toEqual({ pattern: 'solid', color: '#111', accent: null, angle: null });
+		expect(fill({ type: 'solid', colors: 'var(--theme--primary)' })).toEqual({ pattern: 'solid', color: 'var(--theme--primary)', accent: null, angle: null });
+
+		// One colour keeps its angle.
+		expect(fill({ type: 'stripes', colors: '#111', angle: 90 })).toEqual({ pattern: 'stripes', color: '#111', accent: null, angle: 90 });
+
+		for (const colors of [[], ['#111', '#222', '#333'], undefined, null, 4, {}]) {
+			expect(refusal(value([{ color: { type: 'checker', colors } }])), JSON.stringify(colors)).toBe('Cell 1: "checker" needs one color or two in "colors".');
+		}
+		expect(refusal(value([{ color: { type: 'split', colors: 'red' } }]))).toBe('Cell 1: "red" is not a hex color or a theme variable.');
+		expect(refusal(value([{ color: { type: 'split', colors: ['#111', 'red'] } }]))).toBe('Cell 1: "red" is not a hex color or a theme variable.');
+	});
+
+	it('reads the background of a cell, which the field, a shared cell and the cell each set over the one before', () => {
+		const shared = { plain: { color: '#111' }, lit: { color: '#111', background: '#EEEEEE' }, bare: { use: 'lit', background: null }, dim: { use: 'lit' } };
+		const cells = ['plain', 'lit', 'bare', 'dim', { use: 'lit', background: 'var(--theme--background-normal)' }, { use: 'lit', background: null }, { color: '#222' }, { color: '#222', background: '#00000022' }];
+		const backgrounds = (field: string | null) => {
+			const reading = read(value(cells, { shared }), [], 0, field);
+			if (!reading.ok || !reading.grid) throw new Error('not read');
+			return reading.grid.cells.map((cell) => cell?.background);
+		};
+
+		// Without one of the field: only what the value says.
+		expect(backgrounds(null)).toEqual([null, '#EEEEEE', null, '#EEEEEE', 'var(--theme--background-normal)', null, null, '#00000022']);
+
+		// With one of the field: every cell has it, the ones which are written out too, until something sets another
+		// or takes it away.
+		expect(backgrounds('#DDDDDD')).toEqual(['#DDDDDD', '#EEEEEE', null, '#EEEEEE', 'var(--theme--background-normal)', null, '#DDDDDD', '#00000022']);
+
+		// One of the field which is no colour counts as none.
+		expect(backgrounds('grey')).toEqual(backgrounds(null));
+
+		// A shared cell of the field's options hands its own on, and an empty field draws with it.
+		const presets: Preset[] = [{ name: 'ok', cell: { color: '#2ECDA7', background: '#CCCCCC' } }, { name: 'off', cell: { color: '#111' } }];
+		expect(drawn(value(['ok', 'off', { use: 'ok', background: '#111' }]), presets).cells.map((cell) => cell?.background)).toEqual(['#CCCCCC', null, '#111']);
+		expect(drawn(null, presets, 2).cells.map((cell) => cell?.background)).toEqual(['#CCCCCC', '#CCCCCC']);
+
+		expect(refusal(value([{ background: 'grey' }]))).toBe('Cell 1: "background" must be a hex color or a theme variable.');
+		expect(refusal(value([{ background: { type: 'solid', colors: ['#111'] } }]))).toBe('Cell 1: "background" must be a hex color or a theme variable.');
+	});
+
+	it('keeps the background of a cell which is painted or resized', () => {
+		const input = value([{ use: 'ok', background: '#EEE' }]);
+
+		expect(assigned(input, drawn(input), 0, 'down')).toEqual(value([{ use: 'down', background: '#EEE' }]));
+		expect(scaled(input, drawn(input), 0, 0.5)).toEqual(value([{ use: 'ok', background: '#EEE', scale: 0.5 }]));
 	});
 
 	it('ignores what the format does not know', () => {
@@ -206,7 +264,7 @@ describe('read', () => {
 		expect(refusal(value([7]))).toBe('Cell 1 must be the name of a shared cell, an object or null.');
 		expect(refusal(value([{ color: 'red' }]))).toBe('Cell 1: "red" is not a hex color or a theme variable.');
 		expect(refusal(value([{ color: { type: 'zebra', colors: ['#111'] } }]))).toContain('must be one of solid, split, dot, stripes, checker, hollow');
-		expect(refusal(value([{ color: { type: 'split', colors: ['#111'] } }]))).toBe('Cell 1: "split" needs two colors in "colors".');
+		expect(refusal(value([{ color: { type: 'split', colors: [] } }]))).toBe('Cell 1: "split" needs one color or two in "colors".');
 		expect(refusal(value([{ tip: 4 }]))).toBe('Cell 1: "tip" must be text.');
 		expect(refusal(value([{ lockState: 'yes' }]))).toBe('Cell 1: "lockState" must be true or false.');
 		expect(refusal(value([{ lockScale: 1 }]))).toBe('Cell 1: "lockScale" must be true or false.');

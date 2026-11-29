@@ -31,6 +31,8 @@ export interface Options {
 	/** The text after it, as it was typed. A percent sign where none is set. */
 	sizeSuffix: string;
 	legend: boolean;
+	/** The background every cell has unless a state or the cell names its own. `null`: none. */
+	background: string | null;
 	/** A cell shows its tooltip. Off: there is none, not while a cell is resized either. */
 	tooltip: boolean;
 }
@@ -58,10 +60,11 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
 
 /**
  * The rows of the States option, each a state by name, as shared cells of the value's format. A row without a name
- * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and a pattern
- * of two colours without a second one is drawn solid: the form should still draw while its settings are half typed.
- * A hollow cell takes the second colour for its inside where there is one. The angle of a row counts for a split
- * and for stripes. A row which is ticked as reserved is a state the brush cannot be.
+ * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and with it
+ * the pattern: the form should still draw while its settings are half typed. A pattern takes the second colour
+ * where there is one, and is drawn with a tint of the first where there is none. The angle of a row counts for a
+ * split and for stripes, its background for every pattern. A row which is ticked as reserved is a state the brush
+ * cannot be.
  */
 export function readStates(value: unknown): Preset[] {
 	if (!Array.isArray(value)) return [];
@@ -72,7 +75,7 @@ export function readStates(value: unknown): Preset[] {
 	for (const row of value as unknown[]) {
 		if (typeof row !== 'object' || row === null) continue;
 
-		const { name, label, color, pattern, accent, angle, reserved } = row as Record<string, unknown>;
+		const { name, label, color, pattern, accent, angle, background, reserved } = row as Record<string, unknown>;
 		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
 		seen.add(name);
 
@@ -85,10 +88,10 @@ export function readStates(value: unknown): Preset[] {
 			const turned = TURNABLE.includes(kind) && typeof degrees === 'number' && Number.isFinite(degrees) ? { angle: degrees } : {};
 
 			if (kind === 'solid') cell['color'] = color;
-			else if (kind === 'hollow') cell['color'] = { type: kind, colors: isColor(accent) ? [color, accent] : [color] };
-			else cell['color'] = isColor(accent) ? { type: kind, colors: [color, accent], ...turned } : color;
+			else cell['color'] = { type: kind, colors: isColor(accent) ? [color, accent] : [color], ...turned };
 		}
 
+		if (isColor(background)) cell['background'] = background;
 		cell['tip'] = typeof label === 'string' && label.trim() !== '' ? label : name;
 		if (reserved === true) cell['reserved'] = true;
 		presets.push({ name, cell });
@@ -117,6 +120,7 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		sizePrefix: affix(raw['sizePrefix']) ?? '',
 		sizeSuffix: affix(raw['sizeSuffix']) ?? DEFAULT_SUFFIX,
 		legend: raw['legend'] !== false,
+		background: isColor(raw['background']) ? raw['background'] : null,
 		tooltip: raw['tooltip'] !== false,
 	};
 }

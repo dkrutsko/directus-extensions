@@ -50,6 +50,15 @@ const PATTERNS = [
 	{ name: 'filled', label: 'Hollow, with a second colour inside', color: '#6644FF', pattern: 'hollow', accent: '#FFA439' },
 ];
 
+/** The patterns with one colour each: a tint of it stands where the second colour would. */
+const ONE_COLOR = [
+	{ name: 'split', label: 'Split in two', color: '#6644FF', pattern: 'split' },
+	{ name: 'dot', label: 'Dot', color: '#3399FF', pattern: 'dot' },
+	{ name: 'stripes', label: 'Stripes', color: '#E35169', pattern: 'stripes' },
+	{ name: 'checker', label: 'Checkerboard', color: '#2ECDA7', pattern: 'checker' },
+	{ name: 'hollow', label: 'Hollow', color: '#FFA439', pattern: 'hollow' },
+];
+
 /** Twelve states, more than one ring of the wheel holds. */
 const TWELVE = ['#E35169', '#F0703C', '#FFA439', '#E8C53A', '#A8D04B', '#2ECDA7', '#27B5B0', '#3399FF', '#3B5FD9', '#6644FF', '#A259D9', '#D94FA5'].map(
 	(color, index) => ({ name: `c${index + 1}`, label: `Colour ${index + 1}`, color }),
@@ -285,6 +294,29 @@ export default collection('demo_status_grid', {
 				brief,
 				value: value(bubbles(96, 2)),
 			}),
+			grid('places', 'A background for every place', {
+				note: 'Cell Background is set in the field: a cell which is smaller than its place shows the place behind it, and one at its full size covers it. Drag a cell to see it. A cell at 0 is its place alone.',
+				width: 'half',
+				options: { shape: 'hexagon', cellSize: 32, gap: 3, resize: true, background: 'var(--theme--background-normal)', states: HEALTH },
+				brief,
+				value: value([...bubbles(22, 21), { use: 'ok', scale: 0 }, 'ok']),
+			}),
+			grid('places_own', 'Backgrounds of a state and of a cell', {
+				note: 'The field has no background. The state "Down" brings one in its row of States, the value gives "Degraded" one in its `shared`, and the last two cells name their own or take theirs away.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 32, gap: 4, resize: true, states: [HEALTH[0], HEALTH[1], { ...HEALTH[2], background: '#E3516933' }] },
+				brief,
+				value: value(
+					[
+						...Array.from({ length: 6 }, (_, index) => ({ use: 'ok', scale: 0.4 + index * 0.1 })),
+						...Array.from({ length: 6 }, (_, index) => ({ use: 'warn', scale: 0.4 + index * 0.1 })),
+						...Array.from({ length: 4 }, (_, index) => ({ use: 'down', scale: 0.4 + index * 0.1 })),
+						{ use: 'down', scale: 0.5, background: 'var(--theme--primary)', tip: 'A background of its own' },
+						{ use: 'down', scale: 0.5, background: null, tip: 'Its background taken away' },
+					],
+					{ columns: 6, shared: { warn: { color: '#FFA439', tip: 'Degraded', background: '#FFA43933' } } },
+				),
+			}),
 			grid('state_scale', 'A scale set by the state', {
 				note: 'The value gives the state "Spare" a scale of 0.4, so every cell of it is small without saying so.',
 				options: { shape: 'circle', cellSize: 20, gap: 3 },
@@ -373,6 +405,19 @@ export default collection('demo_status_grid', {
 					value: value(patterns(21)),
 				}),
 			),
+			grid('pattern_one', 'One colour', {
+				note: 'Every pattern with a single colour: a faint tint of it stands where the second colour would be. The states are set in the field without a Second Color.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 36, gap: 4, states: ONE_COLOR },
+				brief,
+				value: value(Array.from({ length: 15 }, (_, index) => ONE_COLOR[index % ONE_COLOR.length].name)),
+			}),
+			grid('pattern_one_hexagon', 'One colour, in hexagons', {
+				width: 'half',
+				options: { shape: 'hexagon', cellSize: 36, gap: 4, states: ONE_COLOR },
+				brief,
+				value: value(Array.from({ length: 15 }, (_, index) => ONE_COLOR[index % ONE_COLOR.length].name)),
+			}),
 			grid('pattern_small', 'The patterns at 12 pixels', {
 				note: 'A split, a dot and a hollow cell still read. Stripes and a checkerboard run together below about 10 pixels.',
 				options: { shape: 'rounded', cellSize: 12, states: PATTERNS },

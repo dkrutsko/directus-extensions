@@ -56,6 +56,9 @@ import { readOptions } from './options';
  * - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer as
  *   theirs does where the field can be changed, and to the focus of the keys alone: a click must not light it. A notice stands without the box. The width the
  *   cells may take is that of the element inside the box (`root`), which has no padding of its own.
+ * - A cell which is smaller than its place is the outline of the place with the look in it. That outline has no
+ *   fill of its own: it takes the one of the cell (`fill` is inherited into what a `<use>` draws), which is
+ *   see-through unless the cell has a background.
  * - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
  *   margin, leaves room for the focus ring of a cell at the edge.
  * - The focus ring is a path of its own in the outline of the cell, on a wider line in the colour of the page, so
@@ -95,6 +98,7 @@ const props = defineProps<{
 	sizePrefix?: unknown;
 	sizeSuffix?: unknown;
 	legend?: unknown;
+	background?: unknown;
 	tooltip?: unknown;
 }>();
 
@@ -108,6 +112,8 @@ const SLOP = 8;
 const HUB = -1;
 /** How far the tooltip stands from its cell, in pixels: its arrow, and a little air. */
 const TIP_GAP = 8;
+/** How much of a colour its tint has: what takes the place of a second colour where a fill has only one. */
+const TINT = 0.15;
 
 const uid = useId();
 const root = ref<HTMLElement | null>(null);
@@ -117,7 +123,7 @@ const veil = ref<HTMLElement | null>(null);
 const bubble = ref<HTMLElement | null>(null);
 
 const options = computed(() => readOptions(props));
-const reading = computed(() => read(props.value, options.value.presets, options.value.count));
+const reading = computed(() => read(props.value, options.value.presets, options.value.count, options.value.background));
 const grid = computed(() => (reading.value.ok ? reading.value.grid : null));
 const failure = computed(() => (reading.value.ok ? null : reading.value.message));
 
@@ -235,6 +241,8 @@ const drawing = computed(() => {
 			href: whole ? look : `#${uid}-h${place.flipped ? 1 : 0}`,
 			look: whole || cell.scale <= 0 ? null : look,
 			scale: cell.scale,
+			// The background shows around a cell which is smaller than its place, and nowhere else.
+			background: whole ? null : cell.background,
 			tip: cell.tip,
 			size,
 			label: `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}`,
@@ -1036,8 +1044,8 @@ onBeforeUnmount(() => {
 						<defs>
 							<clipPath :id="`${uid}-c0`"><path :d="shapes.upright" /></clipPath>
 							<clipPath :id="`${uid}-c1`"><path :d="shapes.flipped" /></clipPath>
-							<path :id="`${uid}-h0`" :d="shapes.upright" fill="transparent" pointer-events="all" />
-							<path :id="`${uid}-h1`" :d="shapes.flipped" fill="transparent" pointer-events="all" />
+							<path :id="`${uid}-h0`" :d="shapes.upright" pointer-events="all" />
+							<path :id="`${uid}-h1`" :d="shapes.flipped" pointer-events="all" />
 
 							<g v-for="tile in drawing.tiles" :id="tile.id" :key="tile.id">
 								<path
@@ -1045,32 +1053,40 @@ onBeforeUnmount(() => {
 									:d="tile.outline"
 									:clip-path="tile.clip"
 									:stroke-width="tile.marks.rim * 2"
-									:fill-opacity="tile.fill.accent === null ? 0.15 : undefined"
+									:fill-opacity="tile.fill.accent === null ? TINT : undefined"
 									:style="{ fill: tile.fill.accent ?? tile.fill.color, stroke: tile.fill.color }"
 								/>
-								<path v-else :d="tile.outline" :style="{ fill: tile.fill.color }" />
+								<path v-else-if="tile.fill.pattern === 'solid'" :d="tile.outline" :style="{ fill: tile.fill.color }" />
 
-								<path
-									v-if="tile.fill.pattern === 'split'"
-									:d="tile.marks.split"
-									:clip-path="tile.clip"
-									:style="{ fill: tile.fill.accent ?? undefined }"
-								/>
-								<path
-									v-else-if="tile.fill.pattern === 'checker'"
-									:d="tile.marks.checker"
-									:clip-path="tile.clip"
-									:style="{ fill: tile.fill.accent ?? undefined }"
-								/>
-								<circle v-else-if="tile.fill.pattern === 'dot'" :r="tile.marks.dot" :style="{ fill: tile.fill.accent ?? undefined }" />
-								<path
-									v-else-if="tile.fill.pattern === 'stripes'"
-									:d="tile.marks.stripes"
-									:clip-path="tile.clip"
-									:stroke-width="tile.marks.stripeWidth"
-									fill="none"
-									:style="{ stroke: tile.fill.accent ?? undefined }"
-								/>
+								<template v-else-if="tile.fill.accent !== null">
+									<path :d="tile.outline" :style="{ fill: tile.fill.color }" />
+									<path v-if="tile.fill.pattern === 'split'" :d="tile.marks.split" :clip-path="tile.clip" :style="{ fill: tile.fill.accent }" />
+									<path v-else-if="tile.fill.pattern === 'checker'" :d="tile.marks.checker" :clip-path="tile.clip" :style="{ fill: tile.fill.accent }" />
+									<circle v-else-if="tile.fill.pattern === 'dot'" :r="tile.marks.dot" :style="{ fill: tile.fill.accent }" />
+									<path
+										v-else
+										:d="tile.marks.stripes"
+										:clip-path="tile.clip"
+										:stroke-width="tile.marks.stripeWidth"
+										fill="none"
+										:style="{ stroke: tile.fill.accent }"
+									/>
+								</template>
+
+								<template v-else>
+									<path :d="tile.outline" :fill-opacity="TINT" :style="{ fill: tile.fill.color }" />
+									<path v-if="tile.fill.pattern === 'split'" :d="tile.marks.first.split" :clip-path="tile.clip" :style="{ fill: tile.fill.color }" />
+									<path v-else-if="tile.fill.pattern === 'checker'" :d="tile.marks.first.checker" :clip-path="tile.clip" :style="{ fill: tile.fill.color }" />
+									<path v-else-if="tile.fill.pattern === 'dot'" :d="tile.marks.first.dot" fill-rule="evenodd" :style="{ fill: tile.fill.color }" />
+									<path
+										v-else
+										:d="tile.marks.first.stripes"
+										:clip-path="tile.clip"
+										:stroke-width="tile.marks.stripeWidth"
+										fill="none"
+										:style="{ stroke: tile.fill.color }"
+									/>
+								</template>
 							</g>
 						</defs>
 
@@ -1086,6 +1102,7 @@ onBeforeUnmount(() => {
 								:role="editable ? 'button' : undefined"
 								:aria-label="editable ? cell.label : undefined"
 								:aria-disabled="editable && fixed(cell) ? 'true' : undefined"
+								:style="cell.background !== null ? { fill: cell.background } : undefined"
 							/>
 							<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.scale})`" />
 						</template>
@@ -1257,6 +1274,10 @@ onBeforeUnmount(() => {
 .sg-cell,
 .sg-cell:focus-visible {
 	outline: none;
+}
+
+.sg-cell {
+	fill: transparent;
 }
 
 .sg-look {
