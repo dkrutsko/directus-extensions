@@ -50,6 +50,9 @@ import { readOptions } from './options';
  *
  * The styles have no comments of their own, since the build keeps a comment of a style block in the bundle:
  *
+ * - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer and
+ *   to the focus as theirs does where the field can be changed. A notice stands without the box. The width the
+ *   cells may take is that of the element inside the box (`root`), which has no padding of its own.
  * - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
  *   margin, leaves room for the focus ring of a cell at the edge.
  * - The focus ring is a path of its own in the outline of the cell, on a wider line in the colour of the page, so
@@ -58,7 +61,8 @@ import { readOptions } from './options';
  *   would cut them off. The wheel is laid over everything by a veil: a click outside the wheel closes it and ends
  *   on the veil, so it does nothing to what lies under it. The wheel takes the look of the app's menus from their
  *   tokens. The tooltip is in the colours of the page turned round, as the app's own tooltips are, and no pointer
- *   meets it.
+ *   meets it. Its arrow is a triangle of borders which points at the cell: `--sg-arrow` moves it back over the
+ *   cell where the tooltip was moved to stay in the window.
  * - With a brush the pointer is a crosshair over the cells, and the brush's entry of the legend is framed. Where a
  *   drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal.
  * - While a drag over the cells paints or resizes, the frame takes touches for itself (`touch-action: none`): a
@@ -92,6 +96,8 @@ const LONG_PRESS = 400;
 const SLOP = 8;
 /** The place of the button in the middle of the wheel, among the places of the choices around it. */
 const HUB = -1;
+/** How far the tooltip stands from its cell, in pixels: its arrow, and a little air. */
+const TIP_GAP = 8;
 
 const uid = useId();
 const root = ref<HTMLElement | null>(null);
@@ -208,7 +214,8 @@ const drawing = computed(() => {
 
 	const counts = tally(current);
 	const legend = current.states
-		.filter((state) => current.choices.includes(state.name) || counts.has(state.name))
+		// What can be painted, what a cell is in, and what a writer may yet give.
+		.filter((state) => current.choices.includes(state.name) || counts.has(state.name) || state.reserved)
 		.map((state) => ({
 			name: state.name,
 			label: state.tip ?? state.name,
@@ -242,6 +249,9 @@ const summary = computed(() => {
 	const parts = drawn.legend.filter((entry) => entry.count > 0).map((entry) => `${entry.count} ${entry.label}`);
 	return `${fieldName.value}: ${drawn.cells.length} cells${parts.length > 0 ? `. ${parts.join(', ')}` : ''}`;
 });
+
+// The box is drawn around cells, not around a notice.
+const boxed = computed(() => failure.value === null && (drawing.value?.total ?? 0) > 0);
 
 // Whether there is a brush to pick: the field can be changed, painting is not turned off, and there are choices,
 // but not more than a wheel shows.
@@ -313,8 +323,9 @@ function placeOf(index: number): { x: number; y: number; up: number; down: numbe
 
 // The tooltip: the cell it belongs to and where it stands in the window, above the cell or, where there is no room,
 // below it. `id` counts the tooltips which were shown: a new one is a new element, so its animation plays again.
-// `nudge` moves one which would leave the window at a side back into it, once it is known how wide it is.
-const tip = ref<{ id: number; index: number; x: number; y: number; below: boolean; nudge: number } | null>(null);
+// `nudge` moves one which would leave the window at a side back into it, once it is known how wide it is, and
+// `arrow` moves its arrow as far the other way, so it still points at the cell.
+const tip = ref<{ id: number; index: number; x: number; y: number; below: boolean; nudge: number; arrow: number } | null>(null);
 let tips = 0;
 
 // The text is read from the cell as it is now: a cell which is painted under its tooltip changes what it says.
@@ -330,13 +341,18 @@ function showTip(index: number) {
 	}
 
 	const below = place.y - place.up < 48;
-	tip.value = { id: ++tips, index, x: place.x, y: below ? place.y + place.down + 6 : place.y - place.up - 6, below, nudge: 0 };
+	tip.value = { id: ++tips, index, x: place.x, y: below ? place.y + place.down + TIP_GAP : place.y - place.up - TIP_GAP, below, nudge: 0, arrow: 0 };
 
 	void nextTick(() => {
 		const box = bubble.value?.getBoundingClientRect();
 		if (!box || !tip.value) return;
 
-		tip.value.nudge = Math.max(0, 8 - box.left) - Math.max(0, box.right - (window.innerWidth - 8));
+		const nudge = Math.max(0, 8 - box.left) - Math.max(0, box.right - (window.innerWidth - 8));
+		// The arrow stays on the bubble, clear of its round corners.
+		const limit = Math.max(0, box.width / 2 - 10);
+
+		tip.value.nudge = nudge;
+		tip.value.arrow = Math.min(limit, Math.max(-limit, -nudge));
 	});
 }
 
@@ -882,195 +898,228 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<div ref="root" class="status-grid" :class="{ 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-sizes': sizes && brush === null }">
-		<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
-		<v-notice v-else-if="!drawing || drawing.total === 0">No cells</v-notice>
+	<div
+		class="status-grid"
+		:class="{ 'sg-boxed': boxed, 'sg-off': disabled, 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-sizes': sizes && brush === null }"
+	>
+		<div ref="root" class="sg-body">
+			<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
+			<v-notice v-else-if="!drawing || drawing.total === 0">No cells</v-notice>
 
-		<template v-else>
-			<div
-				ref="surface"
-				class="sg-frame"
-				:class="{ 'sg-drags': brush !== null || sizes }"
-				@pointerdown="onDown"
-				@pointermove="onMove"
-				@pointerup="onUp"
-				@pointercancel="endPress"
-				@pointerleave="hideTip"
-				@contextmenu="onMenu"
-			>
-				<svg
-					ref="plot"
-					class="sg-svg"
-					:width="drawing.width"
-					:height="drawing.height"
-					:viewBox="`0 0 ${drawing.width} ${drawing.height}`"
-					:role="editable ? 'group' : 'img'"
-					:aria-label="editable ? fieldName : summary"
-					@click="onClick"
-					@keydown="onKey"
-					@focusin="onFocusIn"
-					@focusout="onFocusOut"
+			<template v-else>
+				<div
+					ref="surface"
+					class="sg-frame"
+					:class="{ 'sg-drags': brush !== null || sizes }"
+					@pointerdown="onDown"
+					@pointermove="onMove"
+					@pointerup="onUp"
+					@pointercancel="endPress"
+					@pointerleave="hideTip"
+					@contextmenu="onMenu"
 				>
-					<defs>
-						<clipPath :id="`${uid}-c0`"><path :d="shapes.upright" /></clipPath>
-						<clipPath :id="`${uid}-c1`"><path :d="shapes.flipped" /></clipPath>
-						<path :id="`${uid}-h0`" :d="shapes.upright" fill="transparent" pointer-events="all" />
-						<path :id="`${uid}-h1`" :d="shapes.flipped" fill="transparent" pointer-events="all" />
-
-						<g v-for="tile in drawing.tiles" :id="tile.id" :key="tile.id">
-							<path
-								v-if="tile.fill.pattern === 'hollow'"
-								:d="tile.outline"
-								:clip-path="tile.clip"
-								:stroke-width="tile.marks.rim * 2"
-								fill-opacity="0.15"
-								:style="{ fill: tile.fill.color, stroke: tile.fill.color }"
-							/>
-							<path v-else :d="tile.outline" :style="{ fill: tile.fill.color }" />
-
-							<path
-								v-if="tile.fill.pattern === 'split'"
-								:d="tile.marks.split"
-								:clip-path="tile.clip"
-								:style="{ fill: tile.fill.accent ?? undefined }"
-							/>
-							<circle v-else-if="tile.fill.pattern === 'dot'" :r="tile.marks.dot" :style="{ fill: tile.fill.accent ?? undefined }" />
-							<path
-								v-else-if="tile.fill.pattern === 'stripes'"
-								:d="tile.marks.stripes"
-								:clip-path="tile.clip"
-								:stroke-width="tile.marks.stripeWidth"
-								fill="none"
-								:style="{ stroke: tile.fill.accent ?? undefined }"
-							/>
-						</g>
-					</defs>
-
-					<template v-for="cell in drawing.cells" :key="cell.index">
-						<use
-							class="sg-cell"
-							:class="{ 'sg-fixed': fixed(cell) }"
-							:href="cell.href"
-							:x="cell.x"
-							:y="cell.y"
-							:data-index="cell.index"
-							:tabindex="editable ? (cell.index === tabStop ? 0 : -1) : undefined"
-							:role="editable ? 'button' : undefined"
-							:aria-label="editable ? cell.label : undefined"
-							:aria-disabled="editable && fixed(cell) ? 'true' : undefined"
-						/>
-						<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.scale})`" />
-					</template>
-
-					<g v-if="ringed" :transform="`translate(${ringed.x} ${ringed.y})`">
-						<path class="sg-ring-under" :d="ringed.flipped ? shapes.flipped : shapes.upright" />
-						<path class="sg-ring" :d="ringed.flipped ? shapes.flipped : shapes.upright" />
-					</g>
-				</svg>
-			</div>
-
-			<ul v-if="key.length > 0" class="sg-legend">
-				<li v-for="entry in key" :key="entry.name">
-					<button
-						v-if="picks && entry.choice"
-						type="button"
-						class="sg-key"
-						:class="{ 'sg-picked': entry.name === brush }"
-						:aria-pressed="entry.name === brush"
-						:title="entry.name === brush ? 'Put the brush away' : 'Use as the brush'"
-						@click="picked = entry.name === brush ? null : entry.name"
+					<svg
+						ref="plot"
+						class="sg-svg"
+						:width="drawing.width"
+						:height="drawing.height"
+						:viewBox="`0 0 ${drawing.width} ${drawing.height}`"
+						:role="editable ? 'group' : 'img'"
+						:aria-label="editable ? fieldName : summary"
+						@click="onClick"
+						@keydown="onKey"
+						@focusin="onFocusIn"
+						@focusout="onFocusOut"
 					>
-						<svg class="sg-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
-						<span v-text="entry.label" />
-						<span class="sg-count" v-text="entry.count" />
-					</button>
-					<span v-else class="sg-key">
-						<svg class="sg-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
-						<span v-text="entry.label" />
-						<span class="sg-count" v-text="entry.count" />
-					</span>
-				</li>
-			</ul>
+						<defs>
+							<clipPath :id="`${uid}-c0`"><path :d="shapes.upright" /></clipPath>
+							<clipPath :id="`${uid}-c1`"><path :d="shapes.flipped" /></clipPath>
+							<path :id="`${uid}-h0`" :d="shapes.upright" fill="transparent" pointer-events="all" />
+							<path :id="`${uid}-h1`" :d="shapes.flipped" fill="transparent" pointer-events="all" />
 
-			<Teleport to="body">
-				<div
-					v-if="open && dial"
-					ref="veil"
-					class="sg-veil"
-					@pointerdown="onVeilDown"
-					@pointermove="onVeilMove"
-					@pointerup="onVeilUp"
-					@pointercancel="onVeilCancel"
-					@click="onVeilClick"
-					@contextmenu.prevent="onVeilMenu"
-					@keydown="onWheelKey"
-				>
-					<div v-show="!open.hidden" :key="open.id" class="sg-wheel" :style="{ left: `${open.x}px`, top: `${open.y}px` }">
-						<svg
-							:width="dial.reach * 2"
-							:height="dial.reach * 2"
-							:viewBox="`${-dial.reach} ${-dial.reach} ${dial.reach * 2} ${dial.reach * 2}`"
-							role="menu"
-							:aria-label="`${fieldName}: the brush`"
-						>
-							<g
-								class="sg-hub"
-								:class="{ 'sg-idle': brush === null, 'sg-on': open.on === HUB }"
-								:data-choice="HUB"
-								role="menuitem"
-								aria-label="No brush"
-								tabindex="-1"
-								@click="pick(HUB)"
-								@pointerenter="open.on = HUB"
-								@pointerleave="open.on = null"
-							>
-								<circle class="sg-hub-disc" :r="dial.hub" />
-								<path class="sg-hub-cross" :d="dial.cross" />
+							<g v-for="tile in drawing.tiles" :id="tile.id" :key="tile.id">
+								<path
+									v-if="tile.fill.pattern === 'hollow'"
+									:d="tile.outline"
+									:clip-path="tile.clip"
+									:stroke-width="tile.marks.rim * 2"
+									fill-opacity="0.15"
+									:style="{ fill: tile.fill.color, stroke: tile.fill.color }"
+								/>
+								<path v-else :d="tile.outline" :style="{ fill: tile.fill.color }" />
+
+								<path
+									v-if="tile.fill.pattern === 'split'"
+									:d="tile.marks.split"
+									:clip-path="tile.clip"
+									:style="{ fill: tile.fill.accent ?? undefined }"
+								/>
+								<circle v-else-if="tile.fill.pattern === 'dot'" :r="tile.marks.dot" :style="{ fill: tile.fill.accent ?? undefined }" />
+								<path
+									v-else-if="tile.fill.pattern === 'stripes'"
+									:d="tile.marks.stripes"
+									:clip-path="tile.clip"
+									:stroke-width="tile.marks.stripeWidth"
+									fill="none"
+									:style="{ stroke: tile.fill.accent ?? undefined }"
+								/>
 							</g>
+						</defs>
 
-							<g
-								v-for="(choice, place) in dial.choices"
-								:key="choice.name"
-								class="sg-choice"
-								:class="{ 'sg-current': choice.current, 'sg-on': open.on === place }"
-								:transform="`translate(${choice.x} ${choice.y})`"
-								:data-choice="place"
-								role="menuitemradio"
-								:aria-checked="choice.current"
-								:aria-label="choice.label"
-								tabindex="-1"
-								@click="pick(place)"
-								@pointerenter="open.on = place"
-								@pointerleave="open.on = null"
-							>
-								<path class="sg-halo" :d="shapes.upright" :transform="`scale(${dial.halo})`" />
-								<use :href="choice.href" :transform="`scale(${dial.scale})`" />
-							</g>
-						</svg>
+						<template v-for="cell in drawing.cells" :key="cell.index">
+							<use
+								class="sg-cell"
+								:class="{ 'sg-fixed': fixed(cell) }"
+								:href="cell.href"
+								:x="cell.x"
+								:y="cell.y"
+								:data-index="cell.index"
+								:tabindex="editable ? (cell.index === tabStop ? 0 : -1) : undefined"
+								:role="editable ? 'button' : undefined"
+								:aria-label="editable ? cell.label : undefined"
+								:aria-disabled="editable && fixed(cell) ? 'true' : undefined"
+							/>
+							<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.scale})`" />
+						</template>
 
-						<div class="sg-wheel-label" aria-hidden="true" v-text="dialLabel" />
-					</div>
+						<g v-if="ringed" :transform="`translate(${ringed.x} ${ringed.y})`">
+							<path class="sg-ring-under" :d="ringed.flipped ? shapes.flipped : shapes.upright" />
+							<path class="sg-ring" :d="ringed.flipped ? shapes.flipped : shapes.upright" />
+						</g>
+					</svg>
 				</div>
-			</Teleport>
 
-			<Teleport to="body">
-				<div
-					v-if="tip && tipText !== null"
-					ref="bubble"
-					:key="tip.id"
-					class="sg-tip"
-					:class="{ 'sg-below': tip.below }"
-					:style="{ left: `${tip.x + tip.nudge}px`, top: `${tip.y}px` }"
-					aria-hidden="true"
-					v-text="tipText"
-				/>
-			</Teleport>
-		</template>
+				<ul v-if="key.length > 0" class="sg-legend">
+					<li v-for="entry in key" :key="entry.name">
+						<button
+							v-if="picks && entry.choice"
+							type="button"
+							class="sg-key"
+							:class="{ 'sg-picked': entry.name === brush }"
+							:aria-pressed="entry.name === brush"
+							:title="entry.name === brush ? 'Put the brush away' : 'Use as the brush'"
+							@click="picked = entry.name === brush ? null : entry.name"
+						>
+							<svg class="sg-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
+							<span v-text="entry.label" />
+							<span class="sg-count" v-text="entry.count" />
+						</button>
+						<span v-else class="sg-key">
+							<svg class="sg-swatch" width="14" height="14" :viewBox="shapes.box" aria-hidden="true"><use :href="entry.href" /></svg>
+							<span v-text="entry.label" />
+							<span class="sg-count" v-text="entry.count" />
+						</span>
+					</li>
+				</ul>
+
+				<Teleport to="body">
+					<div
+						v-if="open && dial"
+						ref="veil"
+						class="sg-veil"
+						@pointerdown="onVeilDown"
+						@pointermove="onVeilMove"
+						@pointerup="onVeilUp"
+						@pointercancel="onVeilCancel"
+						@click="onVeilClick"
+						@contextmenu.prevent="onVeilMenu"
+						@keydown="onWheelKey"
+					>
+						<div v-show="!open.hidden" :key="open.id" class="sg-wheel" :style="{ left: `${open.x}px`, top: `${open.y}px` }">
+							<svg
+								:width="dial.reach * 2"
+								:height="dial.reach * 2"
+								:viewBox="`${-dial.reach} ${-dial.reach} ${dial.reach * 2} ${dial.reach * 2}`"
+								role="menu"
+								:aria-label="`${fieldName}: the brush`"
+							>
+								<g
+									class="sg-hub"
+									:class="{ 'sg-idle': brush === null, 'sg-on': open.on === HUB }"
+									:data-choice="HUB"
+									role="menuitem"
+									aria-label="No brush"
+									tabindex="-1"
+									@click="pick(HUB)"
+									@pointerenter="open.on = HUB"
+									@pointerleave="open.on = null"
+								>
+									<circle class="sg-hub-disc" :r="dial.hub" />
+									<path class="sg-hub-cross" :d="dial.cross" />
+								</g>
+
+								<g
+									v-for="(choice, place) in dial.choices"
+									:key="choice.name"
+									class="sg-choice"
+									:class="{ 'sg-current': choice.current, 'sg-on': open.on === place }"
+									:transform="`translate(${choice.x} ${choice.y})`"
+									:data-choice="place"
+									role="menuitemradio"
+									:aria-checked="choice.current"
+									:aria-label="choice.label"
+									tabindex="-1"
+									@click="pick(place)"
+									@pointerenter="open.on = place"
+									@pointerleave="open.on = null"
+								>
+									<path class="sg-halo" :d="shapes.upright" :transform="`scale(${dial.halo})`" />
+									<use :href="choice.href" :transform="`scale(${dial.scale})`" />
+								</g>
+							</svg>
+
+							<div class="sg-wheel-label" aria-hidden="true" v-text="dialLabel" />
+						</div>
+					</div>
+				</Teleport>
+
+				<Teleport to="body">
+					<div
+						v-if="tip && tipText !== null"
+						ref="bubble"
+						:key="tip.id"
+						class="sg-tip"
+						:class="{ 'sg-below': tip.below }"
+						:style="{ left: `${tip.x + tip.nudge}px`, top: `${tip.y}px`, '--sg-arrow': `${tip.arrow}px` }"
+						aria-hidden="true"
+						v-text="tipText"
+					/>
+				</Teleport>
+			</template>
+		</div>
 	</div>
 </template>
 
 <style scoped>
 .status-grid {
+	min-inline-size: 0;
+}
+
+.status-grid.sg-boxed {
+	padding: var(--theme--form--field--input--padding);
+	background-color: var(--theme--form--field--input--background);
+	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
+	border-radius: var(--theme--border-radius);
+	box-shadow: var(--theme--form--field--input--box-shadow);
+	transition: var(--fast, 125ms) var(--transition, ease);
+	transition-property: border-color, box-shadow;
+}
+
+.status-grid.sg-boxed.sg-editable:hover {
+	border-color: var(--theme--form--field--input--border-color-hover);
+	box-shadow: var(--theme--form--field--input--box-shadow-hover);
+}
+
+.status-grid.sg-boxed.sg-editable:focus-within {
+	border-color: var(--theme--form--field--input--border-color-focus);
+	box-shadow: var(--theme--form--field--input--box-shadow-focus);
+}
+
+.status-grid.sg-boxed.sg-off {
+	background-color: var(--theme--form--field--input--background-subdued);
+}
+
+.sg-body {
 	display: flex;
 	flex-direction: column;
 	gap: 0.75rem;
@@ -1279,6 +1328,25 @@ button.sg-key.sg-picked {
 .sg-tip.sg-below {
 	transform: translate(-50%, 0);
 	animation-name: sg-tip-below;
+}
+
+.sg-tip::after {
+	position: absolute;
+	top: 100%;
+	left: calc(50% + var(--sg-arrow, 0px) - 5px);
+	border: 5px solid transparent;
+	border-top-color: var(--theme--foreground);
+	border-bottom-width: 0;
+	content: '';
+}
+
+.sg-tip.sg-below::after {
+	top: auto;
+	bottom: 100%;
+	border-top-color: transparent;
+	border-top-width: 0;
+	border-bottom-color: var(--theme--foreground);
+	border-bottom-width: 5px;
 }
 
 @keyframes sg-tip {

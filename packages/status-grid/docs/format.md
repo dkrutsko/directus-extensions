@@ -41,7 +41,7 @@ Any other field next to these is ignored and kept when a change by hand writes t
 | `cells` | Required. A list with one entry per place, from left to right and from the top down. |
 | `shared` | Optional. An object of cells by name: the states. See [Shared cells](#shared-cells). |
 | `columns` | Optional. The number of cells in a row, from 1 to 1,000. Without it the field's option decides, and without that the width of the form. |
-| `choices` | Optional. A list of names of shared cells: the states the selection wheel offers as the brush, in its order. Without it, every shared cell. |
+| `choices` | Optional. A list of names of shared cells: the states the selection wheel offers as the brush, in its order. Without it, every shared cell. A [reserved](#shared-cells) one is never offered, whether it is named here or not. |
 
 A status grid can have 10,000 cells. Other fields in `data` are ignored and kept.
 
@@ -64,7 +64,7 @@ An entry of `cells` is one of three things:
 
 A field set to `null` takes away what the shared cell had. Fields the format does not know are ignored.
 
-**Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. The brush replaces that name with its own, by a click or a drag, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and the brush leaves it alone. A state which is not among the `choices` can only be written: nobody can give it to a cell by hand. Where the field lets cells be resized, a drag writes the `scale` of any cell, written out or not. A locked cell is changed by neither.
+**Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. The brush replaces that name with its own, by a click or a drag, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and the brush leaves it alone. A state which is reserved, or not among the `choices`, can only be written: nobody can give it to a cell by hand. A cell which is in such a state can still be painted over with another one. Where the field lets cells be resized, a drag writes the `scale` of any cell, written out or not. A locked cell is changed by neither.
 
 ## Colours
 
@@ -95,8 +95,9 @@ Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripe
 
 `shared` holds cells by name. They are the states of the status grid: what the legend lists, and what the selection wheel offers as the brush.
 
-- **The field has shared cells too:** its **States** option. The value's `shared` is laid over them by name. A name which both have is the value's; a name only the value has is added after the field's. So a value can name the field's states without defining any, change one for this item, or bring all of its own.
-- A shared cell can `use` another one, and its own fields win, field by field. A chain which leads back to itself is rejected, and so is one of more than 32.
+- **The field has shared cells too:** its **States** option. The value's `shared` is laid over them by name. A name which both have is the value's, as a whole: none of the field's settings for it are kept, so a value which redefines a reserved state says `reserved` again where it should stay so. A name only the value has is added after the field's. So a value can name the field's states without defining any, change one for this item, or bring all of its own.
+- **A shared cell can be reserved:** `"reserved": true` makes it a state which only a writer gives. The selection wheel and the legend do not offer it as the brush, and `choices` cannot bring it back. It is still drawn, listed in the legend and counted. The field's **States** option has it as **Reserved**. Only a shared cell reads this field: in an entry of `cells` it is ignored.
+- A shared cell can `use` another one, and its own fields win, field by field, `reserved` among them. A chain which leads back to itself is rejected, and so is one of more than 32.
 - A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not.
 - The order of the states is the order they are written in: the field's first. JSON keeps the order of an object's keys, except that names which are whole numbers (`"1"`, `"2"`) sort first in JavaScript: use `choices` when the order matters and the names are numbers.
 

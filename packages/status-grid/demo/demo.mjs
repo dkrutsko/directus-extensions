@@ -210,6 +210,13 @@ export default collection('demo_status_grid', {
 				brief,
 				value: value(health(24, 30)),
 			}),
+			grid('reserved', 'A reserved state', {
+				note: '`off` is ticked as Reserved in the States option: the wheel does not offer it and its entry of the legend is no button, so only a flow or a script gives it. A cell which is in it can be painted over.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 24, states: [...HEALTH, { ...OFF, reserved: true }] },
+				brief,
+				value: value([...health(18, 12), ...Array.from({ length: 6 }, () => 'off')]),
+			}),
 			grid('reading', 'Read-only', {
 				note: 'A read-only field takes no click, no press and no key, whatever its options say.',
 				width: 'half',

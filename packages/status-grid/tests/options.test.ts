@@ -82,6 +82,14 @@ describe('readStates', () => {
 		expect(readStates([{ name: 'a', color: 'red' }, { label: 'No name' }, { name: ' ' }, { name: 'a', color: '#111' }, null, 'x'])).toEqual([{ name: 'a', cell: { tip: 'a' } }]);
 	});
 
+	it('reserves a state whose row is ticked', () => {
+		expect(readStates([{ name: 'a', reserved: true }, { name: 'b', reserved: 'yes' }, { name: 'c', reserved: false }])).toEqual([
+			{ name: 'a', cell: { tip: 'a', reserved: true } },
+			{ name: 'b', cell: { tip: 'b' } },
+			{ name: 'c', cell: { tip: 'c' } },
+		]);
+	});
+
 	it('is empty for anything which is not a list', () => {
 		expect(readStates(null)).toEqual([]);
 		expect(readStates({ name: 'a' })).toEqual([]);

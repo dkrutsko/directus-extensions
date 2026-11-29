@@ -36,6 +36,7 @@ test.beforeAll(async ({ api }) => {
 			grid('plain', { paint: false }),
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
 			grid('flat', { shape: 'flat-hexagon', cellSize: 30, columns: 3 }),
+			grid('kept', { states: [...STATES, { name: 'lost', label: 'Lost', color: '#888888', reserved: true }] }),
 			grid('fixed', {}, { readonly: true }),
 			grid('broken', {}),
 		],
@@ -45,6 +46,7 @@ test.beforeAll(async ({ api }) => {
 		await api.post(`/items/${COLLECTION}`, {
 			cells: { version: 1, stamp: 'kept', data: { cells: ['ok', 'warn', null, { use: 'down', tip: 'Rack 4' }, { color: '#6644FF' }] } },
 			flat: { version: 1, data: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] } },
+			kept: { version: 1, data: { cells: ['ok', 'lost', 'ok'] } },
 			fixed: { version: 1, data: { cells: ['ok', 'down'] } },
 			broken: { version: 1, data: { cells: ['nope'] } },
 		})
@@ -406,10 +408,19 @@ test('a cell shows its own tooltip at once, and only where it has a text', async
 	// The build gives the name of the animation an ending of its own.
 	expect(await tip.evaluate((element) => getComputedStyle(element).animationName)).toMatch(/^sg-tip-(?!below)/);
 
-	// It stands above its cell.
+	// It stands above its cell, with an arrow under its middle which points down at the cell.
 	const box = await tip.boundingBox();
 	const under = await cell(page, 'cells', 3).boundingBox();
 	expect(box!.y + box!.height).toBeLessThanOrEqual(under!.y);
+
+	const arrow = await tip.evaluate((element) => {
+		const style = getComputedStyle(element, '::after');
+		return { top: style.borderTopWidth, bottom: style.borderBottomWidth, left: parseFloat(style.left), width: element.getBoundingClientRect().width };
+	});
+	expect(arrow.top).toBe('5px');
+	expect(arrow.bottom).toBe('0px');
+	expect(arrow.left + 5).toBeCloseTo(arrow.width / 2, 0);
+	expect(box!.x + box!.width / 2).toBeCloseTo(under!.x + under!.width / 2, 0);
 
 	// Another cell has another tooltip, a new element, so the animation plays again.
 	const old = await tip.elementHandle();
@@ -432,7 +443,9 @@ test('a cell shows its own tooltip at once, and only where it has a text', async
 	await expect(tip).toHaveCount(0);
 	await page.mouse.up();
 
-	// A read-only field has tooltips as well.
+	// A read-only field has tooltips as well. The first cell brings the field into view, which is a scroll, and a
+	// scroll takes a tooltip away.
+	await cell(page, 'fixed', 0).hover();
 	await cell(page, 'fixed', 1).hover();
 	await expect(tip).toHaveText('Down');
 });
@@ -451,6 +464,48 @@ test('flat hexagons stand in columns, every second one half a row lower', async 
 	expect(third.y).toBeCloseTo(first.y, 0);
 	expect(fourth.x).toBeCloseTo(first.x, 0);
 	expect(fourth.y - first.y).toBeCloseTo(25.98 + 2, 0);
+});
+
+test('a reserved state is listed and never offered as the brush, and a cell in it can be painted over', async ({ page }) => {
+	await open(page);
+
+	const kept = field(page, 'kept');
+	await expect(legend(page, 'kept')).toHaveText(['Healthy2', 'Degraded0', 'Down0', 'Lost1']);
+	await expect(kept.locator('button.sg-key')).toHaveCount(3);
+	await expect(kept.locator('button.sg-key', { hasText: 'Lost' })).toHaveCount(0);
+
+	// The pointer is put on the cell first: that scrolls the field into view, and a scroll would close the wheel.
+	await middle(page, 'kept', 0);
+	await cell(page, 'kept', 0).click({ button: 'right' });
+	await expect(wheel(page).getByRole('menuitemradio')).toHaveCount(3);
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Lost' })).toHaveCount(0);
+	await wheel(page).getByRole('menuitemradio', { name: 'Down' }).click();
+
+	// The cell which is in the reserved state takes the brush, and the state stays in the legend with no cell.
+	await cell(page, 'kept', 1).click();
+	await expect(legend(page, 'kept')).toHaveText(['Healthy2', 'Degraded0', 'Down1', 'Lost0']);
+});
+
+test('the cells stand in a box with the border of an input, and a notice stands without one', async ({ page }) => {
+	await open(page);
+
+	const border = (name: string) => field(page, name).evaluate((element) => {
+		const style = getComputedStyle(element);
+		return { style: style.borderTopStyle, width: parseFloat(style.borderTopWidth), padding: parseFloat(style.paddingLeft) };
+	});
+
+	const boxed = await border('cells');
+	expect(boxed.style).toBe('solid');
+	expect(boxed.width).toBeGreaterThan(0);
+	expect(boxed.padding).toBeGreaterThan(0);
+
+	// The cells keep within the box: its padding is taken from the width they may fill.
+	const outer = (await field(page, 'cells').boundingBox())!;
+	const inner = (await field(page, 'cells').locator('.sg-svg').boundingBox())!;
+	expect(inner.x).toBeGreaterThanOrEqual(outer.x + boxed.padding);
+	expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width - boxed.padding);
+
+	expect((await border('broken')).width).toBe(0);
 });
 
 test('a field which is not painted takes no brush', async ({ page, api }) => {

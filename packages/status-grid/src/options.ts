@@ -49,6 +49,7 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
  * The rows of the States option, each a state by name, as shared cells of the value's format. A row without a name
  * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and a pattern
  * of two colours without a second one is drawn solid: the form should still draw while its settings are half typed.
+ * A row which is ticked as reserved is a state the brush cannot be.
  */
 export function readStates(value: unknown): Preset[] {
 	if (!Array.isArray(value)) return [];
@@ -59,7 +60,7 @@ export function readStates(value: unknown): Preset[] {
 	for (const row of value as unknown[]) {
 		if (typeof row !== 'object' || row === null) continue;
 
-		const { name, label, color, pattern, accent } = row as Record<string, unknown>;
+		const { name, label, color, pattern, accent, reserved } = row as Record<string, unknown>;
 		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
 		seen.add(name);
 
@@ -73,6 +74,7 @@ export function readStates(value: unknown): Preset[] {
 		}
 
 		cell['tip'] = typeof label === 'string' && label.trim() !== '' ? label : name;
+		if (reserved === true) cell['reserved'] = true;
 		presets.push({ name, cell });
 	}
 

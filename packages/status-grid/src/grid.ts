@@ -42,6 +42,8 @@ export interface State {
 	tip: string | null;
 	/** The scale a cell of this state has unless it sets its own. */
 	scale: number;
+	/** Only a writer of the value gives this state: it is never the brush. */
+	reserved: boolean;
 }
 
 export interface StatusGrid {
@@ -51,7 +53,7 @@ export interface StatusGrid {
 	columns: number | null;
 	/** Every shared cell: those of the field's options first, then those the value adds. */
 	states: State[];
-	/** The names of the states the brush can be, in the order the selection wheel shows them. */
+	/** The names of the states the brush can be, in the order the selection wheel shows them. None is reserved. */
 	choices: string[];
 }
 
@@ -203,6 +205,8 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 	if (written.size > MAX_SHARED) throw new Refusal(`There can be ${MAX_SHARED} shared cells at most.`);
 
 	const resolved = new Map<string, Omit<Cell, 'state'>>();
+	// Which shared cells are reserved. It is a field of a shared cell alone: a cell which uses one does not read it.
+	const reserved = new Map<string, boolean>();
 
 	function shared(name: string, where: string, depth: number): Omit<Cell, 'state'> {
 		const known = resolved.get(name);
@@ -213,10 +217,18 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 		if (depth > MAX_DEPTH) throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_DEPTH}.`);
 
 		const label = `The shared cell "${cleanText(name)}"`;
-		const base = raw['use'] === undefined || raw['use'] === null ? BLANK : shared(useOf(raw, label), label, depth + 1);
-		const cell = readFields(raw, base, label);
+		const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
+		const cell = readFields(raw, from === null ? BLANK : shared(from, label, depth + 1), label);
+
+		let kept = from !== null && reserved.get(from) === true;
+		if (raw['reserved'] === null) kept = false;
+		else if (raw['reserved'] !== undefined) {
+			if (typeof raw['reserved'] !== 'boolean') throw new Refusal(`${label}: "reserved" must be true or false.`);
+			kept = raw['reserved'];
+		}
 
 		resolved.set(name, cell);
+		reserved.set(name, kept);
 		return cell;
 	}
 
@@ -228,7 +240,7 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 	const states: State[] = [];
 	for (const name of written.keys()) {
 		const cell = shared(name, `The shared cell "${cleanText(name)}"`, 0);
-		states.push({ name, fill: cell.fill, tip: cell.tip, scale: cell.scale });
+		states.push({ name, fill: cell.fill, tip: cell.tip, scale: cell.scale, reserved: reserved.get(name) === true });
 	}
 
 	let choices = states.map((state) => state.name);
@@ -241,6 +253,9 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 		});
 	}
 
+	// A reserved state is no choice, whoever names it.
+	choices = choices.filter((name) => reserved.get(name) !== true);
+
 	let columns: number | null = null;
 	if (data['columns'] !== undefined && data['columns'] !== null) {
 		const wanted = data['columns'];
@@ -251,7 +266,7 @@ function parse(input: unknown, presets: Preset[], count: number): StatusGrid | n
 	}
 
 	if (value === null || value === undefined) {
-		const first = choices[0] ?? states[0]?.name;
+		const first = states[0]?.name;
 		if (count < 1 || first === undefined) return null;
 
 		const cell: Cell = { ...shared(first, 'The first state', 0), state: first };
@@ -305,7 +320,8 @@ function writable(input: unknown, grid: StatusGrid): { value: Record<string, unk
  *
  * - Only a cell which names a shared cell has a state to change. A cell which is written out, a locked one and an
  *   empty place stay as they are.
- * - Only one of the choices can be given: what the selection wheel does not offer, nothing else gives either.
+ * - Only one of the choices can be given: what the selection wheel does not offer, nothing else gives either. A
+ *   reserved state is none of them, but a cell which is in one can be painted over.
  * - Everything else in the value is kept as it was written: the other cells, the value's own shared cells, and
  *   whatever a writer keeps beside them. A cell which is an object keeps its other fields, its scale among them.
  * - A field which held nothing gets a value of all its cells, each by the name of its state.

@@ -102,6 +102,30 @@ describe('read', () => {
 		expect(drawn(value([], { choices: ['warn', 'ok'] })).choices).toEqual(['warn', 'ok']);
 	});
 
+	it('never offers a reserved state, whoever names it, and still lists it', () => {
+		const presets: Preset[] = [...PRESETS, { name: 'lost', cell: { color: '#111111', tip: 'Lost', reserved: true } }];
+		const grid = drawn(value(['lost']), presets);
+
+		expect(grid.choices).toEqual(['ok', 'warn', 'down']);
+		expect(grid.states.map((state) => [state.name, state.reserved])).toEqual([['ok', false], ['warn', false], ['down', false], ['lost', true]]);
+		expect(grid.cells[0]).toEqual({ fill: { pattern: 'solid', color: '#111111', accent: null }, tip: 'Lost', state: 'lost', locked: false, scale: 1 });
+		expect(drawn(value([], { choices: ['lost', 'ok'] }), presets).choices).toEqual(['ok']);
+	});
+
+	it('lets a value reserve a state, hands that on to a shared cell which uses it, and takes it away for null', () => {
+		const shared = { down: { color: '#E35169', reserved: true }, worse: { use: 'down' }, fine: { use: 'down', reserved: null }, open: { use: 'down', reserved: false } };
+
+		expect(drawn(value([], { shared })).choices).toEqual(['ok', 'warn', 'fine', 'open']);
+		expect(refusal(value([], { shared: { a: { reserved: 'yes' } } }))).toBe('The shared cell "a": "reserved" must be true or false.');
+	});
+
+	it('draws an empty field in the first state, reserved or not', () => {
+		const grid = drawn(null, [{ name: 'new', cell: { reserved: true } }, ...PRESETS], 2);
+
+		expect(grid.cells.map((cell) => cell?.state)).toEqual(['new', 'new']);
+		expect(grid.choices).toEqual(['ok', 'warn', 'down']);
+	});
+
 	it('reads the columns of a value', () => {
 		expect(drawn(value([])).columns).toBeNull();
 		expect(drawn(value([], { columns: 12 })).columns).toBe(12);
@@ -202,6 +226,13 @@ describe('assigned', () => {
 	it('gives only one of the choices', () => {
 		expect(give(value(['ok'], { choices: ['ok', 'warn'] }), 0, 'down')).toBeNull();
 		expect(give(value(['ok']), 0, 'nope')).toBeNull();
+	});
+
+	it('never gives a reserved state, but paints over a cell which is in one', () => {
+		const presets: Preset[] = [...PRESETS, { name: 'lost', cell: { reserved: true } }];
+
+		expect(give(value(['ok']), 0, 'lost', presets)).toBeNull();
+		expect(give(value(['lost']), 0, 'ok', presets)).toEqual(value(['ok']));
 	});
 
 	it('leaves alone a cell which is written out, a locked one and an empty place', () => {
