@@ -152,7 +152,7 @@ onMounted(() => {
 });
 
 const shapes = computed(() => {
-	const { shape, size, gap, staggered } = options.value.tiling;
+	const { shape, size, staggered } = options.value.tiling;
 
 	// What the patterns draw, for each way a cell points and each angle a fill names: worked out once, however many
 	// looks share it and however often the cells are drawn again.
@@ -167,7 +167,7 @@ const shapes = computed(() => {
 
 			if (!drawn) {
 				// The stripes are one pattern over the whole grid, so they depend on how the cells stand.
-				drawn = marks(shape, size, flipped, angle, gap, staggered);
+				drawn = marks(shape, size, flipped, angle, staggered);
 				known.set(key, drawn);
 			}
 

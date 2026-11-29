@@ -430,7 +430,7 @@ export default collection('demo_status_grid', {
 					note:
 						gap === 0
 							? 'The gap is 0. Stripes and a checkerboard are one pattern over the whole grid, so neighbours in the same pattern join without a seam. Paint a cell with another of the states to see where it ends.'
-							: 'With a gap the stripes of one cell still lie on the lines of the next.',
+							: 'With a gap the cells do not touch, so nothing joins. Each cell has the same whole bands as without one, and across a small gap the stripes of two neighbours still nearly meet.',
 					width: 'half',
 					options: { shape, cellSize: 36, gap, legend: false },
 					value: flowing(shape === 'triangle' ? 10 : 6, first, second),

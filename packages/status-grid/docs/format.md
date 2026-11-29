@@ -137,9 +137,9 @@ So every shape but the triangle has four: flat, upright and two which lean.
 
 ### Patterns go on from cell to cell
 
-**Stripes and a checkerboard are one pattern over the whole grid, of which each cell shows its part.** Two neighbours with the same stripes are striped as one: the stripes of one go on in the other. With a gap of 0 there is no seam between them, and with a gap the stripes of one still lie on the lines of the next.
+**Stripes and a checkerboard are one pattern over the whole grid, of which each cell shows its part.** Where the gap of the field is 0, two neighbours with the same stripes are striped as one: the stripes of one go on in the other, without a seam. With a gap the cells do not touch and nothing joins; each cell is drawn as it is without one, so across a small gap the stripes of two neighbours still nearly meet.
 
-- **Stripes** are as thick as the gaps between them. How thick depends on the shape, the angle, the size and the gap of the field, since the pattern has to come back to itself from one cell to the next: about four stripes cross a cell. Where they run along a side, the cell begins and ends with half a gap in its first colour, so two neighbours share a whole one. Where they run along no side, a stripe passes through the centre.
+- **Stripes** are as thick as the gaps between them. How thick depends on the shape, the angle and the size, since the pattern has to come back to itself from one cell to the next: about three stripes cross a cell, and a shape has them about as thick at one of its angles as at another. **Every band of a cell is whole.** Where the stripes run along a side, the cell begins with a gap in its first colour at its upper or its left side, and ends with a stripe across from it. Where they run along no side, a stripe passes through the centre.
 - **A checkerboard** of squares has an even number of fields in a row, so the colours take turns across the side to the next cell. The triangles of a hexagon and of a triangle are coloured by the way they point, in every cell alike, so a triangle which points down is mostly in the second colour.
 - **A split** is one line through the centre of its own cell, and a dot and a hollow cell are the cell's own: these do not go on.
 - **A cell which is drawn smaller than its place** has the pattern smaller with it, so its pattern is its own.
