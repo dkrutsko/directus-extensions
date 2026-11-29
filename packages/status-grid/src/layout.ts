@@ -236,12 +236,12 @@ export interface Marks {
 	/** The radius of the dot. */
 	dot: number;
 	/**
-	 * The other part of each pattern: what the first colour fills, before it is cut to the outline. A fill of one
+	 * The other part of a pattern: what the first colour fills, before it is cut to the outline. A fill of one
 	 * colour draws it over a faint tint of the whole cell, which so shows where the second colour would be. The
-	 * stripes are the lines of the gaps, as thick as the stripes; the dot is the outline with the dot left out of
-	 * it, to be filled by the even-odd rule.
+	 * dot is the outline with the dot left out of it, to be filled by the even-odd rule. Stripes have no such
+	 * part: those of one colour are the stripes themselves, in the colour, on the tint.
 	 */
-	first: { split: string; stripes: string; checker: string; dot: string };
+	first: { split: string; checker: string; dot: string };
 	/** How thick the line of a hollow cell is. It is drawn twice as thick and cut to the outline, so it lies inside. */
 	rim: number;
 }
@@ -473,11 +473,14 @@ const PERIOD = 0.29;
  *   can go on; laid out for cells which touch, the pattern fits the cell itself, whatever the gap, and across a
  *   small gap the stripes of two neighbours still nearly meet. Measured with the gap, the pattern would fit the
  *   cell and the gap together, and the gap would cut the last band of every cell down to a sliver.
- * - **Every band of a cell is whole.** Where the stripes run along a side, a band begins on that side: the cell
- *   begins with a gap, in its own colour, at its upper or its left side, and ends with a stripe across from it.
- *   Half a band on each side would mirror itself, but half bands are thin lines along the sides. The period is
- *   one for the shape at all its angles, as near as the steps allow, so stripes which lie flat are about as thick
- *   as those which lean.
+ * - **A cell is its own mirror image, and every stripe in it is whole.** Where the stripes run along a side, that
+ *   side is the middle of a gap: the cell begins and ends with half a gap, and two neighbours share a whole one.
+ *   The halves are of the quiet colour, the one the stripes are drawn on, so they read as the edge of the cell
+ *   and not as thin lines. That is why a pattern of one colour has its stripes in the colour and its gaps in the
+ *   tint, and not the other way round. A whole band on each side cannot be had with this: the bands across a
+ *   cell would be odd in number, and the stripes of two neighbours would not meet.
+ * - The period is one for the shape at all its angles, as near as the steps allow, so stripes which lie flat are
+ *   about as thick as those which lean.
  * - Where they run along no side, a stripe passes through the centre of the cell, and the shape ends in the tips
  *   of two bands.
  * - Triangles point up and down in turn: the steps are those between two which point the same way, and the one
@@ -489,7 +492,7 @@ export function stripesOf(shape: Shape, size: number, flipped = false, asked: nu
 	const angle = ((aligned(shape, asked) ?? DEFAULT_ANGLE[shape].stripes) * Math.PI) / 180;
 
 	// On a screen, up is the lesser y. The stripes are taken in the direction which counts across them downwards,
-	// or to the right where they stand upright: so "the first band" is the upper or the left one.
+	// or to the right where they stand upright.
 	let dx = Math.cos(-angle);
 	let dy = Math.sin(-angle);
 	if (dx < -1e-9 || (Math.abs(dx) <= 1e-9 && dy > 0)) [dx, dy] = [-dx, -dy];
@@ -534,10 +537,10 @@ export function stripesOf(shape: Shape, size: number, flipped = false, asked: nu
 	const lowSide = reach.filter((value) => value - low < close).length > 1;
 	const highSide = reach.filter((value) => high - value < close).length > 1;
 
-	// The middle of a stripe, from the centre of the cell which points up. A side the stripes run along is where
-	// a gap begins, so the stripe before it has its middle a quarter of a period back: every such side of every
-	// cell is a whole number of periods from this one. Without such a side, the stripe is the one through the centre.
-	let first = lowSide ? low - period / 4 : highSide ? high - period / 4 : 0;
+	// The middle of a stripe, from the centre of the cell which points up. A side the stripes run along is the
+	// middle of a gap, so a stripe has its middle half a period from it: every such side of every cell is a whole
+	// number of periods from this one. Without such a side, the stripe is the one through the centre.
+	let first = lowSide ? low + period / 2 : highSide ? high + period / 2 : 0;
 
 	// The cell which points down has the pattern as far along as its centre is away.
 	first -= across(turned);
@@ -598,16 +601,11 @@ export function marks(shape: Shape, size: number, flipped = false, asked: number
 	const { dx, dy, period, first } = stripesOf(shape, size, flipped, asked, staggered);
 	const thick = period / 2;
 	const lines: string[] = [];
-	const gaps: string[] = [];
 
 	// A line across the cell whose middle is `off` the centre, across the direction of the stripes.
 	const lineAt = (off: number) => `M${round(-off * dy - far * dx)} ${round(off * dx - far * dy)}L${round(-off * dy + far * dx)} ${round(off * dx + far * dy)}`;
 
-	for (let line = -6; line <= 6; line++) {
-		lines.push(lineAt(first + line * period));
-		// The gap after it is as thick as the stripe, and half a period further on.
-		gaps.push(lineAt(first + line * period + thick));
-	}
+	for (let line = -6; line <= 6; line++) lines.push(lineAt(first + line * period));
 
 	const dot = round(inside * 0.5);
 
@@ -620,7 +618,6 @@ export function marks(shape: Shape, size: number, flipped = false, asked: number
 		rim: round(Math.max(1, size * 0.12)),
 		first: {
 			split: splitFirst,
-			stripes: gaps.join(''),
 			checker: checker(shape, size, flipped, CHECKS[shape], 'first'),
 			dot: `${outline(shape, size, flipped)}M${-dot} 0A${dot} ${dot} 0 1 0 ${dot} 0A${dot} ${dot} 0 1 0 ${-dot} 0Z`,
 		},

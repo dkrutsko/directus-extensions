@@ -1088,7 +1088,7 @@ onBeforeUnmount(() => {
 									<path v-else-if="tile.fill.pattern === 'dot'" :d="tile.marks.first.dot" fill-rule="evenodd" :style="{ fill: tile.fill.color }" />
 									<path
 										v-else
-										:d="tile.marks.first.stripes"
+										:d="tile.marks.stripes"
 										:clip-path="tile.clip"
 										:stroke-width="tile.marks.stripeWidth"
 										fill="none"

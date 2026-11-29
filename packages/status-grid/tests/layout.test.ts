@@ -360,7 +360,7 @@ describe('stripesOf', () => {
 		expect(alone.sort()).toEqual(['circle, staggered at 135', 'circle, staggered at 45']);
 	});
 
-	it('begins a band on every side the stripes run along, so no cell ends in a part of one', () => {
+	it('has the middle of a gap on every side the stripes run along, so every stripe of a cell is whole', () => {
 		// How far the two sides are from the centre, across the stripes which run along them.
 		const sides: [Shape, number[], number][] = [
 			['square', [0, 90], 20],
@@ -375,15 +375,10 @@ describe('stripesOf', () => {
 				const { first, period } = stripesOf(shape, 40, false, angle);
 				const where = `${shape} at ${angle}`;
 
-				// A stripe is half a period thick, so its edges are a quarter of a period from its middle, and the
-				// edges of all the bands half a period apart. Both sides are such edges.
-				expect(off((-side - first - period / 4) / (period / 2)), where).toBeLessThan(1e-6);
-				expect(off((side - first - period / 4) / (period / 2)), where).toBeLessThan(1e-6);
-
-				// The band which begins at the upper or the left side is a gap, in the first colour: its middle is half
-				// a period from the middle of a stripe. The cell ends with a stripe.
-				expect(off((-side + period / 4 - first) / period - 0.5), where).toBeLessThan(1e-6);
-				expect(off((side - period / 4 - first) / period), where).toBeLessThan(1e-6);
+				// The middle of a gap is half a period from the middle of a stripe. So a cell begins and ends with half a
+				// gap, and no stripe is nearer to a side than a quarter of a period, which is half of its own thickness.
+				expect(off((-side - first) / period - 0.5), where).toBeLessThan(1e-6);
+				expect(off((side - first) / period - 0.5), where).toBeLessThan(1e-6);
 			}
 		}
 
@@ -393,8 +388,28 @@ describe('stripesOf', () => {
 		for (const flipped of [false, true]) {
 			const { first, period } = stripesOf('triangle', 42, flipped, 0);
 			const side = flipped ? -height / 3 : height / 3;
-			expect(off((side - first - period / 4) / (period / 2)), String(flipped)).toBeLessThan(1e-6);
+			expect(off((side - first) / period - 0.5), String(flipped)).toBeLessThan(1e-6);
 		}
+	});
+
+	it('lays the stripes of a cell out as their own mirror image', () => {
+		// The middle of a stripe or the middle of a gap is at the centre: the stripes on one side of it are those on
+		// the other. Every shape but the triangle, which has no such centre across the stripes along its sides.
+		for (const { shape, staggered } of KINDS) {
+			for (const angle of anglesOf(shape)) {
+				const { first, period } = stripesOf(shape, 40, false, angle, staggered);
+				const mirrors = shape !== 'triangle' || ANGLES.triangle.across.includes(angle);
+
+				if (mirrors) expect(off((2 * first) / period), `${shape}${staggered ? ', staggered' : ''} at ${angle}`).toBeLessThan(1e-6);
+			}
+		}
+
+		// Three stripes in a square which lies flat or stands upright, the middle one through the centre.
+		expect(stripesOf('square', 60, false, 90).first).toBeCloseTo(0, 9);
+		expect(stripesOf('square', 60, false, 90).period).toBeCloseTo(20, 9);
+
+		// Four in a hexagon along its sides, two to each side of the centre.
+		expect(Math.abs(stripesOf('hexagon', 40, false, 90).first)).toBeCloseTo(5, 9);
 	});
 
 	it('takes the period nearest to the one which suits the cell, of those which go into the steps of the grid', () => {
@@ -480,14 +495,15 @@ describe('marks of one colour', () => {
 		expect(marks('square', 20, false, 90).first.split).toBe('M0 40L0 -40L-40 -40L-40 40Z');
 	});
 
-	it('draws the gaps between the stripes, as thick as the stripes and halfway between them', () => {
-		// A square of 60 which lies flat has six bands of 10: a gap from the top, then a stripe, and so on.
+	it('has no other part for stripes: those of one colour are the stripes themselves', () => {
+		// A square of 60 which lies flat has three stripes of 10, the middle one through the centre, and half a gap
+		// at the top and at the bottom.
 		const flat = marks('square', 60, false, 0);
 		const heights = (d: string) => d.split('M').filter(Boolean).map((line) => numbers(line)[1]!).sort((one, other) => one - other);
 
 		expect(flat.stripeWidth).toBe(10);
-		expect(heights(flat.stripes).filter((y) => Math.abs(y) <= 30)).toEqual([-15, 5, 25]);
-		expect(heights(flat.first.stripes).filter((y) => Math.abs(y) <= 30)).toEqual([-25, -5, 15]);
+		expect(heights(flat.stripes).filter((y) => Math.abs(y) <= 30)).toEqual([-20, 0, 20]);
+		expect(Object.keys(flat.first).sort()).toEqual(['checker', 'dot', 'split']);
 	});
 
 	it('gives the first colour of a checkerboard the fields the second one leaves', () => {

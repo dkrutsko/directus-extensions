@@ -102,7 +102,7 @@ A pattern:
 { "type": "stripes", "colors": "#E35169" }
 ```
 
-**With one colour, a faint tint of it takes the place of the second:** the other half of a split, the dot, the stripes, every second field of a checkerboard, the inside of a hollow cell. The tint is see-through, so it shows what lies behind the cell: the cell's [background](#the-background-of-a-cell) where it has one, and the form where it has none. No colour and more than two are rejected.
+**With one colour, a faint tint of it takes the place of the second:** the other half of a split, the dot, every second field of a checkerboard, the inside of a hollow cell. Stripes are the other way round: the stripes are in the colour and the gaps between them in the tint, which keeps the thin half gaps at the sides of a cell faint. The tint is see-through, so it shows what lies behind the cell: the cell's [background](#the-background-of-a-cell) where it has one, and the form where it has none. No colour and more than two are rejected.
 
 Patterns scale with the cell, and with its `scale`. Below about 10 pixels stripes and a checkerboard run together into a blend; the others still read.
 
@@ -139,7 +139,7 @@ So every shape but the triangle has four: flat, upright and two which lean.
 
 **Stripes and a checkerboard are one pattern over the whole grid, of which each cell shows its part.** Where the gap of the field is 0, two neighbours with the same stripes are striped as one: the stripes of one go on in the other, without a seam. With a gap the cells do not touch and nothing joins; each cell is drawn as it is without one, so across a small gap the stripes of two neighbours still nearly meet.
 
-- **Stripes** are as thick as the gaps between them. How thick depends on the shape, the angle and the size, since the pattern has to come back to itself from one cell to the next: about three stripes cross a cell, and a shape has them about as thick at one of its angles as at another. **Every band of a cell is whole.** Where the stripes run along a side, the cell begins with a gap in its first colour at its upper or its left side, and ends with a stripe across from it. Where they run along no side, a stripe passes through the centre.
+- **Stripes** are as thick as the gaps between them. How thick depends on the shape, the angle and the size, since the pattern has to come back to itself from one cell to the next: about three stripes cross a cell, and a shape has them about as thick at one of its angles as at another. **A cell is its own mirror image, and every stripe in it is whole.** Where the stripes run along a side, the cell begins and ends with half a gap in its first colour, so the stripes stand in the middle of the cell and two neighbours share a whole gap. Where they run along no side, a stripe passes through the centre. **With one colour, the stripes are in the colour and the gaps in its tint,** so the half gaps at the sides are the faint ones.
 - **A checkerboard** of squares has an even number of fields in a row, so the colours take turns across the side to the next cell. The triangles of a hexagon and of a triangle are coloured by the way they point, in every cell alike, so a triangle which points down is mostly in the second colour.
 - **A split** is one line through the centre of its own cell, and a dot and a hollow cell are the cell's own: these do not go on.
 - **A cell which is drawn smaller than its place** has the pattern smaller with it, so its pattern is its own.
