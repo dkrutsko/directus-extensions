@@ -6,6 +6,10 @@
 
 - **A link can be an address.** `"link": "https://status.example.com/"` makes the text of a cell a link of the page, which opens in a new tab. An address can have any scheme, so a link can lead into an app as well (`slack://...`, `mailto:...`, `tel:...`), and one without a scheme is a page of the Data Studio itself. Only `javascript:`, `data:` and `vbscript:` are rejected, since such an address would run as whoever clicks it. A link to an item, `{ "collection", "id" }`, is as it was, and so is every value written for an earlier version. The Status Grid of this repository takes the same two forms.
 
+### Security
+
+- **A link to an item of a system collection is only offered for an id which can be nothing but a key.** Directus puts the id of an item of a system collection (`directus_users`, `directus_files` and the like) into the address of its request as it is, so a value with `{ "collection": "directus_users", "id": "../flows/trigger/..." }` made the drawer send a request to another place of the API, signed in as whoever clicked the cell. An id for such a collection which holds `/`, `\`, `?`, `#`, `%`, a space or a control character is now drawn as plain text, as `+`, `.` and `..` already were. This has been so since 1.0.0. Links to items of your own collections are not affected, in either way: Directus encodes their ids, and they are linked as before.
+
 ### Fixed
 
 - **The drawer of a link slides in the first time too.** The first link which was opened in a form showed its drawer at once, without the animation which every later one had: the drawer was put on the page already open, and the app's transition plays only for one which opens while it is there. It is now put there closed and opened a moment later.

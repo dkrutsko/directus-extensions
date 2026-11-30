@@ -109,7 +109,12 @@ A `link` makes the text of a cell something to click. It takes one of two forms,
 
 **An item:** `{ "collection": "people", "id": "42" }`. The `id` is always a string, also for numeric keys. The text of the cell becomes a button which opens that item in a side drawer over the form, the way a related item opens from a relational field. The drawer is view-only, whatever the user's permissions.
 
-The link is only offered when the collection exists and the user may read it. Otherwise the cell shows its text as plain text. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens nothing, and Directus shows its own "You don't have permission to access this" notice.
+The link is only offered when the collection exists and the user may read it. Otherwise the cell shows its text as plain text. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens no drawer, and Directus shows its own "You don't have permission to access this" dialog.
+
+**Some ids are never linked,** and the cell then shows its text as plain text too:
+
+- `+`, `.` and `..`, which name no item: the first is the form for a new one.
+- **In a system collection** (one whose name starts with `directus_`, such as `directus_users`), an id which holds `/`, `\`, `?`, `#`, `%`, a space or a control character. The keys of those collections, which are numbers, UUIDs and names, hold none of these, and such an id would not name an item: it would be a request to another place of the API, sent as whoever clicks. The key of an item of your own collections can hold anything.
 
 **An address,** as text: `"https://status.example.com/disks/4"`. The text of the cell becomes a link of the page, which the browser opens in a new tab, and which can be copied or opened in the background as any link can.
 

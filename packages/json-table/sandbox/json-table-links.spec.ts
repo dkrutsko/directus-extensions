@@ -84,8 +84,18 @@ test.beforeAll(async ({ api }) => {
 
 	const script = wrap({ columns: [cell('Run', { link: 'javascript:alert(1)' })], rows: [] });
 
-	await makeCollection(api, COLLECTION, [sheet('table'), sheet('scrolling', SCROLLING), sheet('addresses'), sheet('script')]);
-	id = await makeItem(api, COLLECTION, { title: 'links', table, scrolling, addresses, script });
+	// Items of a system collection: a user by its key, and two whose id is a path to another place.
+	const user = (await api.get<{ id: string }>('/users/me')).id;
+	const system = wrap({
+		columns: [cell('Who'), cell('Elsewhere')],
+		rows: [
+			[cell('The administrator', to('directus_users', user)), cell('A path', to('directus_users', '../server/ping?probe=1'))],
+			[cell('Written another way', to('directus_users', '%2e%2e/server/ping')), cell('A key', to('directus_users', user))],
+		],
+	});
+
+	await makeCollection(api, COLLECTION, [sheet('table'), sheet('scrolling', SCROLLING), sheet('addresses'), sheet('script'), sheet('system')]);
+	id = await makeItem(api, COLLECTION, { title: 'links', table, scrolling, addresses, script, system });
 
 	reader = await makeReader(api, 'links', [COLLECTION, PEOPLE]);
 });
@@ -160,6 +170,25 @@ async function countSlides(page: Page) {
 
 	return () => page.evaluate(() => (window as unknown as { slides: number }).slides);
 }
+
+test('an item of a system collection is linked by its key, and never by an id which is a path to another place', async ({ page }) => {
+	const asked: string[] = [];
+	page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+
+	await openTable(page, COLLECTION, id);
+	const root = await tableOf(page, 'system');
+
+	// The two ids which are paths are text like any other, and nothing is asked of the place they name.
+	await expect(root.locator('.jt-link')).toHaveText(['The administrator', 'A key']);
+	await expect(root.locator('tbody tr').nth(0).locator('td')).toHaveText('A path');
+	await expect(root.locator('tbody tr').nth(1).locator('th')).toHaveText('Written another way');
+
+	// The user opens, in the drawer.
+	await root.locator('.jt-link', { hasText: 'The administrator' }).click();
+	await expect(drawerOf(page).locator('.field[data-field="email"] input')).toHaveValue('admin@example.com');
+
+	expect(asked.filter((path) => path.includes('/server/ping'))).toEqual([]);
+});
 
 test('the drawer of a link slides in the first time it opens, as it does every time after', async ({ page }) => {
 	const root = await openTable(page, COLLECTION, id);
