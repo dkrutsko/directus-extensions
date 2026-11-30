@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 - Initial release. The **Status Grid** interface (`status-grid`) for `json` fields: a grid of small shapes, one for each entry of the value, each in the colours of its state and at a size of its own.
 - Seven shapes: squares, rounded squares, circles, hexagons, flat hexagons, triangles and diamonds, with a size and a gap, and for the first three in straight columns or staggered.
