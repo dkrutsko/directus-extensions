@@ -80,7 +80,7 @@ A cell is an object. Every field is optional:
 | `weight` | number | The font weight, from 1 to 1000. 400 is normal and 700 is bold. |
 | `italic` | boolean | `true` slants the text. |
 | `tip` | string | The tooltip. In the legend it is the label. |
-| `link` | object | `{ "collection": "people", "id": "1" }`. See [Links](#links). |
+| `link` | object or string | An item, `{ "collection": "people", "id": "1" }`, or an address, `"https://example.com/"`. See [Links](#links). |
 | `use` | string | The name of a cell in `shared` to start from. |
 | `break` | boolean | For parts: `true` starts a new line. See [Parts and lines](#parts-and-lines). |
 
@@ -105,9 +105,18 @@ A colour name (`red`), `rgb()`, any other CSS function and a `var()` with a fall
 
 ### Links
 
-A `link` names an item: `{ "collection": "people", "id": "42" }`. The `id` is always a string, also for numeric keys. The text of the cell becomes a button which opens that item in a side drawer over the form, the way a related item opens from a relational field. The drawer is view-only, whatever the user's permissions.
+A `link` makes the text of a cell something to click. It takes one of two forms, and a link needs text in both: a cell with only an icon cannot be clicked.
 
-The link is only offered when the collection exists and the user may read it. Otherwise the cell shows its text as plain text. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens nothing, and Directus shows its own "You don't have permission to access this" notice. A link needs text, so a cell with only an icon cannot be clicked.
+**An item:** `{ "collection": "people", "id": "42" }`. The `id` is always a string, also for numeric keys. The text of the cell becomes a button which opens that item in a side drawer over the form, the way a related item opens from a relational field. The drawer is view-only, whatever the user's permissions.
+
+The link is only offered when the collection exists and the user may read it. Otherwise the cell shows its text as plain text. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens nothing, and Directus shows its own "You don't have permission to access this" notice.
+
+**An address,** as text: `"https://status.example.com/disks/4"`. The text of the cell becomes a link of the page, which the browser opens in a new tab, and which can be copied or opened in the background as any link can.
+
+- **An address can have any scheme,** so a link can lead into an app as well as to a page: `slack://channel?team=T1&id=C1`, `mailto:oncall@example.com`, `tel:+15550100`. The browser hands such an address to the app its scheme belongs to, usually after asking; where no app has that scheme, nothing happens.
+- **An address without a scheme is one of the Data Studio itself,** read against the page the table is on: `/admin/content/people/42`.
+- **Three schemes are rejected:** `javascript:`, `data:` and `vbscript:`. Such an address is no place to go to: it is a script, which would run as whoever clicks the cell.
+- An address is offered to every user: there is no collection to ask about. It can be 2,000 characters long.
 
 ### Tooltips
 
@@ -220,6 +229,7 @@ value = {
 | Legend entries | 200 | The table is rejected. |
 | Shared cells in a chain, each using the next | 32 | The table is rejected. |
 | Text and tips | 200 characters | Cut, ending in three dots. |
+| The address of a link | 2,000 characters | The table is rejected. |
 | A compressed table | 8 MB of base64, which is about 6 MB of gzip, and 8 MB unpacked | The table is rejected. |
 
 A table over a limit is never cut, because the part left out could be the part which matters, such as the totals. A writer with more to show has to choose what to leave out, and can say so in a row of the table.
@@ -283,7 +293,9 @@ A cell or a part:
 | `rows[4][2].icon must be a string`, `rows[4][2].tip must be a string` | Another type than the field takes. |
 | `rows[4][2].weight must be a number from 1 to 1000` | See [Cells](#cells). |
 | `rows[4][2].italic must be true or false`, `rows[4][2].break must be true or false` | Another type than the field takes. |
-| `rows[4][2].link must be an object`, `rows[4][2].link.collection must be a non-empty string`, `rows[4][2].link.id must be a non-empty string` | See [Links](#links). The `id` is a string, also for a numeric key. |
+| `rows[4][2].link must be an object or a string`, `rows[4][2].link.collection must be a non-empty string`, `rows[4][2].link.id must be a non-empty string` | See [Links](#links). A link is an item or an address, and the `id` of an item is a string, also for a numeric key. |
+| `rows[4][2].link must be a non-empty string`, `rows[4][2].link is "https://", which is not an address`, `rows[4][2].link is a javascript: address, which a link cannot be` | An address which is empty, which names a scheme and nothing a browser could go to, or which would run a script. The last also for `data:` and `vbscript:`. |
+| `rows[4][2].link has 2001 characters, and an address can have at most 2000` | See [Limits](#limits). |
 
 `Unexpected error` is none of these: it means the interface itself failed on the value, and is a bug to report.
 

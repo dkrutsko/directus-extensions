@@ -11,7 +11,7 @@ A read-only table interface for JSON fields in [Directus](https://directus.io). 
 
 - **Draws what it is given.** Every cell says what it shows, so the interface knows nothing about what the table means and works nothing out. Totals, groups and notes are cells and rows which the writer adds.
 - **Cells with style.** Text, an icon from the Directus icon set, a colour and a background (hex colours or theme variables, which follow the light and dark themes), a font weight and italics. A cell can hold several parts with their own styles, side by side or on a line each.
-- **Links.** A cell can point at an item of any collection. Clicking it opens the item in the stock side drawer, view-only, for users who may read that collection.
+- **Links.** A cell can point at an item of any collection: clicking it opens the item in the stock side drawer, view-only, for users who may read that collection. Or it can hold an address, which opens in a new tab: a page, or an app, as with `slack://...` or `mailto:...`.
 - **Made for large tables.** The first column stays in view while the table scrolls sideways, more rows and columns can be pinned to any edge, and column labels turn on their side when the columns do not fit across. A table of 100 by 200 cells draws in about half a second.
 - **Small values.** Cells which repeat are written once and used by name, and a large table can be stored compressed with gzip, which the interface unpacks in the browser with no library.
 - **Read-only, always.** The interface never changes the field's value and never marks the item as changed, whether or not the field is set to read-only.
@@ -112,7 +112,7 @@ Version 1.0.0 was tested in Chrome, in Firefox and in WebKit, the engine of Safa
 - Without a maximum height the bar for scrolling sideways sits under the last row, which can be far below the window. A trackpad, or Shift with the mouse wheel, scrolls sideways from anywhere in the table. A maximum height keeps the bar in view.
 - Nothing can be sorted, filtered or searched in the table, by design: the interface shows the value as it is. The browser's own find in page works, since every cell is in the page.
 - Only the icons of Material Symbols can be used. The custom and social icons which Directus also knows are not drawn.
-- A link needs text, so a cell with only an icon cannot be clicked. A link to an item which does not exist opens nothing: Directus shows its own "You don't have permission to access this" notice.
+- A link needs text, so a cell with only an icon cannot be clicked. A link to an item which does not exist opens nothing: Directus shows its own "You don't have permission to access this" notice. Whether an address into an app opens anything depends on the app being installed, which the interface cannot know.
 - Text is cut at 200 characters, and a line never wraps.
 - The fixed texts of the interface are in English only: "Unable to display this table" and the problem under it, "No table yet", "This table has no columns", "A table is not shown while several items are edited", and "Legend", the name of the legend for assistive technology. The placeholder can be changed per field. The table itself is called by the name of its field.
 - While several items are edited at once, the field shows no table: there is one in every item, and not one for all of them.

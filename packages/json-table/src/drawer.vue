@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, shallowRef } from 'vue';
-import type { Link } from './table';
+import type { ItemLink } from './table';
 
 /**
  * The drawer which a link opens: the item, over the form, view-only, the way
@@ -24,10 +24,10 @@ import type { Link } from './table';
  * for the same reason
  * (app/src/interfaces/select-dropdown-m2o/select-dropdown-m2o.vue:269).
  */
-const opened = shallowRef<Link | null>(null);
+const opened = shallowRef<ItemLink | null>(null);
 const active = ref(false);
 
-async function open(link: Link) {
+async function open(link: ItemLink) {
 	opened.value = link;
 
 	// Once the drawer is on the page, closed: opening it then is a change, which

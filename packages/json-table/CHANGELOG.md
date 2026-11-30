@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+### Added
+
+- **A link can be an address.** `"link": "https://status.example.com/"` makes the text of a cell a link of the page, which opens in a new tab. An address can have any scheme, so a link can lead into an app as well (`slack://...`, `mailto:...`, `tel:...`), and one without a scheme is a page of the Data Studio itself. Only `javascript:`, `data:` and `vbscript:` are rejected, since such an address would run as whoever clicks it. A link to an item, `{ "collection", "id" }`, is as it was, and so is every value written for an earlier version. The Status Grid of this repository takes the same two forms.
 
 ### Fixed
 

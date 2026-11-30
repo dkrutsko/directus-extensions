@@ -284,6 +284,9 @@ const KINDS = [
 	['Links', 'link', [
 		[{ text: 'Sourdough', link: product(1) }, 'Opens the product in a drawer, view-only.'],
 		[{ text: 'Plain text', link: { collection: 'demo_json_table_none', id: '1' } }, 'No such collection, so the text is not a link.'],
+		[{ text: 'directus.io', link: 'https://directus.io/' }, 'An address: a page, in a new tab.'],
+		[{ text: 'Write to us', icon: 'mail', link: 'mailto:hello@example.com' }, 'An address which an app takes: the mail program.'],
+		[{ text: 'Users', link: '/admin/users' }, 'An address without a scheme: a page of the Data Studio.'],
 		[{ text: 'Opens nothing', link: product(99) }, 'No such item: Directus says that it may not be accessed.'],
 		[{ icon: 'open_in_new', link: product(2) }, 'A link needs text, so this cannot be clicked.'],
 	]],

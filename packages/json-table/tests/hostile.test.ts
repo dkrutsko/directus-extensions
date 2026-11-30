@@ -84,6 +84,14 @@ describe('linkTarget', () => {
 		expect(linkTarget(table.columns[HOSTILE.oddId]!.link!)).toEqual({ collection: 'people', id: '../../users?x=1#y' });
 	});
 
+	test('an address is what it is, whatever it looks like: it was checked when it was read', () => {
+		expect(linkTarget('https://example.com/')).toBe('https://example.com/');
+		expect(linkTarget('slack://channel?id=C1')).toBe('slack://channel?id=C1');
+		// These are paths, not ids: the browser reads them against the page.
+		expect(linkTarget('+')).toBe('+');
+		expect(linkTarget('..')).toBe('..');
+	});
+
 	test('the id of the form for a new item is never linked, and neither are dot segments', async () => {
 		const table = await valid(plain(hostile()));
 

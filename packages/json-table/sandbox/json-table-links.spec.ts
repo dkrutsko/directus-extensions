@@ -72,8 +72,20 @@ test.beforeAll(async ({ api }) => {
 		]),
 	});
 
-	await makeCollection(api, COLLECTION, [sheet('table'), sheet('scrolling', SCROLLING)]);
-	id = await makeItem(api, COLLECTION, { title: 'links', table, scrolling });
+	// Links which are addresses: a page of the sandbox itself, an app, a mail, a part of a cell, and an item beside them.
+	const addresses = wrap({
+		columns: [cell('Kind'), cell('Docs', { link: '/server/ping' })],
+		rows: [
+			[cell('A page', { link: '/server/ping' }), cell('Chat', { link: 'slack://channel?team=T1&id=C1' })],
+			[cell('A mail', { link: 'mailto:oncall@example.com' }), cell([{ text: 'A part', link: '/server/health' }, 'beside text'])],
+			[cell('An item', to(PEOPLE, priya)), { icon: 'open_in_new', link: '/server/ping' }],
+		],
+	});
+
+	const script = wrap({ columns: [cell('Run', { link: 'javascript:alert(1)' })], rows: [] });
+
+	await makeCollection(api, COLLECTION, [sheet('table'), sheet('scrolling', SCROLLING), sheet('addresses'), sheet('script')]);
+	id = await makeItem(api, COLLECTION, { title: 'links', table, scrolling, addresses, script });
 
 	reader = await makeReader(api, 'links', [COLLECTION, PEOPLE]);
 });
@@ -294,4 +306,61 @@ test('a link which lies under a pinned row or column is scrolled clear of it whe
 			}, `the link is clear of the pinned cells after the key, coming from the ${edge}`)
 			.toBe(true);
 	}
+});
+
+test('a link which is an address is a link of the page: it opens in a tab of its own, which has no hold of the form', async ({ page, context }) => {
+	await openTable(page, COLLECTION, id);
+	const root = await tableOf(page, 'addresses');
+
+	// Each is an anchor with the address as it was written, and none of them is a button. The item beside them is.
+	const anchors = root.locator('a.jt-link');
+	await expect(anchors).toHaveText(['Docs', 'A page', 'Chat', 'A mail', 'A part']);
+	expect(await anchors.evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual([
+		'/server/ping',
+		'/server/ping',
+		'slack://channel?team=T1&id=C1',
+		'mailto:oncall@example.com',
+		'/server/health',
+	]);
+
+	for (const anchor of await anchors.all()) {
+		await expect(anchor).toHaveAttribute('target', '_blank');
+		await expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
+	}
+
+	await expect(root.locator('button.jt-link')).toHaveText(['An item']);
+
+	// An address needs text as an item does: the icon alone is no link.
+	await expect(root.locator('td[data-icon="open_in_new"] a')).toHaveCount(0);
+
+	// A page opens beside the form, and the form stays as it is.
+	const [tab] = await Promise.all([context.waitForEvent('page'), anchors.nth(1).click()]);
+	await tab.waitForLoadState();
+	expect(new URL(tab.url()).pathname).toBe('/server/ping');
+	expect(await tab.evaluate(() => window.opener)).toBeNull();
+	await tab.close();
+
+	await expect(saveOf(page)).toBeDisabled();
+	await expect(drawerOf(page)).toHaveCount(0);
+});
+
+test('an address is offered to a user who may read no other collection', async ({ browser }) => {
+	const session = await signedIn(browser, reader);
+
+	try {
+		await openTable(session.page, COLLECTION, id);
+		const root = await tableOf(session.page, 'addresses');
+
+		await expect(root.locator('a.jt-link')).toHaveCount(5);
+	} finally {
+		await session.close();
+	}
+});
+
+test('an address which would run a script is refused, and the field says so', async ({ page }) => {
+	await openTable(page, COLLECTION, id);
+
+	const notice = page.locator('main .field[data-field="script"] .json-table');
+	await expect(notice.locator('.jt-error-detail')).toHaveText('columns[0].link is a javascript: address, which a link cannot be');
+	await expect(notice.locator('a, button')).toHaveCount(0);
 });

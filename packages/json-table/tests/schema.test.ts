@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, test } from 'vitest';
-import { MAX_COLUMNS, MAX_LEGEND, MAX_PARTS, MAX_ROWS, MAX_TABLE_PARTS } from '../src/table';
+import { MAX_COLUMNS, MAX_LEGEND, MAX_LINK_LENGTH, MAX_PARTS, MAX_ROWS, MAX_TABLE_PARTS } from '../src/table';
 import { accessReview, example, hostile, pack, packed, parse, plain } from './helpers';
 
 /**
@@ -64,7 +64,13 @@ describe('docs/schema.json', () => {
 		['a part which holds parts', cells({ text: [{ text: ['x'] }] })],
 		['a part which is neither text nor an object', cells({ text: ['a', true] })],
 		['a link without an id', cells({ link: { collection: 'people' } })],
-		['a link as text', cells({ link: 'people/1' })],
+		['a link which is a number', cells({ link: 42 })],
+		['a link of no characters', cells({ link: '' })],
+		['a link of nothing but spaces', cells({ link: '   ' })],
+		['an address which would run a script', cells({ link: 'javascript:alert(1)' })],
+		['such an address in capitals, after a space', cells({ link: ' JavaScript:alert(1)' })],
+		['an address which is a page of its own making', cells({ link: 'data:text/html,<p>x</p>' })],
+		['an address which is too long', cells({ link: `https://example.com/${'a'.repeat(MAX_LINK_LENGTH)}` })],
 		['a shared cell which is a name', plain({ shared: { a: 'b' }, columns: [], rows: [] })],
 		['one column too many', plain({ columns: columns(MAX_COLUMNS + 1), rows: [] })],
 		['one row too many', plain({ columns: columns(1), rows: Array.from({ length: MAX_ROWS + 1 }, () => [{}]) })],
@@ -93,7 +99,27 @@ describe('docs/schema.json', () => {
 		expect(table.properties.rows.items.maxItems).toBe(MAX_COLUMNS);
 		expect(table.properties.legend.maxItems).toBe(MAX_LEGEND);
 		expect(cellObject.properties.text.oneOf[1].maxItems).toBe(MAX_PARTS);
+		expect(schema.$defs.link.oneOf[1].maxLength).toBe(MAX_LINK_LENGTH);
 		expect(JSON.stringify(schema).match(/"maxItems"/g)).toHaveLength(5);
+	});
+
+	test('accepts the addresses the interface accepts: a page, an app, a page of the Data Studio, and one as long as may be', async () => {
+		const addresses = [
+			'https://status.example.com/disks/4?tab=health#top',
+			'slack://channel?team=T1&id=C1',
+			'mailto:oncall@example.com',
+			'tel:+15550100',
+			'/admin/content/people/1',
+			'people/1',
+			// No scheme: the colon comes after a space, so this is a path.
+			'javascript :alert(1)',
+			`https://example.com/${'a'.repeat(MAX_LINK_LENGTH - 20)}`,
+		];
+
+		for (const link of addresses) {
+			expect(accepts(cells({ link })), link.slice(0, 60)).toBe(true);
+			expect((await parse(cells({ link }))).kind, link.slice(0, 60)).toBe('valid');
+		}
 	});
 
 	test('leaves to the interface what a schema cannot check', async () => {
@@ -105,7 +131,10 @@ describe('docs/schema.json', () => {
 		const pair = { text: ['a', 'b'] };
 		const manyParts = plain({ columns: columns(101), rows: Array.from({ length: MAX_TABLE_PARTS / 200 + 1 }, () => columns(101).map(() => pair)) });
 
-		for (const value of [wrongLength, unknownName, loop, chain, manyParts]) {
+		// A browser takes a tab out of an address before it reads the scheme, which a pattern does not.
+		const disguised = cells({ link: 'java\tscript:alert(1)' });
+
+		for (const value of [wrongLength, unknownName, loop, chain, manyParts, disguised]) {
 			expect(accepts(value)).toBe(true);
 			expect((await parse(value)).kind).toBe('invalid');
 		}

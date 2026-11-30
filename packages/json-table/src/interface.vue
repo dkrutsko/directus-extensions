@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } f
 import LinkDrawer from './drawer.vue';
 import JtLabel from './label';
 import { fitPins, parseValue, snugColumns } from './table';
-import type { Link, ParseResult, Pins } from './table';
+import type { ItemLink, ParseResult, Pins } from './table';
 import { COLUMN_WIDTH, DEFAULT_PLACEHOLDER, buildView, fittingColumns, heightLimit, pinCover, pinViews, rotates, wantedPins } from './view';
 import type { Count, Wanted } from './view';
 
@@ -273,7 +273,7 @@ const snug = computed(() => snugColumns(table.value?.span ?? 0, wanted.value?.le
 // open is the state of the drawer (drawer.vue), not of the table.
 const drawer = ref<InstanceType<typeof LinkDrawer> | null>(null);
 
-function open(link: Link) {
+function open(link: ItemLink) {
 	drawer.value?.open(link);
 }
 
@@ -341,7 +341,9 @@ const regionName = computed(() => props.fieldData?.name || props.field || 'Table
 //   others).
 //
 // - `.jt-link`. A button which reads as the text around it, and opens the
-//   item. A button is one box to the line it sits in, so the line cannot cut
+//   item, or a link of the page with an address, which the browser opens in a
+//   tab of its own. Both look the same: the rules name the class, not the
+//   element. A button is one box to the line it sits in, so the line cannot cut
 //   its text with an ellipsis. The button is as wide as the line at most and
 //   cuts its own text. The icon in front of it takes 1.625rem of the line.
 //
@@ -491,11 +493,20 @@ const regionName = computed(() => props.fieldData?.name || props.field || 'Table
 												:data-icon="piece.icon"
 												:title="row.pieceTips[index]?.[at]?.[part]"
 											>
-												<button v-if="piece.link" class="jt-link" type="button" @click="open(piece.link)" v-text="piece.text" />
+												<a
+													v-if="typeof piece.link === 'string'"
+													class="jt-link"
+													:href="piece.link"
+													target="_blank"
+													rel="noopener noreferrer"
+													v-text="piece.text"
+												/>
+												<button v-else-if="piece.link" class="jt-link" type="button" @click="open(piece.link)" v-text="piece.text" />
 												<bdi v-else v-text="piece.text" />
 											</span>
 										</span>
 									</template>
+									<a v-else-if="typeof cell.link === 'string'" class="jt-link" :href="cell.link" target="_blank" rel="noopener noreferrer" v-text="cell.text" />
 									<button v-else-if="cell.link" class="jt-link" type="button" @click="open(cell.link)" v-text="cell.text" />
 									<template v-else>{{ cell.text }}</template>
 								</td>

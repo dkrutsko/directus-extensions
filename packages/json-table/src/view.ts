@@ -129,8 +129,9 @@ const spoken = (icon: string): string => icon.replace(/_/g, ' ');
  * Turns a checked table into what the template draws.
  *
  * `readable` says whether a collection exists and the user may read it. A
- * link is only offered then; everything else is shown as plain text. It is
- * asked once per collection.
+ * link to an item is only offered then; everything else is shown as plain
+ * text. It is asked once per collection. A link which is an address is always
+ * offered.
  *
  * The one thing put together here is the tooltip. A header cell, a row header
  * and a heading show their text, which may be cut off, and then their tip.
@@ -142,6 +143,7 @@ export function buildView(table: Table, readable: (collection: string) => boolea
 
 	const target = (link: Link | undefined): Link | null => {
 		if (!link) return null;
+		if (typeof link === 'string') return link;
 
 		let known = allowed.get(link.collection);
 
