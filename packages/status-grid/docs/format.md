@@ -43,7 +43,7 @@ An entry of `cells` is one of three things:
   | `use` | string | The name of a shared cell to start from. It is the state of the cell. |
   | `color` | string or object | The [colour](#colours) of the cell, or a pattern of one colour or two. |
   | `background` | string | The [colour](#colours) of the cell's place, behind the cell: it shows around a cell that is drawn smaller than its place, and through a see-through one. See [the background of a cell](#the-background-of-a-cell). |
-  | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
+  | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. A cell which has a state and no `tip` says the name of the state, as the legend does. |
   | `link` | string or object | Where a click on the cell leads: an address, or an item of a collection. See [Links](#links). |
   | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
   | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
@@ -86,7 +86,7 @@ It is opened in a new tab. **An address can have any scheme,** so a link can lea
 - **Some ids are never offered,** and the cell is then a cell like any other too:
   - `+`, `.` and `..`, which name no item: the first is the form for a new one.
   - **In a system collection** (one whose name starts with `directus_`, such as `directus_users`), an id which holds `/`, `\`, `?`, `#`, `%`, a space or a control character. The keys of those collections, which are numbers, UUIDs and names, hold none of these, and such an id would not name an item: it would be a request to another place of the API, sent as whoever clicks. The key of an item of your own collections can hold anything.
-- **The tooltip says where an address leads,** after an arrow: the host of a page (`↗ status.example.com`), the path of a page of the Data Studio, or the scheme of anything else (`↗ slack://channel`), in 60 characters at most. A cell shows no address of its own, and whoever clicks it did not write it.
+- **The tooltip says where an address leads,** after an arrow: the host of a page (`↗ status.example.com`), the address of a page of the Data Studio as it was written, or the scheme of anything else (`↗ slack://channel`), in 60 characters at most. **A long host is cut at its start,** so that its end, which is the domain the click goes to, is always shown. A cell shows no address of its own, and whoever clicks it did not write it.
 - **It is handed down like every other field of a cell.** A shared cell can have a link, which every cell of that state then has, and a cell takes it away with `null`.
 - The legend and the selection wheel follow no link: an entry there stands for a state, not for a cell.
 
@@ -227,7 +227,7 @@ A value's shared cell is laid over the field's state of the same name, as below,
 - **A shared cell can be reserved:** `"reserved": true` makes it a state which only a writer gives. The selection wheel and the legend do not offer it as the brush, and `choices` cannot bring it back. It is still drawn, listed in the legend and counted. The field's **States** option has it as **Reserved**. Only a shared cell reads this field: in an entry of `cells` it is ignored.
 - A shared cell which uses another has that one's fields, and its own win, field by field, `reserved` among them. A row of the States option can do the same (**Based On**), and sees what a value has made of the state it starts from. A chain which leads back to itself is rejected, and so is one of more than 32, in whatever order the shared cells are written.
 - **The rows of the States option never reject a value.** Rows which are based on each other in a circle are based on nothing, each of them, and so is a row at the end of a chain of more than 32. The three toggles of a row (**Reserved**, **Lock State**, **Lock Size**) say something only where they are on, so a row cannot take away a lock or a reservation of the state it is based on. A value can: `"lockState": false`.
-- A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not.
+- A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not. A name is taken as it is written, with its spaces; only the name of a row of the States option is taken without the spaces around it, since it is typed into a form.
 - The order of the states is the order they are written in: the field's first. JSON keeps the order of an object's keys, except that names which are whole numbers (`"1"`, `"2"`) sort first in JavaScript: use `choices` when the order matters and the names are numbers.
 
 ## What a change by hand writes
@@ -251,7 +251,7 @@ A value may be written while the form is open and someone drags over the cells. 
 | The text of a tooltip (`tip`) | 200 characters. A longer one is cut and ends in three dots. |
 | The address of a `link` | 2,000 characters |
 | A colour | 80 characters |
-| What the tooltip says of an address | 60 characters. A longer host, path or scheme is cut. |
+| What the tooltip says of an address | 60 characters. A longer one is cut and says so with three dots: a path and a scheme at their end, a host at its start. |
 
 In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. The name of a shared cell is treated the same, and cut the same, wherever it is shown: it is the label of a state which has no `tip`. A value over one of the first four limits is rejected, and so are an address and a colour which are too long. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
 

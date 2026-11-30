@@ -1,10 +1,12 @@
 // The smoke test of the demo of the Status Grid (../demo/demo.mjs): the sandbox builds it from its definition, and every
-// field of its form draws a status grid. ../../../sandbox/README.md, "Demos", has how demos work.
+// field of its form draws its cells, or for the one value which breaks the format on purpose the notice. ../../../sandbox/README.md, "Demos", has how demos work.
 import { checkDemo } from '../../../sandbox/support/demo.ts';
 import { expect, test } from '../../../sandbox/support/fixtures.ts';
 
 test('the demo builds, and every field draws a status grid', async ({ page, api }) => {
-	await checkDemo(page, api, 'status-grid', { interfaces: { 'status-grid': '.status-grid' } });
+	// The box of the interface is there for a value which is refused too, so a check of the box alone would pass on a
+	// demo whose values are all rejected: every field must draw its cells, but for the one which is broken on purpose.
+	await checkDemo(page, api, 'status-grid', { interfaces: { 'status-grid': '.sg-svg' }, fields: { broken: '.sg-error-title' } });
 
 	// A link to an item is offered only when its collection exists and may be read: the disks are there. The field
 	// is in a group which starts closed.
