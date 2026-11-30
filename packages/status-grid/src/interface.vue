@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { MAX_CHOICES, aligned, columnsThatFit, frame, marks, neighbour, outline, reach, wheel as wheelOf } from './layout';
-import { PAGE, assigned, dragged, read, scaled, seeThrough, sizeText, stepped, tally } from './grid';
-import type { Fill } from './grid';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useId, watch } from 'vue';
+import StatusCells from './cells.vue';
+import { drawer, shapesOf } from './drawing';
+import type { DrawnCell } from './drawing';
+import { MAX_CHOICES, neighbour, reach, wheel as wheelOf } from './layout';
+import { PAGE, assigned, dragged, read, scaled, stepped } from './grid';
 import { readOptions } from './options';
 
 /**
@@ -97,8 +99,8 @@ const props = defineProps<{
 	paint?: unknown;
 	resize?: unknown;
 	sensitivity?: unknown;
-	sizePrefix?: unknown;
-	sizeSuffix?: unknown;
+	prefix?: unknown;
+	suffix?: unknown;
 	min?: unknown;
 	max?: unknown;
 	step?: unknown;
@@ -117,19 +119,22 @@ const SLOP = 8;
 const HUB = -1;
 /** How far the tooltip stands from its cell, in pixels: its arrow, and a little air. */
 const TIP_GAP = 8;
-/** How much of a colour its tint has: what takes the place of a second colour where a fill has only one. */
-const TINT = 0.15;
 
 const uid = useId();
 const root = ref<HTMLElement | null>(null);
 const surface = ref<HTMLElement | null>(null);
-const plot = ref<SVGSVGElement | null>(null);
 const veil = ref<HTMLElement | null>(null);
 const bubble = ref<HTMLElement | null>(null);
 
 const options = computed(() => readOptions(props));
+
+// The value as it is, without the wrapping the form has put around it to watch it: read through that, every one
+// of ten thousand cells is a call and a note of who read it, each time the value is read. A value is replaced when
+// it changes, by this interface and by the form, so the value itself is all there is to watch.
+const held = computed(() => toRaw(props.value));
+
 const reading = computed(() =>
-	read(props.value, options.value.presets, options.value.count, {
+	read(held.value, options.value.presets, options.value.count, {
 		background: options.value.background,
 		min: options.value.min,
 		max: options.value.max,
@@ -143,164 +148,53 @@ const fieldName = computed(() => (typeof props.fieldData?.name === 'string' && p
 // A field which is read-only is a reading, whatever its options say.
 const unlocked = computed(() => !props.disabled && !props.nonEditable);
 
-// The width the cells may take. Measured before the first paint, so a status grid which fills the width is never drawn
-// as one column first.
+// The width the cells may take. It is measured once the component is on the page, before the first paint, and the
+// cells are drawn only then (`ready`): a status grid which fills the width is never laid out as one column first.
 const available = ref(0);
+const ready = ref(false);
 let observer: ResizeObserver | null = null;
 
 onMounted(() => {
 	if (!root.value) return;
 
 	available.value = root.value.clientWidth;
+	ready.value = true;
 	observer = new ResizeObserver(() => {
-		if (root.value) available.value = root.value.clientWidth;
+		if (!root.value || root.value.clientWidth === available.value) return;
+
+		// The cells are laid out anew, and a tooltip would stay where its cell was.
+		available.value = root.value.clientWidth;
+		hideTip();
 	});
 	observer.observe(root.value);
 
 	// The tooltip stands at a fixed place of the window, so it goes when the page under it moves.
 	window.addEventListener('scroll', hideTip, true);
+	window.addEventListener('resize', hideTip);
 });
 
-const shapes = computed(() => {
-	const { shape, size, staggered } = options.value.tiling;
+// Whether there is a brush to pick: the field can be changed, painting is not turned off, and there are choices.
+const picks = computed(() => unlocked.value && options.value.paint && (grid.value?.choices.length ?? 0) > 0);
 
-	// What the patterns draw, for each way a cell points and each angle a fill names: worked out once, however many
-	// looks share it and however often the cells are drawn again.
-	const known = new Map<string, ReturnType<typeof marks>>();
+// Whether the wheel offers them: it shows so many and no more. Beyond that the legend alone picks the brush.
+const wheels = computed(() => picks.value && (grid.value?.choices.length ?? 0) <= MAX_CHOICES);
 
-	return {
-		upright: outline(shape, size, false),
-		flipped: outline(shape, size, true),
-		marks(flipped: boolean, angle: number | null) {
-			const key = `${flipped ? 1 : 0} ${angle ?? ''}`;
-			let drawn = known.get(key);
+// Whether a drag resizes a cell.
+const sizes = computed(() => unlocked.value && options.value.resize && (grid.value?.cells.some((cell) => cell !== null) ?? false));
 
-			if (!drawn) {
-				// The stripes are one pattern over the whole grid, so they depend on how the cells stand.
-				drawn = marks(shape, size, flipped, angle, staggered);
-				known.set(key, drawn);
-			}
+// Whether anything can be changed by hand: the cells are then buttons, and one of them is in the order of the Tab key.
+const editable = computed(() => picks.value || sizes.value);
 
-			return drawn;
-		},
-		// Room for the tallest outline around its centre: the corner of a hexagon is 0.58 of its width away.
-		box: `${-size * 0.6} ${-size * 0.6} ${size * 1.2} ${size * 1.2}`,
-	};
-});
-
-interface Tile {
-	id: string;
-	fill: Fill;
-	outline: string;
-	clip: string;
-	marks: ReturnType<typeof marks>;
-}
+// What is drawn: `drawing.ts` works it out, and keeps what has not changed as the object it was.
+const shapes = computed(() => shapesOf(options.value.tiling));
+const draw = drawer(uid);
 
 const drawing = computed(() => {
 	const current = grid.value;
-	if (!current) return null;
+	if (!current || !ready.value) return null;
 
-	const { tiling } = options.value;
-	const columns = current.columns ?? options.value.columns ?? columnsThatFit(tiling, available.value);
-	const placed = frame(tiling, columns, current.cells.length);
-
-	const tiles = new Map<string, Tile>();
-
-	function tileOf(fill: Fill, flipped: boolean): string {
-		// The angle as the shape draws it: two which are drawn alike are one look.
-		const angle = aligned(tiling.shape, fill.angle);
-		const key = `${fill.pattern} ${fill.color} ${fill.accent ?? ''} ${angle ?? ''} ${flipped ? 1 : 0}`;
-		let tile = tiles.get(key);
-
-		if (!tile) {
-			tile = {
-				id: `${uid}-t${tiles.size}`,
-				fill,
-				outline: flipped ? shapes.value.flipped : shapes.value.upright,
-				clip: `url(#${uid}-c${flipped ? 1 : 0})`,
-				marks: shapes.value.marks(flipped, angle),
-			};
-			tiles.set(key, tile);
-		}
-
-		return `#${tile.id}`;
-	}
-
-	const total = current.cells.length;
-	const cells = [];
-
-	// Whether the sizes of the cells say something: they can be changed, or one of them is not the full size. Then
-	// every cell says its size, in its tooltip and to a screen reader.
-	const measured = options.value.resize || current.cells.some((cell) => cell !== null && cell.share !== 1);
-	const { sizePrefix, sizeSuffix } = options.value;
-
-	for (let index = 0; index < total; index++) {
-		const cell = current.cells[index];
-		const place = placed.places[index];
-		if (!cell || !place) continue;
-
-		const text = cell.tip ?? cell.state;
-		const whole = cell.share >= 1;
-		const size = measured ? sizeText(cell.scale, sizePrefix, sizeSuffix) : null;
-		const look = tileOf(cell.fill, place.flipped);
-
-		// The background is behind the cell at any size. It is left out only where none of it would show: behind a
-		// cell at its full size which is not see-through. Drawn there, it would edge the cell with a faint line.
-		const background = cell.background !== null && (!whole || seeThrough(cell.fill)) ? cell.background : null;
-
-		// A cell at its full size, with nothing behind it, is its look. Any other is the outline of its place, in
-		// the colour of its background, with the look in it.
-		const seated = !whole || background !== null;
-
-		cells.push({
-			index,
-			x: place.x,
-			y: place.y,
-			flipped: place.flipped,
-			href: seated ? `#${uid}-h${place.flipped ? 1 : 0}` : look,
-			look: !seated || cell.share <= 0 ? null : look,
-			scale: cell.scale,
-			// Four decimals are finer than a screen draws.
-			share: Math.round(cell.share * 10000) / 10000,
-			background,
-			tip: cell.tip,
-			size,
-			label: `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}`,
-			state: cell.state,
-			lockState: cell.lockState,
-			lockScale: cell.lockScale,
-			minScale: cell.minScale,
-			maxScale: cell.maxScale,
-		});
-	}
-
-	const counts = tally(current);
-	const legend = current.states
-		// What can be painted, what a cell is in, and what a writer may yet give.
-		.filter((state) => current.choices.includes(state.name) || counts.has(state.name) || state.reserved)
-		.map((state) => ({
-			name: state.name,
-			label: state.tip ?? state.name,
-			href: tileOf(state.fill, false),
-			count: counts.get(state.name) ?? 0,
-			// Only a choice can be given by hand, so only such a one can be the brush.
-			choice: current.choices.includes(state.name),
-		}));
-
-	// What the wheel offers: the choices, in their order.
-	const choices = current.choices.flatMap((name) => legend.filter((entry) => entry.name === name));
-
-	return {
-		width: placed.width,
-		height: placed.height,
-		columns: placed.columns,
-		total,
-		cells,
-		byIndex: new Map(cells.map((cell) => [cell.index, cell])),
-		legend,
-		choices,
-		tiles: [...tiles.values()],
-	};
+	const { tiling, columns, resize, prefix, suffix } = options.value;
+	return draw(current, { tiling, columns, resize, prefix, suffix }, shapes.value, available.value, editable.value);
 });
 
 // What a screen reader is told about a status grid which is only a reading: how many cells, and how many in each state.
@@ -313,37 +207,11 @@ const summary = computed(() => {
 });
 
 // The box is drawn around cells, not around a notice.
-const boxed = computed(() => failure.value === null && (drawing.value?.total ?? 0) > 0);
-
-// Whether there is a brush to pick: the field can be changed, painting is not turned off, and there are choices,
-// but not more than a wheel shows.
-const picks = computed(() => {
-	const count = drawing.value?.choices.length ?? 0;
-	return unlocked.value && options.value.paint && count > 0 && count <= MAX_CHOICES;
-});
-
-// Whether a drag resizes a cell.
-const sizes = computed(() => unlocked.value && options.value.resize && (drawing.value?.cells.length ?? 0) > 0);
-
-// Whether anything can be changed by hand: the cells are then buttons, and one of them is in the order of the Tab key.
-const editable = computed(() => picks.value || sizes.value);
-
-interface Locks {
-	state: string | null;
-	lockState: boolean;
-	lockScale: boolean;
-	minScale: number;
-	maxScale: number;
-}
+const boxed = computed(() => failure.value === null && (grid.value?.cells.length ?? 0) > 0);
 
 /** A cell a drag resizes: one whose size is not locked, and whose limits leave it room. */
-function sizable(cell: Locks): boolean {
-	return sizes.value && !cell.lockScale && cell.maxScale > cell.minScale;
-}
-
-/** A cell nothing can be done to: it cannot be painted, and it cannot be resized. */
-function fixed(cell: Locks): boolean {
-	return !sizable(cell) && !(picks.value && cell.state !== null && !cell.lockState);
+function sizable(cell: DrawnCell): boolean {
+	return sizes.value && cell.resizable;
 }
 
 // The brush as it was picked, and the brush which counts: a state which is no choice any more, or a field which
@@ -352,10 +220,11 @@ const picked = ref<string | null>(null);
 const brush = computed(() => (picks.value && drawing.value?.choices.some((choice) => choice.name === picked.value) ? picked.value : null));
 
 // The legend lists every state, or, where the option turns it off, only the brush: a brush nobody can see would
-// make every click a surprise.
+// make every click a surprise. Where there are more choices than the wheel shows, the legend is the one place to
+// pick the brush, so it is listed whatever the option says.
 const key = computed(() => {
 	const legend = drawing.value?.legend ?? [];
-	return options.value.legend ? legend : legend.filter((entry) => entry.name === brush.value);
+	return options.value.legend || (picks.value && !wheels.value) ? legend : legend.filter((entry) => entry.name === brush.value);
 });
 
 // One cell is in the order of the Tab key, and the arrow keys move from there: the one last used, or the first.
@@ -389,7 +258,7 @@ function focusCell(index: number) {
 /** Where a cell is in the window: its centre, and how far it reaches up and down from there. */
 function placeOf(index: number): { x: number; y: number; up: number; down: number } | null {
 	const cell = drawing.value?.byIndex.get(index);
-	const box = plot.value?.getBoundingClientRect();
+	const box = surface.value?.querySelector('svg')?.getBoundingClientRect();
 	if (!cell || !box) return null;
 
 	const { up, down } = reach(options.value.tiling, cell.flipped);
@@ -433,6 +302,8 @@ function showTip(index: number, sizeOnly = false) {
 		if (!box || !tip.value) return;
 
 		const nudge = Math.max(0, 8 - box.left) - Math.max(0, box.right - (window.innerWidth - 8));
+		if (nudge === 0) return;
+
 		// The arrow stays on the bubble, clear of its round corners.
 		const limit = Math.max(0, box.width / 2 - 10);
 
@@ -450,7 +321,7 @@ function act(index: number) {
 	const current = grid.value;
 	if (!current || brush.value === null) return;
 
-	const next = assigned(props.value, current, index, brush.value);
+	const next = assigned(held.value, current, index, brush.value);
 	if (next !== null) emit('input', next);
 }
 
@@ -461,26 +332,28 @@ function act(index: number) {
 const open = ref<{ id: number; x: number; y: number; on: number | null; back: number | null; hidden: boolean } | null>(null);
 let opened = 0;
 
+// Where the choices stand in the wheel, and how far it reaches.
+const laid = computed(() => wheelOf(drawing.value?.choices.length ?? 0, options.value.tiling.size, options.value.tiling.shape));
+
 const dial = computed(() => {
 	const drawn = drawing.value;
 	if (!drawn || !open.value) return null;
 
-	const { size, shape } = options.value.tiling;
-	const laid = wheelOf(drawn.choices.length, size, shape);
-	const cross = laid.item * 0.17;
+	const { size } = options.value.tiling;
+	const cross = laid.value.item * 0.17;
 
 	const choices = drawn.choices.map((choice, place) => ({
 		...choice,
-		x: laid.spots[place]?.x ?? 0,
-		y: laid.spots[place]?.y ?? 0,
+		x: laid.value.spots[place]?.x ?? 0,
+		y: laid.value.spots[place]?.y ?? 0,
 		current: choice.name === brush.value,
 	}));
 
 	return {
-		reach: laid.reach,
-		scale: laid.item / size,
-		halo: (laid.item + 6) / size,
-		hub: laid.item / 2,
+		reach: laid.value.reach,
+		scale: laid.value.item / size,
+		halo: (laid.value.item + 6) / size,
+		hub: laid.value.item / 2,
 		cross: `M${-cross} ${-cross}L${cross} ${cross}M${cross} ${-cross}L${-cross} ${cross}`,
 		choices,
 		current: choices.findIndex((choice) => choice.current),
@@ -499,10 +372,9 @@ const dialLabel = computed(() => {
 
 /** Opens the wheel around a point of the window, moved as far as it takes to stay in the window with its label. */
 function openWheel(x: number, y: number, back: number | null) {
-	const drawn = drawing.value;
-	if (!drawn || !picks.value) return;
+	if (!drawing.value || !wheels.value) return;
 
-	const span = wheelOf(drawn.choices.length, options.value.tiling.size, options.value.tiling.shape).reach;
+	const span = laid.value.reach;
 	const within = (value: number, low: number, high: number) => (low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value)));
 
 	hideTip();
@@ -546,9 +418,11 @@ function closeWheel(refocus = true) {
 }
 
 // The wheel stands at a fixed place of the window, so it goes when the page under it moves or the window is left,
-// as the menu of a right click does.
+// as the menu of a right click does. A press beside it which is still held is over with it: left alone, it would
+// open a new wheel a moment later. The focus of the keys goes back to the cells.
 function shutWheel() {
-	closeWheel(false);
+	endVeilPress();
+	closeWheel();
 }
 
 /** A click on a place of the wheel: a choice becomes the brush, the middle puts the brush away. */
@@ -606,7 +480,7 @@ function onVeilDown(event: PointerEvent) {
 	const { clientX: x, clientY: y } = event;
 	veilPress = { pointer: event.pointerId, x, y, timer: undefined, fallback: undefined, reopened: false };
 
-	if (picks.value && onCells(x, y)) {
+	if (wheels.value && onCells(x, y)) {
 		veilPress.timer = window.setTimeout(() => {
 			if (!veilPress) return;
 
@@ -697,6 +571,8 @@ function onWheelKey(event: KeyboardEvent) {
 // A press which has not ended: where it began, what a drag of it does, and what it has become.
 interface Press {
 	pointer: number;
+	/** The press is one of a mouse, which a finger and a pen are not. */
+	mouse: boolean;
 	target: Element | null;
 	/** The cell the press began on. `null`: between the cells. */
 	origin: number | null;
@@ -715,6 +591,8 @@ interface Press {
 	timer: number | undefined;
 	/** The value as the drag has changed it so far: the form hands the new value back later than the pointer moves. */
 	working: unknown;
+	/** The cells the drag has painted, so they can be painted again onto a value which changes under the drag. */
+	painted: Set<number>;
 	/** The scale of the cell a drag resizes, before it is written on a step, and the limits it stays within. */
 	scale: number;
 	least: number;
@@ -767,6 +645,9 @@ function onDown(event: PointerEvent) {
 	const cell = index === null ? undefined : drawn.byIndex.get(index);
 	const target = event.currentTarget instanceof Element ? event.currentTarget : null;
 
+	// A press on the scroll bar of the frame is the browser's: it scrolls, and its end is told to nobody.
+	if (target && event.target === target && event.clientY > target.getBoundingClientRect().top + target.clientTop + target.clientHeight) return;
+
 	if (index !== null) active.value = index;
 
 	// With a brush a drag paints. Without one it resizes the cell it began on, where that is allowed.
@@ -776,6 +657,7 @@ function onDown(event: PointerEvent) {
 
 	press = {
 		pointer: event.pointerId,
+		mouse: event.pointerType === 'mouse',
 		target,
 		origin: index,
 		x: event.clientX,
@@ -787,7 +669,8 @@ function onDown(event: PointerEvent) {
 		moved: false,
 		seized: false,
 		timer: undefined,
-		working: props.value,
+		working: held.value,
+		painted: new Set(),
 		scale: cell?.scale ?? options.value.max,
 		least: cell?.minScale ?? options.value.min,
 		most: cell?.maxScale ?? options.value.max,
@@ -800,7 +683,7 @@ function onDown(event: PointerEvent) {
 
 	// A press which holds still opens the wheel and is over: the wheel waits for a click of its own, so the button
 	// can be let go without picking anything.
-	if (picks.value) {
+	if (wheels.value) {
 		press.timer = window.setTimeout(() => {
 			if (!press || press.moved) return;
 
@@ -820,6 +703,7 @@ function dab(index: number | null): boolean {
 	if (next === null) return false;
 
 	press.working = next;
+	press.painted.add(index);
 	return true;
 }
 
@@ -866,6 +750,14 @@ function onHover(event: PointerEvent) {
 
 function onMove(event: PointerEvent) {
 	if (!press || event.pointerId !== press.pointer) return;
+
+	// A pointer which moves with its button up was let go where nobody told: over a menu of the browser, on a
+	// scroll bar, in another window. The press is over, and the move changes nothing.
+	if ((event.buttons & 1) === 0) {
+		endPress();
+		hideTip();
+		return;
+	}
 
 	// A pointer which wanders off is not holding still: the press is a drag from here on.
 	const strayed = Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP;
@@ -934,7 +826,12 @@ function onClick(event: MouseEvent) {
 // press of a finger asks for the menu of the browser as well, which would lie over the wheel, so it is kept away
 // wherever a wheel can open.
 function onMenu(event: MouseEvent) {
-	if (!picks.value) return;
+	// A mouse asks for the menu with its other button, or on a Mac with Control and the first one. That second way
+	// has begun a press: it is a right click and no press, and the menu of the browser would swallow its end.
+	if (press?.mouse) endPress();
+
+	// Without a brush to put away and without a wheel to open, the menu is the browser's.
+	if (!picks.value || (brush.value === null && !wheels.value)) return;
 
 	event.preventDefault();
 	if (open.value || press) return;
@@ -966,7 +863,7 @@ function onKey(event: KeyboardEvent) {
 		const cell = drawn.byIndex.get(index);
 		const current = grid.value;
 		const { min, step } = options.value;
-		const next = cell && current ? scaled(props.value, current, index, stepped(cell.scale, steps, min, step), step) : null;
+		const next = cell && current ? scaled(held.value, current, index, stepped(cell.scale, steps, min, step), step) : null;
 		if (next !== null) emit('input', next);
 		return;
 	}
@@ -985,6 +882,9 @@ function onKey(event: KeyboardEvent) {
 		openAt(index);
 		return;
 	}
+
+	// With Alt, Control or the Command key an arrow is the browser's: back, forward, the start of a line.
+	if (event.altKey || event.ctrlKey || event.metaKey) return;
 
 	if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
 	event.preventDefault();
@@ -1031,11 +931,59 @@ function onFocusOut() {
 }
 
 // A field which turns read-only, or whose states change under the open wheel, loses the wheel.
-watch([picks, () => drawing.value?.choices.length], () => closeWheel(false));
+watch([wheels, () => grid.value?.choices.length], () => closeWheel(false));
+
+// And a press loses what it was doing: a drag must not go on painting or resizing a field which has just turned
+// read-only, or whose option was turned off.
+watch([picks, sizes], () => {
+	if (!press) return;
+
+	if (!editable.value || (press.mode === 'paint' && !picks.value) || (press.mode === 'size' && !sizes.value)) {
+		endPress();
+		hideTip();
+	}
+});
+
+/** Whether two values hold the same: the form may hand back a copy of what it was given. */
+function same(one: unknown, other: unknown): boolean {
+	if (one === other) return true;
+
+	try {
+		return JSON.stringify(one) === JSON.stringify(other);
+	} catch {
+		return false;
+	}
+}
+
+// The value changes under a drag, and not by the drag: a flow, a script or another person has written it. What
+// they wrote stays, and the drag is laid over it again: the cells it has painted, or the size it has given. Left
+// alone, the next cell of the drag would write the old value back over theirs.
+watch(held, (value) => {
+		if (!press || !press.moved || same(value, press.working)) return;
+
+		const current = grid.value;
+		if (!current) {
+			endPress();
+			hideTip();
+			return;
+		}
+
+		let next: unknown = value;
+
+		if (press.mode === 'paint' && press.ink !== null) {
+			for (const index of press.painted) next = assigned(next, current, index, press.ink) ?? next;
+		} else if (press.mode === 'size' && press.origin !== null) {
+			next = scaled(next, current, press.origin, press.scale, options.value.step) ?? next;
+		}
+
+		press.working = next;
+		if (next !== value) emit('input', next);
+});
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
 	window.removeEventListener('scroll', hideTip, true);
+	window.removeEventListener('resize', hideTip);
 	endPress();
 	endVeilPress();
 	closeWheel(false);
@@ -1045,13 +993,13 @@ onBeforeUnmount(() => {
 <template>
 	<div
 		class="status-grid"
-		:class="{ 'sg-boxed': boxed, 'sg-off': disabled, 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-sizes': sizes && brush === null, 'sg-resizing': dragging === 'size' }"
+		:class="{ 'sg-boxed': boxed, 'sg-off': disabled, 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-resizing': dragging === 'size' }"
 	>
 		<div ref="root" class="sg-body">
 			<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
-			<v-notice v-else-if="!drawing || drawing.total === 0">No cells</v-notice>
+			<v-notice v-else-if="!grid || grid.cells.length === 0">No cells</v-notice>
 
-			<template v-else>
+			<template v-else-if="drawing">
 				<div
 					ref="surface"
 					class="sg-frame"
@@ -1061,90 +1009,26 @@ onBeforeUnmount(() => {
 					@pointerleave="onLeave"
 					@contextmenu="onMenu"
 				>
-					<svg
-						ref="plot"
-						class="sg-svg"
+					<StatusCells
+						:uid="uid"
 						:width="drawing.width"
 						:height="drawing.height"
-						:viewBox="`0 0 ${drawing.width} ${drawing.height}`"
-						:role="editable ? 'group' : 'img'"
-						:aria-label="editable ? fieldName : summary"
+						:upright="shapes.upright"
+						:flipped="shapes.flipped"
+						:tiles="drawing.tiles"
+						:cells="drawing.cells"
+						:editable="editable"
+						:paints="picks"
+						:sizes="sizes"
+						:brush="brush !== null"
+						:tab-stop="tabStop"
+						:ringed="ringed"
+						:label="editable ? fieldName : summary"
 						@click="onClick"
 						@keydown="onKey"
 						@focusin="onFocusIn"
 						@focusout="onFocusOut"
-					>
-						<defs>
-							<clipPath :id="`${uid}-c0`"><path :d="shapes.upright" /></clipPath>
-							<clipPath :id="`${uid}-c1`"><path :d="shapes.flipped" /></clipPath>
-							<path :id="`${uid}-h0`" :d="shapes.upright" pointer-events="all" />
-							<path :id="`${uid}-h1`" :d="shapes.flipped" pointer-events="all" />
-
-							<g v-for="tile in drawing.tiles" :id="tile.id" :key="tile.id">
-								<path
-									v-if="tile.fill.pattern === 'hollow'"
-									:d="tile.outline"
-									:clip-path="tile.clip"
-									:stroke-width="tile.marks.rim * 2"
-									:fill-opacity="tile.fill.accent === null ? TINT : undefined"
-									:style="{ fill: tile.fill.accent ?? tile.fill.color, stroke: tile.fill.color }"
-								/>
-								<path v-else-if="tile.fill.pattern === 'solid'" :d="tile.outline" :style="{ fill: tile.fill.color }" />
-
-								<template v-else-if="tile.fill.accent !== null">
-									<path :d="tile.outline" :style="{ fill: tile.fill.color }" />
-									<path v-if="tile.fill.pattern === 'split'" :d="tile.marks.split" :clip-path="tile.clip" :style="{ fill: tile.fill.accent }" />
-									<path v-else-if="tile.fill.pattern === 'checker'" :d="tile.marks.checker" :clip-path="tile.clip" :style="{ fill: tile.fill.accent }" />
-									<circle v-else-if="tile.fill.pattern === 'dot'" :r="tile.marks.dot" :style="{ fill: tile.fill.accent }" />
-									<path
-										v-else
-										:d="tile.marks.stripes"
-										:clip-path="tile.clip"
-										:stroke-width="tile.marks.stripeWidth"
-										fill="none"
-										:style="{ stroke: tile.fill.accent }"
-									/>
-								</template>
-
-								<template v-else>
-									<path :d="tile.outline" :fill-opacity="TINT" :style="{ fill: tile.fill.color }" />
-									<path v-if="tile.fill.pattern === 'split'" :d="tile.marks.first.split" :clip-path="tile.clip" :style="{ fill: tile.fill.color }" />
-									<path v-else-if="tile.fill.pattern === 'checker'" :d="tile.marks.first.checker" :clip-path="tile.clip" :style="{ fill: tile.fill.color }" />
-									<path v-else-if="tile.fill.pattern === 'dot'" :d="tile.marks.first.dot" fill-rule="evenodd" :style="{ fill: tile.fill.color }" />
-									<path
-										v-else
-										:d="tile.marks.stripes"
-										:clip-path="tile.clip"
-										:stroke-width="tile.marks.stripeWidth"
-										fill="none"
-										:style="{ stroke: tile.fill.color }"
-									/>
-								</template>
-							</g>
-						</defs>
-
-						<template v-for="cell in drawing.cells" :key="cell.index">
-							<use
-								class="sg-cell"
-								:class="{ 'sg-fixed': fixed(cell), 'sg-sized': sizable(cell) }"
-								:href="cell.href"
-								:x="cell.x"
-								:y="cell.y"
-								:data-index="cell.index"
-								:tabindex="editable ? (cell.index === tabStop ? 0 : -1) : undefined"
-								:role="editable ? 'button' : undefined"
-								:aria-label="editable ? cell.label : undefined"
-								:aria-disabled="editable && fixed(cell) ? 'true' : undefined"
-								:style="cell.background !== null ? { fill: cell.background } : undefined"
-							/>
-							<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.share})`" />
-						</template>
-
-						<g v-if="ringed" :transform="`translate(${ringed.x} ${ringed.y})`">
-							<path class="sg-ring-under" :d="ringed.flipped ? shapes.flipped : shapes.upright" />
-							<path class="sg-ring" :d="ringed.flipped ? shapes.flipped : shapes.upright" />
-						</g>
-					</svg>
+					/>
 				</div>
 
 				<ul v-if="key.length > 0" class="sg-legend">
@@ -1299,48 +1183,8 @@ onBeforeUnmount(() => {
 	cursor: crosshair;
 }
 
-.sg-svg {
-	display: block;
-	overflow: visible;
-}
-
-.sg-cell,
-.sg-cell:focus-visible {
-	outline: none;
-}
-
-.sg-cell {
-	fill: transparent;
-}
-
-.sg-look {
-	pointer-events: none;
-}
-
-.sg-sizes .sg-cell.sg-sized,
 .sg-resizing .sg-frame {
 	cursor: nesw-resize;
-}
-
-.sg-editable .sg-cell:not(.sg-fixed):hover,
-.sg-editable .sg-cell:not(.sg-fixed):hover + .sg-look {
-	opacity: 0.7;
-}
-
-.sg-ring-under,
-.sg-ring {
-	fill: none;
-	pointer-events: none;
-}
-
-.sg-ring-under {
-	stroke: var(--theme--background);
-	stroke-width: 5;
-}
-
-.sg-ring {
-	stroke: var(--theme--primary);
-	stroke-width: 2;
 }
 
 .sg-legend {

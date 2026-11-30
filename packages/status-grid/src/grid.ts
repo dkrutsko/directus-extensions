@@ -158,7 +158,8 @@ function readFill(value: unknown, where: string): Fill {
 	if (colors.length < 1 || colors.length > 2) throw new Refusal(`${where}: "${pattern}" needs one color or two in "colors".`);
 
 	for (const color of colors) {
-		if (!isColor(color)) throw new Refusal(`${where}: "${cleanText(String(color))}" is not a hex color or a theme variable.`);
+		if (typeof color !== 'string') throw new Refusal(`${where}: "colors" must hold hex colors or theme variables.`);
+		if (!isColor(color)) throw new Refusal(`${where}: "${cleanText(color)}" is not a hex color or a theme variable.`);
 	}
 
 	// The angle counts only where the pattern has a direction. A line at 200 degrees is the line at 20.
@@ -244,7 +245,8 @@ const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, a
  *   an item can change one, add one, or bring all of its own.
  * - A field which holds nothing draws `count` cells in the first of the states, where the options give it
  *   both; without them there is nothing to draw, which is `grid: null`.
- * - A value which does not follow the format is refused as a whole, with a message which names the place.
+ * - A value which does not follow the format is refused as a whole, with a message which names the place. Nothing
+ *   is thrown, whatever the value holds.
  * - `defaults` are the background of the field's options, which every cell has until a shared cell or the cell
  *   itself says otherwise, and the range the scale of every cell is in. One which is not what it should be counts
  *   as not set, and a minimum above the maximum as the two swapped.
@@ -254,7 +256,9 @@ export function read(value: unknown, presets: Preset[] = [], count = 0, defaults
 		return { ok: true, grid: parse(value, presets, count, defaults) };
 	} catch (error) {
 		if (error instanceof Refusal) return { ok: false, message: error.message };
-		throw error;
+
+		// Nothing else is expected. Should it happen all the same, the field says so and its form stays whole.
+		return { ok: false, message: 'The value could not be read.' };
 	}
 }
 
@@ -313,6 +317,8 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	if (written.size > MAX_SHARED) throw new Refusal(`There can be ${MAX_SHARED} shared cells at most.`);
 
 	const resolved = new Map<string, Omit<Cell, 'state'>>();
+	// How many shared cells each one starts from, one after the other: the length of its chain.
+	const links = new Map<string, number>();
 	// Which shared cells are reserved. It is a field of a shared cell alone: a cell which uses one does not read it.
 	const reserved = new Map<string, boolean>();
 
@@ -327,6 +333,12 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		const label = `The shared cell "${cleanText(name)}"`;
 		const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
 		const cell = readFields(raw, from === null ? blank : shared(from, label, depth + 1), label, blank);
+
+		// The depth above stops a circle. The chain is counted as well, since a cell which was read before is not
+		// read again: without the count, a long chain would pass where its first link happens to be written first.
+		const chain = from === null ? 0 : (links.get(from) ?? 0) + 1;
+		if (chain > MAX_DEPTH) throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_DEPTH}.`);
+		links.set(name, chain);
 
 		let kept = from !== null && reserved.get(from) === true;
 		if (raw['reserved'] === null) kept = false;
@@ -355,14 +367,15 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	if (data['choices'] !== undefined && data['choices'] !== null) {
 		if (!Array.isArray(data['choices'])) throw new Refusal('"choices" must be a list of names of shared cells.');
 
-		choices = data['choices'].map((name) => {
-			if (typeof name !== 'string' || !written.has(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(String(name))}".`);
+		choices = data['choices'].map((name: unknown) => {
+			if (typeof name !== 'string') throw new Refusal('"choices" must be a list of names of shared cells.');
+			if (!written.has(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(name)}".`);
 			return name;
 		});
 	}
 
-	// A reserved state is no choice, whoever names it.
-	choices = choices.filter((name) => reserved.get(name) !== true);
+	// A reserved state is no choice, whoever names it, and a name which is listed twice is one choice.
+	choices = [...new Set(choices)].filter((name) => reserved.get(name) !== true);
 
 	let columns: number | null = null;
 	if (data['columns'] !== undefined && data['columns'] !== null) {
@@ -414,6 +427,16 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	return { cells, columns, states, choices, min, max };
 }
 
+/** Whether the brush can change the state of a cell: it has one, and that one is not locked. */
+export function paintable(cell: Cell): boolean {
+	return cell.state !== null && !cell.lockState;
+}
+
+/** Whether the size of a cell can change: it is not locked, and the limits of the cell leave it room. */
+export function resizable(cell: Cell): boolean {
+	return !cell.lockScale && cell.maxScale > cell.minScale;
+}
+
 /**
  * The value as a list of cells which one of them can be replaced in, or `null` where there is none to write to. A
  * field which held nothing gets a value of all its cells, each by the name of its state.
@@ -449,14 +472,17 @@ function writable(input: unknown, grid: StatusGrid): { data: Record<string, unkn
  * - A field which held nothing gets a value of all its cells, each by the name of its state.
  *
  * `grid` says which cells can change, and may be older than `input`: while a drag paints, every cell is written
- * onto the value the one before left, and whether a cell can change does not depend on its state.
+ * onto the value the one before left, and whether a cell can change does not depend on its state. A cell which
+ * `input` does not list is not written: a list is never made longer.
  */
 export function assigned(input: unknown, grid: StatusGrid, index: number, name: string): unknown {
 	const cell = grid.cells[index];
-	if (!cell || cell.lockState || cell.state === null || !grid.choices.includes(name)) return null;
+	if (!cell || !paintable(cell) || !grid.choices.includes(name)) return null;
 
 	const target = writable(input, grid);
 	if (!target) return null;
+
+	if (index >= target.cells.length) return null;
 
 	const raw: unknown = target.cells[index];
 	if ((isRecord(raw) ? raw['use'] : raw) === name) return null;
@@ -565,21 +591,25 @@ function onStep(scale: number, min: number, step: number, least: number, most: n
  */
 export function scaled(input: unknown, grid: StatusGrid, index: number, scale: number, step = stepOf(grid.min, grid.max)): unknown {
 	const cell = grid.cells[index];
-	if (!cell || cell.lockScale || !Number.isFinite(scale)) return null;
+	if (!cell || !resizable(cell) || !Number.isFinite(scale)) return null;
 
 	const target = writable(input, grid);
 	if (!target) return null;
 
+	if (index >= target.cells.length) return null;
+
 	const raw: unknown = target.cells[index];
 	const name = isRecord(raw) ? raw['use'] : raw;
 	const own = isRecord(raw) && typeof raw['scale'] === 'number' ? raw['scale'] : null;
+	// `null` takes away the scale which was handed down: such a cell is at the maximum of the field.
+	const cleared = isRecord(raw) && raw['scale'] === null;
 
 	// The limits of the cell hold for what it has and for what it would have without a scale of its own.
 	const within = (value: number) => Math.min(cell.maxScale, Math.max(cell.minScale, value));
 	const inherited = within(typeof name === 'string' ? (grid.states.find((state) => state.name === name)?.scale ?? grid.max) : grid.max);
 	const next = onStep(scale, grid.min, step, cell.minScale, cell.maxScale);
 
-	if (next === (own === null ? inherited : within(own))) return null;
+	if (next === (cleared ? within(grid.max) : own === null ? inherited : within(own))) return null;
 	if (!isRecord(raw) && typeof raw !== 'string') return null;
 
 	if (next !== inherited) {

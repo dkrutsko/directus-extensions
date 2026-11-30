@@ -35,7 +35,7 @@ test.beforeAll(async ({ api }) => {
 			grid('both', {}),
 			grid('plain', { paint: false }),
 			grid('sizes', { resize: true, cellSize: 40, gap: 6 }),
-			grid('sized', { resize: true, cellSize: 40, gap: 6, sizePrefix: 'Load: ', sizeSuffix: ' units' }),
+			grid('sized', { resize: true, cellSize: 40, gap: 6, prefix: 'Load: ', suffix: ' units' }),
 			grid('quiet', { resize: true, cellSize: 40, gap: 6, tooltip: false }),
 			grid('ranged', {
 				resize: true,
@@ -44,7 +44,7 @@ test.beforeAll(async ({ api }) => {
 				min: 50,
 				max: 500,
 				step: 25,
-				sizeSuffix: ' GB',
+				suffix: ' GB',
 				states: [...STATES, { name: 'held', label: 'Held', color: '#2ECDA7', minScale: 275, maxScale: 387.5 }],
 			}),
 			grid('backed', {

@@ -246,7 +246,7 @@ export default collection('demo_status_grid', {
 			grid('locks', 'Two locks', {
 				note: 'The value locks the state of the first row (`lockState`), the size of the second (`lockScale`) and both of the third. The fourth row is free. The tooltip of each cell says its size, here with a prefix.',
 				width: 'half',
-				options: { shape: 'rounded', cellSize: 32, gap: 4, resize: true, sizePrefix: 'Size: ', states: HEALTH },
+				options: { shape: 'rounded', cellSize: 32, gap: 4, resize: true, prefix: 'Size: ', states: HEALTH },
 				brief,
 				value: value(
 					[
@@ -306,7 +306,7 @@ export default collection('demo_status_grid', {
 			grid('load', 'A second number', {
 				note: 'The state is the band a number falls in, and the scale is the number itself. The tooltip says both, the size with the suffix "% load".',
 				readonly: true,
-				options: { shape: 'rounded', cellSize: 28, gap: 3, sizeSuffix: '% load', states: HEALTH },
+				options: { shape: 'rounded', cellSize: 28, gap: 3, suffix: '% load', states: HEALTH },
 				brief,
 				value: value(bubbles(96, 2)),
 			}),
@@ -344,7 +344,7 @@ export default collection('demo_status_grid', {
 					min: 50,
 					max: 500,
 					step: 25,
-					sizeSuffix: ' GB',
+					suffix: ' GB',
 					background: 'var(--theme--background-normal)',
 					states: [HEALTH[0], { ...HEALTH[1], minScale: 200, maxScale: 350 }, HEALTH[2]],
 				},

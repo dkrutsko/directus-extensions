@@ -188,7 +188,7 @@ export default defineInterface({
 							meta: {
 								width: 'half',
 								interface: 'select-color',
-								note: 'The other colour of a pattern. Empty: a faint tint of the primary one.',
+								note: 'The other color of a pattern. Empty: a faint tint of the primary one.',
 							},
 						},
 						{
@@ -280,7 +280,7 @@ export default defineInterface({
 		},
 		{
 			field: 'tooltip',
-			name: 'Tooltip',
+			name: '$t:tooltip',
 			type: 'boolean',
 			meta: {
 				width: 'half-right',
@@ -290,11 +290,12 @@ export default defineInterface({
 			},
 			schema: { default_value: true },
 		},
-		// The texts around the size of a cell in its tooltip, as the Meter of this repository has them around its
-		// value: kept as typed, so the space of " GB" is the user's to type.
+		// The texts around the size of a cell in its tooltip, by the keys and the names the Meter of this repository
+		// has for those around its value, which are the names of the stock Formatted Value display. Kept as typed, so
+		// the space of " GB" is the user's to type.
 		{
-			field: 'sizePrefix',
-			name: 'Size Prefix',
+			field: 'prefix',
+			name: '$t:displays.formatted-value.prefix',
 			type: 'string',
 			meta: {
 				width: 'half-left',
@@ -305,8 +306,8 @@ export default defineInterface({
 			},
 		},
 		{
-			field: 'sizeSuffix',
-			name: 'Size Suffix',
+			field: 'suffix',
+			name: '$t:displays.formatted-value.suffix',
 			type: 'string',
 			meta: {
 				width: 'half-right',
@@ -394,8 +395,8 @@ export default defineInterface({
 			meta: {
 				width: 'half-left',
 				interface: 'input',
-				options: { placeholder: 'Automatic', min: 0 },
-				note: 'The distance between two scales which can be set, counted from the minimum. Empty: 1 from a range of 100 on, 0.1 from 10, 0.01 from 1.',
+				options: { placeholder: '$t:automatic', min: 0 },
+				note: 'Counted from the minimum. Left empty: a step which suits the range.',
 				hidden: true,
 				conditions: [{ name: 'Cells which can be resized', rule: { resize: { _eq: true } }, hidden: false }],
 			},

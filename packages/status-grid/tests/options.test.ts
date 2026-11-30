@@ -11,8 +11,8 @@ describe('readOptions', () => {
 			paint: true,
 			resize: false,
 			sensitivity: 1,
-			sizePrefix: '',
-			sizeSuffix: '%',
+			prefix: '',
+			suffix: '%',
 			min: 0,
 			max: 100,
 			step: 1,
@@ -23,10 +23,10 @@ describe('readOptions', () => {
 	});
 
 	it('reads the range of the scale, and says percent only for a range from 0 to 100', () => {
-		expect(readOptions({ min: 50, max: 500 })).toMatchObject({ min: 50, max: 500, sizeSuffix: '' });
-		expect(readOptions({ min: 50, max: 500, sizeSuffix: ' GB' }).sizeSuffix).toBe(' GB');
-		expect(readOptions({ min: '0', max: '100' }).sizeSuffix).toBe('%');
-		expect(readOptions({ max: 1 }).sizeSuffix).toBe('');
+		expect(readOptions({ min: 50, max: 500 })).toMatchObject({ min: 50, max: 500, suffix: '' });
+		expect(readOptions({ min: 50, max: 500, suffix: ' GB' }).suffix).toBe(' GB');
+		expect(readOptions({ min: '0', max: '100' }).suffix).toBe('%');
+		expect(readOptions({ max: 1 }).suffix).toBe('');
 		expect(readOptions({ min: -40, max: 40 })).toMatchObject({ min: -40, max: 40 });
 
 		// A limit which is none is not set, each on its own, and a minimum above the maximum is the two swapped.
@@ -69,9 +69,9 @@ describe('readOptions', () => {
 	});
 
 	it('keeps the texts around a size as they were typed, and takes a blank one as not set', () => {
-		expect(readOptions({ sizePrefix: 'Load: ', sizeSuffix: ' GB' })).toMatchObject({ sizePrefix: 'Load: ', sizeSuffix: ' GB' });
-		expect(readOptions({ sizePrefix: '  ', sizeSuffix: '' })).toMatchObject({ sizePrefix: '', sizeSuffix: '%' });
-		expect(readOptions({ sizePrefix: null, sizeSuffix: 4 })).toMatchObject({ sizePrefix: '', sizeSuffix: '%' });
+		expect(readOptions({ prefix: 'Load: ', suffix: ' GB' })).toMatchObject({ prefix: 'Load: ', suffix: ' GB' });
+		expect(readOptions({ prefix: '  ', suffix: '' })).toMatchObject({ prefix: '', suffix: '%' });
+		expect(readOptions({ prefix: null, suffix: 4 })).toMatchObject({ prefix: '', suffix: '%' });
 	});
 
 	it('keeps numbers within their limits', () => {

@@ -297,6 +297,39 @@ describe('read', () => {
 		expect(refusal(value([], { shared: { a: 'ok' } }))).toBe('The shared cell "a" must be an object.');
 	});
 
+	it('holds a chain of shared cells to its length, whichever end of it is written first', () => {
+		const chain = (length: number, order: (index: number) => number) =>
+			Object.fromEntries(Array.from({ length }, (_, at) => order(at)).map((index) => [`s${index}`, index === 0 ? { color: '#111111' } : { use: `s${index - 1}` }]));
+
+		// 33 cells are a chain of 32 links, 34 of 33.
+		for (const order of [(index: number) => index, (index: number) => 33 - index]) {
+			expect(refusal({ shared: chain(34, order), cells: ['s33'] }), 'a chain of 33').toContain('in a chain of more than 32');
+		}
+
+		for (const order of [(index: number) => index, (index: number) => 32 - index]) {
+			expect(drawn({ shared: chain(33, order), cells: ['s32'] }, []).cells[0]?.fill.color, 'a chain of 32').toBe('#111111');
+		}
+	});
+
+	it('lists a choice once, however often the value names it', () => {
+		expect(drawn(value([], { choices: ['warn', 'ok', 'warn', 'ok', 'ok'] })).choices).toEqual(['warn', 'ok']);
+	});
+
+	it('refuses a value of any depth with a message, and throws nothing', () => {
+		// A list in a list, three thousand deep: its text would overflow the stack.
+		let deep: unknown = '#111111';
+		for (let level = 0; level < 3000; level++) deep = [deep];
+
+		expect(refusal(value([{ color: { type: 'solid', colors: [deep] } }]))).toBe('Cell 1: "colors" must hold hex colors or theme variables.');
+		expect(refusal(value([{ color: { type: 'split', colors: ['#111111', 7] } }]))).toBe('Cell 1: "colors" must hold hex colors or theme variables.');
+		expect(refusal(value([], { choices: [deep] }))).toBe('"choices" must be a list of names of shared cells.');
+		expect(refusal(value([], { choices: [7] }))).toBe('"choices" must be a list of names of shared cells.');
+		expect(refusal(value([deep]))).toBe('Cell 1 must be the name of a shared cell, an object or null.');
+		expect(refusal(value([{ use: deep }]))).toBe('Cell 1: "use" must be the name of a shared cell.');
+		expect(refusal(value([{ tip: deep }]))).toBe('Cell 1: "tip" must be text.');
+		expect(refusal(value([], { shared: { a: deep } }))).toBe('The shared cell "a" must be an object.');
+	});
+
 	it('refuses shared cells which use each other in a circle', () => {
 		expect(refusal(value([], { shared: { a: { use: 'b' }, b: { use: 'a' } } }))).toContain('in a circle');
 		expect(refusal(value([], { shared: { a: { use: 'a' } } }))).toContain('in a circle');
@@ -337,6 +370,15 @@ describe('assigned', () => {
 		expect(give(value(['ok']), 0, 'ok')).toBeNull();
 		expect(give(value([{ use: 'warn' }]), 0, 'warn')).toBeNull();
 		expect(give(null, 0, 'ok', PRESETS, 2)).toBeNull();
+	});
+
+	it('writes no cell which the value does not list', () => {
+		// What is drawn may be newer than what is written to: a list is never made longer.
+		const grid = drawn(value(['ok', 'ok', 'ok']));
+
+		expect(assigned(value(['ok']), grid, 2, 'down')).toBeNull();
+		expect(scaled(value(['ok']), grid, 2, 50)).toBeNull();
+		expect(assigned(value(['ok']), grid, 0, 'down')).toEqual(value(['down']));
 	});
 
 	it('gives only one of the choices', () => {
@@ -696,6 +738,22 @@ describe('scaled', () => {
 		const once = scaled(input, grid, 0, 80);
 
 		expect(scaled(once, grid, 0, 60)).toEqual({ stamp: 'kept', columns: 2, cells: [{ use: 'ok', scale: 60 }, 'ok'] });
+	});
+});
+
+describe('scaled and a scale which is taken away', () => {
+	const presets: Preset[] = [{ name: 'low', cell: { color: '#2ECDA7', scale: 90 } }];
+
+	it('counts a cell with "scale": null as at the maximum, not at the scale of its state', () => {
+		const input = value([{ use: 'low', scale: null }]);
+		const grid = drawn(input, presets);
+
+		expect(grid.cells[0]?.scale).toBe(100);
+		// The scale of the state is a change for such a cell: the cell then has no scale of its own, and is a name.
+		expect(scaled(input, grid, 0, 90)).toEqual(value(['low']));
+		expect(scaled(input, grid, 0, 80)).toEqual(value([{ use: 'low', scale: 80 }]));
+		// Where it is already, nothing is written.
+		expect(scaled(input, grid, 0, 100)).toBeNull();
 	});
 });
 

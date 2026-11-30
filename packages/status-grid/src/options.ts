@@ -27,9 +27,9 @@ export interface Options {
 	/** How much of the way from nothing to the full size a drag of `DRAG_LENGTH` pixels covers. Above 0. */
 	sensitivity: number;
 	/** The text before the size of a cell in its tooltip, as it was typed. */
-	sizePrefix: string;
+	prefix: string;
 	/** The text after it, as it was typed. A percent sign where none is set and the range is from 0 to 100. */
-	sizeSuffix: string;
+	suffix: string;
 	/**
 	 * The range the scale of every cell is in: a cell at the minimum is drawn as nothing, one at the maximum as
 	 * all of its place. The minimum is never above the maximum.
@@ -151,8 +151,8 @@ export function readOptions(raw: Record<string, unknown>): Options {
 		paint: raw['paint'] !== false,
 		resize: raw['resize'] === true,
 		sensitivity: positive(raw['sensitivity']) ?? DEFAULT_SENSITIVITY,
-		sizePrefix: affix(raw['sizePrefix']) ?? '',
-		sizeSuffix: affix(raw['sizeSuffix']) ?? (percentage ? DEFAULT_SUFFIX : ''),
+		prefix: affix(raw['prefix']) ?? '',
+		suffix: affix(raw['suffix']) ?? (percentage ? DEFAULT_SUFFIX : ''),
 		min,
 		max,
 		step: stepOf(min, max, raw['step']),
