@@ -13,7 +13,8 @@ const PRESETS: Preset[] = [
 ];
 
 const TILING: Tiling = { shape: 'square', staggered: false, size: 20, gap: 2 };
-const LOOK: Look = { tiling: TILING, columns: null, resize: false, prefix: '', suffix: '%' };
+// The user of these tests can read every collection but the one called "hidden".
+const LOOK: Look = { tiling: TILING, columns: null, resize: false, prefix: '', suffix: '%', readable: (collection) => collection !== 'hidden' };
 
 function gridOf(input: unknown, presets = PRESETS): StatusGrid {
 	const reading = read(input, presets);
@@ -135,6 +136,75 @@ describe('what a cell says', () => {
 		]);
 		expect(field(LOOK, false)(input).cells.map((cell) => cell.label)).toEqual(['', '', '']);
 		expect(field(LOOK, true)({ cells: ['ok'] }).cells[0]?.label).toBe('Cell 1 of 1: Healthy');
+	});
+});
+
+describe('the link of a cell', () => {
+	test('is offered for an address, and for an item of a collection the user can read', () => {
+		const drawn = field()({
+			cells: [
+				'ok',
+				{ use: 'ok', link: 'https://status.example.com/disks/4' },
+				{ use: 'ok', link: { collection: 'disks', id: '4' } },
+				{ use: 'ok', link: { collection: 'hidden', id: '4' } },
+				{ use: 'ok', link: { collection: 'disks', id: '+' } },
+				{ use: 'ok', link: 'slack://channel?team=T1&id=C1' },
+			],
+		});
+
+		expect(drawn.cells.map((cell) => cell.link)).toEqual([
+			null,
+			'https://status.example.com/disks/4',
+			{ collection: 'disks', id: '4' },
+			// A collection the user cannot read, and an id which names no item: the cell is a cell like any other.
+			null,
+			null,
+			'slack://channel?team=T1&id=C1',
+		]);
+	});
+
+	test('an address says where it leads, and an item does not', () => {
+		const drawn = field()({
+			cells: [
+				{ use: 'ok', link: 'https://status.example.com/disks/4?tab=health' },
+				{ use: 'ok', link: 'slack://channel?team=T1&id=C1' },
+				{ use: 'ok', link: 'mailto:oncall@example.com' },
+				{ use: 'ok', link: '/admin/content/disks/4' },
+				{ use: 'ok', link: { collection: 'disks', id: '4' } },
+				'ok',
+			],
+		});
+
+		expect(drawn.cells.map((cell) => cell.goes)).toEqual(['status.example.com', 'slack://channel', 'mailto:', '/admin/content/disks/4', null, null]);
+	});
+
+	test('a screen reader is told of it, with where an address leads', () => {
+		const drawn = field()({
+			cells: [{ use: 'ok', link: 'https://status.example.com/' }, { use: 'ok', link: { collection: 'disks', id: '4' }, scale: 50 }, 'ok'],
+		});
+
+		expect(drawn.cells.map((cell) => cell.label)).toEqual([
+			'Cell 1 of 3: Healthy, 100%, link to status.example.com',
+			'Cell 2 of 3: Healthy, 50%, link',
+			'Cell 3 of 3: Healthy, 100%',
+		]);
+	});
+
+	test('a cell with the link it had is the same object, although the link was read anew', () => {
+		const draw = field();
+		const cells = [{ use: 'ok', link: { collection: 'disks', id: '4' } }, { use: 'ok', link: 'https://status.example.com/' }, 'ok'];
+		const before = draw({ cells });
+		// The value is parsed again: its links are new objects which say the same.
+		const after = draw(JSON.parse(JSON.stringify({ cells })));
+
+		expect(after.cells[0]).toBe(before.cells[0]);
+		expect(after.cells[1]).toBe(before.cells[1]);
+
+		const moved = draw({ cells: [{ use: 'ok', link: { collection: 'disks', id: '5' } }, { use: 'ok', link: 'https://status.example.com/' }, 'ok'] });
+
+		expect(moved.cells[0]).not.toBe(before.cells[0]);
+		expect(moved.cells[0]?.link).toEqual({ collection: 'disks', id: '5' });
+		expect(moved.cells[1]).toBe(before.cells[1]);
 	});
 });
 

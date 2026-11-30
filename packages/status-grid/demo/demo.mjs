@@ -649,6 +649,18 @@ export default collection('demo_status_grid', {
 					'ok',
 				]),
 			}),
+			grid('linked', 'Cells with links', {
+				note: 'Without a brush, a click on a cell follows its link: a page in a new tab, an address which an app takes (here the mail program), and a page of the Data Studio itself. An item is linked as `{ "collection": "...", "id": "..." }` and opens in a drawer. The tooltip says where an address leads.',
+				width: 'half',
+				options: { shape: 'rounded', cellSize: 32, gap: 4, states: HEALTH },
+				brief,
+				value: value([
+					{ use: 'ok', link: 'https://directus.io/', tip: 'A page' },
+					{ use: 'warn', link: 'mailto:oncall@example.com?subject=Degraded', tip: 'A mail' },
+					{ use: 'down', link: '/admin/users', tip: 'A page of the Data Studio' },
+					'ok',
+				]),
+			}),
 			grid('broken', 'A value which is not a status grid', {
 				note: 'A value which does not follow the format is not drawn, and the notice names the place.',
 				options: { states: HEALTH },

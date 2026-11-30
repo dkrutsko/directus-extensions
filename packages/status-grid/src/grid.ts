@@ -14,6 +14,8 @@ export const MAX_SHARED = 500;
 export const MAX_TEXT_LENGTH = 200;
 /** How many shared cells may each start from the next. */
 export const MAX_SHARED_DEPTH = 32;
+/** How long the address of a link can be. */
+export const MAX_LINK_LENGTH = 2_000;
 
 /** The colour of a cell which names none: a quiet grey of the theme. */
 export const NEUTRAL = 'var(--theme--background-accent)';
@@ -34,9 +36,17 @@ export interface Fill {
 	angle: number | null;
 }
 
+/**
+ * Where a click on a cell leads. An object names an item, which opens in a drawer over the form; text is an
+ * address, which the browser opens in a new tab or hands to the app its scheme belongs to.
+ */
+export type Link = { collection: string; id: string } | string;
+
 export interface Cell {
 	fill: Fill;
 	tip: string | null;
+	/** Where a click on the cell leads. `null`: nowhere. */
+	link: Link | null;
 	/**
 	 * The colour of the place of the cell, behind the cell: it shows around a cell that is drawn smaller than its
 	 * place, and through a cell which is see-through. `null`: none.
@@ -180,6 +190,85 @@ export function cleanText(value: string): string {
 	return `${text.slice(0, MAX_TEXT_LENGTH - 3).replace(/[\ud800-\udbff]$/, '')}...`;
 }
 
+// The schemes of an address which run what they hold as a script of the page it is opened from, or as a page of its
+// own making. A link is written by one person and clicked by another: such a one would act as whoever clicks.
+const UNSAFE_SCHEMES = ['javascript:', 'data:', 'vbscript:'];
+
+// What an address without a scheme is read against, to tell that it has none. The browser reads it against the page.
+const NOWHERE = 'https://nowhere.invalid/';
+
+/** The scheme of an address, such as `https:` or `slack:`, or `null` where it is no address. One without a scheme has `https:`. */
+function schemeOf(address: string): string | null {
+	try {
+		return new URL(address, NOWHERE).protocol;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Reads a link. An object names an item, with a collection and an id which are both text, as the JSON Table of this
+ * repository has it. Text is an address of any scheme, so that an app can be reached as well as a page
+ * (`slack://...`, `mailto:...`), but for the schemes which run a script.
+ */
+function readLink(value: unknown, where: string): Link {
+	if (typeof value === 'string') {
+		const address = value.trim();
+
+		if (address === '') throw new Refusal(`${where}: "link" must be an address, or an object with "collection" and "id".`);
+		if (address.length > MAX_LINK_LENGTH) throw new Refusal(`${where}: a link can be ${MAX_LINK_LENGTH.toLocaleString('en-US')} characters at most.`);
+
+		const scheme = schemeOf(address);
+		if (scheme === null) throw new Refusal(`${where}: "${cleanText(address)}" is not an address a link can open.`);
+		if (UNSAFE_SCHEMES.includes(scheme)) throw new Refusal(`${where}: a link cannot be a "${scheme}" address.`);
+
+		return address;
+	}
+
+	if (!isRecord(value)) throw new Refusal(`${where}: "link" must be an address, or an object with "collection" and "id".`);
+
+	const { collection, id } = value;
+
+	if (typeof collection !== 'string' || collection === '' || typeof id !== 'string' || id === '') {
+		throw new Refusal(`${where}: the "collection" and the "id" of a link must each be text which is not empty.`);
+	}
+
+	return { collection, id };
+}
+
+/**
+ * Whether a link is offered: an address always, and an item where its collection can be read by the user
+ * (`readable`) and its id can name an item. The drawer takes "+" for a new item
+ * (app/src/views/private/components/overlay-item.vue:138,175 in Directus 11.17.4), and dot segments are resolved
+ * away when the item is asked for.
+ */
+export function opens(link: Link, readable: (collection: string) => boolean): boolean {
+	if (typeof link === 'string') return true;
+	if (link.id === '+' || link.id === '.' || link.id === '..') return false;
+
+	return readable(link.collection);
+}
+
+/**
+ * Where an address leads, in a few words, for the tooltip: the host of a page, the path of a page of the Data
+ * Studio itself, and the scheme of anything else, with its host where it has one. Nobody sees the address of a
+ * cell before clicking it otherwise.
+ */
+export function destination(address: string): string {
+	try {
+		const url = new URL(address, NOWHERE);
+
+		if (url.protocol === 'http:' || url.protocol === 'https:') {
+			if (url.href.startsWith(NOWHERE)) return cleanText(address).slice(0, 60);
+			return url.host;
+		}
+
+		return url.host === '' ? url.protocol : `${url.protocol}//${url.host}`;
+	} catch {
+		return '';
+	}
+}
+
 function readFill(value: unknown, where: string): Fill {
 	if (typeof value === 'string') {
 		if (!isColor(value)) throw new Refusal(`${where}: "${cleanText(value)}" is not a hex color or a theme variable.`);
@@ -231,6 +320,9 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
 		cell.background = raw['background'];
 	}
 
+	if (raw['link'] === null) cell.link = null;
+	else if (raw['link'] !== undefined) cell.link = readLink(raw['link'], where);
+
 	if (raw['tip'] === null) cell.tip = null;
 	else if (raw['tip'] !== undefined) {
 		if (typeof raw['tip'] !== 'string') throw new Refusal(`${where}: "tip" must be text.`);
@@ -279,6 +371,7 @@ const BLANK: Omit<Cell, 'state'> = {
 	fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null },
 	background: null,
 	tip: null,
+	link: null,
 	lockState: false,
 	lockScale: false,
 	scale: DEFAULT_MAX,

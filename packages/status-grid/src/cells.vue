@@ -31,6 +31,7 @@ import type { DrawnCell, Tile } from './drawing';
  *   outline around whatever the keys focus (app/src/styles/_base.scss:45 in Directus 11.17.4), by a rule which
  *   outweighs a class alone: the cells turn it off with `:focus-visible` in the selector.
  * - Where a drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal.
+ *   Over a cell with a link it is the hand, which wins: the click is what nobody would guess.
  * - Under forced colours the cells keep the colours of their states, which are what they say
  *   (`forced-color-adjust: none`); the focus ring is in the colours of the system.
  */
@@ -43,12 +44,12 @@ defineProps<{
 	flipped: string;
 	tiles: Tile[];
 	cells: DrawnCell[];
-	/** Something can be changed by hand: the cells are buttons, and one of them is in the order of the Tab key. */
+	/** Something can be done to a cell, by a change or by a link: the cells are buttons, and one of them is in the order of the Tab key. */
 	editable: boolean;
 	/** The states can be painted, and the sizes dragged. */
 	paints: boolean;
 	sizes: boolean;
-	/** There is a brush: a drag paints, and resizes nothing. */
+	/** There is a brush: a drag paints and resizes nothing, and a click paints and follows no link. */
 	brush: boolean;
 	/** The cell which is in the order of the Tab key. */
 	tabStop: number;
@@ -117,10 +118,14 @@ const TINT = 0.15;
 			</g>
 		</defs>
 
-		<template v-for="cell in cells" v-memo="[cell, cell.index === tabStop, editable, paints, sizes]">
+		<template v-for="cell in cells" v-memo="[cell, cell.index === tabStop, editable, paints, sizes, brush]">
 			<use
 				class="sg-cell"
-				:class="{ 'sg-fixed': !(paints && cell.paintable) && !(sizes && cell.resizable), 'sg-sized': sizes && cell.resizable }"
+				:class="{
+					'sg-fixed': !(paints && cell.paintable) && !(sizes && cell.resizable) && (brush || cell.link === null),
+					'sg-sized': sizes && cell.resizable,
+					'sg-linked': !brush && cell.link !== null,
+				}"
 				:href="cell.href"
 				:x="cell.x"
 				:y="cell.y"
@@ -128,7 +133,7 @@ const TINT = 0.15;
 				:tabindex="editable ? (cell.index === tabStop ? 0 : -1) : undefined"
 				:role="editable ? 'button' : undefined"
 				:aria-label="editable ? cell.label : undefined"
-				:aria-disabled="editable && !(paints && cell.paintable) && !(sizes && cell.resizable) ? 'true' : undefined"
+				:aria-disabled="editable && !(paints && cell.paintable) && !(sizes && cell.resizable) && (brush || cell.link === null) ? 'true' : undefined"
 				:style="cell.background !== null ? { fill: cell.background } : undefined"
 			/>
 			<use v-if="cell.look !== null" class="sg-look" :href="cell.look" :transform="`translate(${cell.x} ${cell.y}) scale(${cell.share})`" />
@@ -162,6 +167,10 @@ const TINT = 0.15;
 
 .sg-sizes .sg-cell.sg-sized {
 	cursor: nesw-resize;
+}
+
+.sg-cell.sg-linked {
+	cursor: pointer;
 }
 
 .sg-editable .sg-cell:not(.sg-fixed):hover,

@@ -3,8 +3,8 @@
 // draws what this file works out and nothing of its own.
 import { aligned, columnsThatFit, frame, marks, outline } from './layout';
 import type { Marks, Tiling } from './layout';
-import { paintable, resizable, seeThrough, sizeText, tally } from './grid';
-import type { Fill, StatusGrid } from './grid';
+import { destination, opens, paintable, resizable, seeThrough, sizeText, tally } from './grid';
+import type { Fill, Link, StatusGrid } from './grid';
 
 /** The outlines of the cells of a field, and what its patterns draw. */
 export interface Shapes {
@@ -77,9 +77,13 @@ export interface DrawnCell {
 	/** The colour of the place, where any of it shows. */
 	background: string | null;
 	tip: string | null;
+	/** Where a click on the cell leads, where that is offered. `null`: nowhere. */
+	link: Link | null;
+	/** Where the address of a link leads, in a few words, for the tooltip. `null`: the cell has no address. */
+	goes: string | null;
 	/** The size as its tooltip says it. `null`: the sizes of this status grid say nothing. */
 	size: string | null;
-	/** What a screen reader is told. Empty where the cells are no buttons, and nobody is told. */
+	/** What a screen reader is told, a link among it. Empty where the cells are no buttons, and nobody is told. */
 	label: string;
 	/** The brush can change its state, and a drag its size, where the field lets them. */
 	paintable: boolean;
@@ -119,11 +123,20 @@ export interface Look {
 	resize: boolean;
 	prefix: string;
 	suffix: string;
+	/** Whether the user can read a collection: a link to an item of one which they cannot is not offered. */
+	readable: (collection: string) => boolean;
 }
 
-function alike<T extends object>(one: T, other: T): boolean {
-	for (const key of Object.keys(one) as (keyof T)[]) {
-		if (one[key] !== other[key]) return false;
+/** Whether two links lead to the same place. The value is read anew with every change, so the same link is a new object each time. */
+function sameLink(one: Link | null, other: Link | null): boolean {
+	if (one === null || other === null || typeof one === 'string' || typeof other === 'string') return one === other;
+
+	return one.collection === other.collection && one.id === other.id;
+}
+
+function alike(one: DrawnCell, other: DrawnCell): boolean {
+	for (const key of Object.keys(one) as (keyof DrawnCell)[]) {
+		if (key === 'link' ? !sameLink(one.link, other.link) : one[key] !== other[key]) return false;
 	}
 
 	return true;
@@ -144,7 +157,8 @@ function alike<T extends object>(one: T, other: T): boolean {
  * - **A cell which is drawn as before is the same object,** and so is a look.
  *
  * `uid` is unique to the field on the page: it is the start of every id. `available` is the width the cells may
- * take, and `editable` whether anything can be changed by hand: only then is a cell a button with a name.
+ * take, and `editable` whether anything can be done to a cell, by a change or by a link: only then is a cell a
+ * button with a name.
  */
 export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shapes, available: number, editable: boolean) => Drawing {
 	// The number of every look which was ever drawn here, by its key. The id of a look ends in its number.
@@ -154,7 +168,7 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 	let cellsBefore = new Map<number, DrawnCell>();
 
 	return (grid, look, shapes, available, editable) => {
-		const { tiling, resize, prefix, suffix } = look;
+		const { tiling, resize, prefix, suffix, readable } = look;
 		const columns = grid.columns ?? look.columns ?? columnsThatFit(tiling, available);
 		const placed = frame(tiling, columns, grid.cells.length);
 
@@ -216,11 +230,16 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 			// the colour of its background, with the look in it.
 			const seated = !whole || background !== null;
 
+			// A link is offered where it can lead somewhere. An address says where, since a cell shows none.
+			const link = cell.link !== null && opens(cell.link, readable) ? cell.link : null;
+			const goes = typeof link === 'string' ? destination(link) || null : null;
+
 			let label = '';
 
 			if (editable) {
 				const text = cell.tip ?? cell.state;
-				label = `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}`;
+				const leads = link === null ? '' : goes === null ? ', link' : `, link to ${goes}`;
+				label = `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}${leads}`;
 			}
 
 			const fresh: DrawnCell = {
@@ -237,6 +256,8 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 				maxScale: cell.maxScale,
 				background,
 				tip: cell.tip,
+				link,
+				goes,
 				size,
 				label,
 				paintable: paintable(cell),

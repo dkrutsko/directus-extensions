@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useStores } from '@directus/extensions-sdk';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useId, watch } from 'vue';
 import StatusCells from './cells.vue';
+import LinkDrawer from './drawer.vue';
 import { drawer, shapesOf } from './drawing';
 import type { DrawnCell } from './drawing';
 import { MAX_CHOICES, neighbour, reach, wheel as wheelOf } from './layout';
-import { PAGE_STEPS, assigned, dragged, read, scaled, stepped } from './grid';
+import { PAGE_STEPS, assigned, dragged, opens, read, scaled, stepped } from './grid';
 import { canEdit, readOptions } from './options';
 
 /**
@@ -52,6 +54,11 @@ import { canEdit, readOptions } from './options';
  * release was then told to nobody (it happened over a menu of the browser, on a scroll bar, in another window);
  * when the menu of the browser is asked for with a mouse, which on a Mac is Control with a click; and when the
  * field turns read-only under it.
+ *
+ * **A cell can have a link,** which a click without a brush follows, and Enter and Space on the cell: an item
+ * opens in a drawer over the form, view-only, and an address is opened by the browser, in a new tab or by the app
+ * its scheme belongs to. With a brush a click paints, as on any cell, and the link waits. A link is followed in a
+ * field which cannot be edited too: there it is all a click does.
  *
  * **The value may change under a drag,** written by a flow, a script or another person. What they wrote stays,
  * and the drag is laid over it again: the cells it has painted, or the size it has given.
@@ -168,8 +175,32 @@ const wheels = computed(() => picks.value && (grid.value?.choices.length ?? 0) <
 // Whether a drag resizes a cell.
 const sizes = computed(() => unlocked.value && options.value.resize && (grid.value?.cells.some((cell) => cell !== null) ?? false));
 
-// Whether anything can be changed by hand: the cells are then buttons, and one of them is in the order of the Tab key.
+// Whether anything can be changed by hand.
 const editable = computed(() => picks.value || sizes.value);
+
+// useStores() is typed as Record<string, any>. Only the members used below are declared, matching
+// app/src/stores/collections.ts:225 and app/src/stores/permissions.ts:68 in Directus 11.17.4.
+interface CollectionsStore {
+	getCollection(collection: string): object | null;
+}
+
+interface PermissionsStore {
+	hasPermission(collection: string, action: 'read'): boolean;
+}
+
+const { useCollectionsStore, usePermissionsStore } = useStores();
+const collectionsStore = useCollectionsStore() as CollectionsStore;
+const permissionsStore = usePermissionsStore() as PermissionsStore;
+
+// A link to an item is only offered for a collection which exists and which the user may read.
+const readable = (collection: string): boolean => collectionsStore.getCollection(collection) !== null && permissionsStore.hasPermission(collection, 'read');
+
+// Whether a cell has a link which is offered. Such a field takes a click also where nothing can be changed.
+const follows = computed(() => grid.value?.cells.some((cell) => cell !== null && cell.link !== null && opens(cell.link, readable)) ?? false);
+
+// Whether anything can be done to a cell, by a change or by a link: the cells are then buttons, and one of them is
+// in the order of the Tab key.
+const live = computed(() => editable.value || follows.value);
 
 // What is drawn: `drawing.ts` works it out, and keeps what has not changed as the object it was.
 const shapes = computed(() => shapesOf(options.value.tiling));
@@ -180,7 +211,7 @@ const drawing = computed(() => {
 	if (!current || !ready.value) return null;
 
 	const { tiling, columns, resize, prefix, suffix } = options.value;
-	return draw(current, { tiling, columns, resize, prefix, suffix }, shapes.value, available.value, editable.value);
+	return draw(current, { tiling, columns, resize, prefix, suffix, readable }, shapes.value, available.value, live.value);
 });
 
 // What a screen reader is told about a status grid which is only a reading: how many cells, and how many in each state.
@@ -266,14 +297,17 @@ const tipText = computed(() => {
 	if (!tip.value || !cell) return null;
 	if (tip.value.sizeOnly) return cell.size;
 
-	return [cell.tip, cell.size].filter((part) => part !== null).join(' \u00b7 ') || null;
+	// An address says where it leads, behind an arrow which points out of the page.
+	const goes = cell.goes === null ? null : `\u2197 ${cell.goes}`;
+
+	return [cell.tip, cell.size, goes].filter((part) => part !== null).join(' \u00b7 ') || null;
 });
 
 function showTip(index: number, sizeOnly = false) {
 	if (tip.value?.index === index && tip.value.sizeOnly === sizeOnly) return;
 
 	const cell = options.value.tooltip ? drawing.value?.byIndex.get(index) : undefined;
-	const speaks = cell !== undefined && (cell.size !== null || (!sizeOnly && cell.tip !== null));
+	const speaks = cell !== undefined && (cell.size !== null || (!sizeOnly && (cell.tip !== null || cell.goes !== null)));
 	const place = speaks ? placeOf(index) : null;
 	if (!place) {
 		tip.value = null;
@@ -309,6 +343,31 @@ function showTip(index: number, sizeOnly = false) {
 
 function hideTip() {
 	tip.value = null;
+}
+
+// The drawer which a link to an item opens. Which item is open is its state (drawer.vue), not this component's.
+const itemDrawer = ref<InstanceType<typeof LinkDrawer> | null>(null);
+
+/** Whether a click on a cell would follow a link: the cell has one which is offered. With a brush a click paints. */
+function linked(index: number): boolean {
+	return (drawing.value?.byIndex.get(index)?.link ?? null) !== null;
+}
+
+/**
+ * What a click, Enter or Space does to a cell with a link, without a brush: an item opens in the drawer, and an
+ * address is handed to the browser. Every address is opened as a new tab, also one which belongs to an app
+ * (`slack://...`, `mailto:...`): the browser hands such a one on and leaves no tab behind, while opened in this
+ * window it would ask the page whether it may be left, which a form with unsaved changes answers with a warning.
+ * The new tab gets no hold of this one (`noopener`) and is not told where it came from (`noreferrer`).
+ */
+function follow(index: number) {
+	const link = drawing.value?.byIndex.get(index)?.link ?? null;
+	if (link === null) return;
+
+	hideTip();
+
+	if (typeof link === 'string') window.open(link, '_blank', 'noopener,noreferrer');
+	else itemDrawer.value?.open(link);
 }
 
 /** What a click, Enter or Space does to a cell with a brush: it gives the cell the state of the brush. */
@@ -634,7 +693,7 @@ function seize() {
 
 function onDown(event: PointerEvent) {
 	const drawn = drawing.value;
-	if (!drawn || !editable.value || event.button !== 0 || press || open.value) return;
+	if (!drawn || !live.value || event.button !== 0 || press || open.value) return;
 
 	const index = indexOf(event.target);
 	const cell = index === null ? undefined : drawn.byIndex.get(index);
@@ -783,7 +842,12 @@ function onUp(event: PointerEvent) {
 	const ended = press;
 	endPress();
 
-	if (ended.mode === 'paint' && !ended.moved && ended.origin !== null && cellAt(event.clientX, event.clientY) === ended.origin) act(ended.origin);
+	// A press which has not moved and ends on the cell it began on is a click: with a brush it paints, and without
+	// one it follows the link of the cell, where it has one.
+	if (!ended.moved && !ended.seized && ended.origin !== null && cellAt(event.clientX, event.clientY) === ended.origin) {
+		if (ended.mode === 'paint') act(ended.origin);
+		else if (ended.ink === null) follow(ended.origin);
+	}
 
 	// After a drag the tooltip is that of the cell the pointer was let go on, if it is on one.
 	if (ended.seized) {
@@ -806,14 +870,15 @@ function onLeave() {
 	if (!press) hideTip();
 }
 
-// A click without a pointer, as a screen reader sends it: it paints with the brush, or without one opens the
-// wheel. A click of a pointer was dealt with when it was let go.
+// A click without a pointer, as a screen reader sends it: it paints with the brush, or without one follows the
+// link of the cell, or opens the wheel. A click of a pointer was dealt with when it was let go.
 function onClick(event: MouseEvent) {
 	const index = indexOf(event.target);
-	if (index === null || event.detail !== 0 || !editable.value) return;
+	if (index === null || event.detail !== 0 || !live.value) return;
 
 	active.value = index;
 	if (brush.value !== null) act(index);
+	else if (linked(index)) follow(index);
 	else openAt(index);
 }
 
@@ -838,12 +903,14 @@ function onMenu(event: MouseEvent) {
 function onKey(event: KeyboardEvent) {
 	const index = indexOf(event.target);
 	const drawn = drawing.value;
-	if (index === null || !drawn || !editable.value) return;
+	if (index === null || !drawn || !live.value) return;
 
-	// Enter and Space paint with the brush. Without one they open the wheel, where one is picked.
+	// Enter and Space paint with the brush. Without one they follow the link of the cell, and on a cell without
+	// one they open the wheel, where a brush is picked. Alt with the Down key opens the wheel on any cell.
 	if (event.key === 'Enter' || event.key === ' ') {
 		event.preventDefault();
 		if (brush.value !== null) act(index);
+		else if (linked(index)) follow(index);
 		else openAt(index);
 		return;
 	}
@@ -1053,13 +1120,13 @@ onBeforeUnmount(() => {
 						:flipped="shapes.flipped"
 						:tiles="drawing.tiles"
 						:cells="drawing.cells"
-						:editable="editable"
+						:editable="live"
 						:paints="picks"
 						:sizes="sizes"
 						:brush="brush !== null"
 						:tab-stop="tabStop"
 						:ringed="ringed"
-						:label="editable ? fieldName : summary"
+						:label="live ? fieldName : summary"
 						@click="onClick"
 						@keydown="onKey"
 						@focusin="onFocusIn"
@@ -1163,6 +1230,8 @@ onBeforeUnmount(() => {
 						v-text="tipText"
 					/>
 				</Teleport>
+
+				<LinkDrawer ref="itemDrawer" />
 			</template>
 		</div>
 	</div>

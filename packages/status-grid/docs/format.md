@@ -44,6 +44,7 @@ An entry of `cells` is one of three things:
   | `color` | string or object | The [colour](#colours) of the cell, or a pattern of one colour or two. |
   | `background` | string | The [colour](#colours) of the cell's place, behind the cell: it shows around a cell that is drawn smaller than its place, and through a see-through one. See [the background of a cell](#the-background-of-a-cell). |
   | `tip` | string | The tooltip, and what a screen reader calls the cell. In a shared cell it is also the label in the legend. |
+  | `link` | string or object | Where a click on the cell leads: an address, or an item of a collection. See [Links](#links). |
   | `lockState` | boolean | `true`: the brush leaves the state of the cell alone. Its size can still be changed. |
   | `lockScale` | boolean | `true`: a drag and the keys leave the size of the cell alone. Its state can still be painted. |
   | `scale` | number | The size of the cell, in the numbers of the field: its minimum is nothing, its maximum all of the place, which is the default. With the field's own range, from 0 to 100, `50` is half its width. The cell shrinks around its centre and its place stays where it is. In a shared cell it is the scale of every cell of that state which sets none of its own. See [the scale of a cell](#the-scale-of-a-cell). |
@@ -57,6 +58,34 @@ A field set to `null` takes away what the shared cell had. Fields the format doe
 **Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. The brush replaces that name with its own, by a click or a drag, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and the brush leaves it alone. A state which is reserved, or not among the `choices`, can only be written: nobody can give it to a cell by hand. A cell which is in such a state can still be painted over with another one. Where the field lets cells be resized, a drag writes the `scale` of any cell, written out or not.
 
 **Locks.** `lockState` keeps the state of a cell from the brush, and `lockScale` keeps its size from a drag and from the keys. They are apart: set both for a cell nothing changes by hand. Both are `false` unless they are set, and each must be `true` or `false`. In a shared cell a lock holds for every cell of that state which does not set its own, so `"sold": { "lockState": true }` makes every sold seat keep its state.
+
+## Links
+
+A cell can have a `link`, which a click on the cell follows. It takes one of two forms.
+
+**An item** of a collection, written as the [JSON Table](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-table/docs/format.md#links) of this repository writes it:
+
+```json
+{ "use": "down", "link": { "collection": "disks", "id": "4" } }
+```
+
+The `id` is always a string, also for a numeric key. The item opens in a side drawer over the form, the way a related item opens from a relational field. The drawer is view-only, whatever the user's permissions.
+
+**An address,** as text:
+
+```json
+{ "use": "down", "link": "https://status.example.com/disks/4" }
+```
+
+It is opened in a new tab. **An address can have any scheme,** so a link can lead into an app as well as to a page: `slack://channel?team=T1&id=C1`, `mailto:oncall@example.com`, `tel:+15550100`. The browser hands such an address to the app its scheme belongs to, usually after asking; where no app has that scheme, nothing happens. An address without a scheme is one of the Data Studio itself, read against the page the form is on: `/admin/content/disks/4`.
+
+- **Three schemes are rejected:** `javascript:`, `data:` and `vbscript:`. Such an address is no place to go to: it is a script, which would run as whoever clicks the cell.
+- **A click follows the link while there is no brush,** and so do Enter and Space on the cell. With a brush a click paints, as on any cell: put the brush away to follow a link. A drag from a cell still resizes it where that is on, and only a press which does not move is a click.
+- **A link is followed in a read-only field too.** There it is all a click does.
+- **A link to an item is only offered when its collection exists and the user may read it.** Otherwise the cell is a cell like any other. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens a drawer with the notice of Directus.
+- **The tooltip says where an address leads,** after an arrow: the host of a page (`↗ status.example.com`), the path of a page of the Data Studio, or the scheme of anything else (`↗ slack://channel`). A cell shows no address of its own, and whoever clicks it did not write it.
+- **It is handed down like every other field of a cell.** A shared cell can have a link, which every cell of that state then has, and a cell takes it away with `null`.
+- The legend and the selection wheel follow no link: an entry there stands for a state, not for a cell.
 
 ## Colours
 
@@ -209,9 +238,10 @@ A value may be written while the form is open and someone drags over the cells. 
 | Shared cells which each `use` the next | 32 |
 | States the selection wheel shows | 60. With more to pick from there is no wheel, and the legend picks the brush. |
 | The text of a tooltip (`tip`) | 200 characters. A longer one is cut and ends in three dots. |
+| The address of a `link` | 2,000 characters |
 | A colour | 80 characters |
 
-In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. A value over one of the first four limits is rejected. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
+In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. A value over one of the first four limits is rejected, and so is an address which is too long. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
 
 ## When a value is rejected
 
@@ -239,6 +269,11 @@ A value which does not follow this page is not drawn. The field shows a notice w
 | `…: "angle" must be a number of degrees.` | |
 | `…: "background" must be a hex color or a theme variable.` | |
 | `…: "tip" must be text.` | |
+| `…: "link" must be an address, or an object with "collection" and "id".` | A link is a number, a list or text without a character in it. |
+| `…: the "collection" and the "id" of a link must each be text which is not empty.` | Also for an `id` which is a number: write `"4"`. |
+| `…: a link cannot be a "javascript:" address.` | Also for `data:` and `vbscript:`. |
+| `…: "https://" is not an address a link can open.` | The text names a scheme and nothing a browser could go to. |
+| `…: a link can be 2,000 characters at most.` | |
 | `…: "scale" must be a number.` | Also for `minScale` and `maxScale`. Text which holds a number is not one. |
 | `"choices" must be a list of names of shared cells.` | `choices` is no list, or an entry of it is not text. |
 | `"columns" must be a whole number from 1 to 1000.` | |

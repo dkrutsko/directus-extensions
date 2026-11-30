@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
 	MAX_CELLS,
+	MAX_LINK_LENGTH,
+	destination,
+	opens,
 	NEUTRAL,
 	assigned,
 	cleanText,
@@ -123,6 +126,7 @@ describe('read', () => {
 			fill: { pattern: 'solid', color: '#2ECDA7', accent: null, angle: null },
 			background: null,
 			tip: 'Healthy',
+			link: null,
 			state: 'ok',
 			lockState: false,
 			lockScale: false,
@@ -168,6 +172,7 @@ describe('read', () => {
 			fill: { pattern: 'split', color: '#111', accent: '#222', angle: null },
 			background: null,
 			tip: 'Own',
+			link: null,
 			state: null,
 			lockState: false,
 			lockScale: false,
@@ -220,6 +225,7 @@ describe('read', () => {
 			fill: { pattern: 'solid', color: '#111111', accent: null, angle: null },
 			background: null,
 			tip: 'Lost',
+			link: null,
 			state: 'lost',
 			lockState: false,
 			lockScale: false,
@@ -474,6 +480,136 @@ describe('read', () => {
 	test('does not take a name from the prototype of an object for a shared cell', () => {
 		expect(refusal(value(['constructor']), [])).toBe('Cell 1: there is no shared cell "constructor".');
 		expect(refusal(value(['__proto__']), [])).toBe('Cell 1: there is no shared cell "__proto__".');
+	});
+});
+
+describe('the link of a cell', () => {
+	const linkOf = (link: unknown) => drawn(value([{ use: 'ok', link }])).cells[0]?.link;
+	const refused = (link: unknown) => refusal(value([{ use: 'ok', link }]));
+
+	test('is an item, by its collection and its id, both as text', () => {
+		expect(linkOf({ collection: 'disks', id: '4' })).toEqual({ collection: 'disks', id: '4' });
+		// What else the object holds is not kept.
+		expect(linkOf({ collection: 'disks', id: '4', extra: true })).toEqual({ collection: 'disks', id: '4' });
+
+		const message = 'Cell 1: the "collection" and the "id" of a link must each be text which is not empty.';
+		for (const link of [
+			{ collection: 'disks', id: 4 },
+			{ collection: 'disks' },
+			{ id: '4' },
+			{ collection: '', id: '4' },
+			{ collection: 'disks', id: '' },
+			{},
+		]) {
+			expect(refused(link), JSON.stringify(link)).toBe(message);
+		}
+	});
+
+	test('or an address of any scheme, so that an app can be reached as well as a page', () => {
+		const addresses = [
+			'https://status.example.com/disks/4?tab=health#top',
+			'http://localhost:8055/admin',
+			'slack://channel?team=T1&id=C1',
+			'mailto:oncall@example.com?subject=Disk%204',
+			'tel:+15550100',
+			'vscode://file/etc/hosts',
+			'zoommtg://example.zoom.us/join?confno=1',
+			// Without a scheme it is an address of the Data Studio itself, which the browser reads against the page.
+			'/admin/content/disks/4',
+			'disks/4',
+		];
+
+		for (const address of addresses) expect(linkOf(address), address).toBe(address);
+		expect(linkOf('  https://status.example.com/  ')).toBe('https://status.example.com/');
+	});
+
+	test('but not one which runs a script as whoever clicks it, however it is written', () => {
+		const scripts = [
+			'javascript:alert(1)',
+			'JavaScript:alert(1)',
+			'  javascript:alert(1)',
+			'java\tscript:alert(1)',
+			'java\nscript:alert(1)',
+			'javascript://example.com/%0Aalert(1)',
+		];
+
+		for (const address of scripts) expect(refused(address), JSON.stringify(address)).toBe('Cell 1: a link cannot be a "javascript:" address.');
+		expect(refused('data:text/html,<script>alert(1)</script>')).toBe('Cell 1: a link cannot be a "data:" address.');
+		expect(refused('vbscript:msgbox(1)')).toBe('Cell 1: a link cannot be a "vbscript:" address.');
+	});
+
+	test('and nothing else', () => {
+		const message = 'Cell 1: "link" must be an address, or an object with "collection" and "id".';
+
+		for (const link of [7, true, ['https://example.com/'], '', '   ']) expect(refused(link), JSON.stringify(link)).toBe(message);
+		expect(refused('https://')).toBe('Cell 1: "https://" is not an address a link can open.');
+		expect(refused(`https://example.com/${'a'.repeat(MAX_LINK_LENGTH)}`)).toBe('Cell 1: a link can be 2,000 characters at most.');
+	});
+
+	test('is handed down by a shared cell, and taken away with null', () => {
+		const shared = { disk: { use: 'ok', link: 'https://status.example.com/disks' } };
+		const grid = drawn(value(['disk', { use: 'disk', link: { collection: 'disks', id: '4' } }, { use: 'disk', link: null }, 'ok'], { shared }));
+
+		expect(grid.cells.map((cell) => cell?.link)).toEqual(['https://status.example.com/disks', { collection: 'disks', id: '4' }, null, null]);
+		expect(refusal(value([], { shared: { disk: { link: 7 } } }))).toBe(
+			'The shared cell "disk": "link" must be an address, or an object with "collection" and "id".',
+		);
+	});
+
+	test('is kept by the brush and by a resize', () => {
+		const input = value([
+			{ use: 'ok', link: { collection: 'disks', id: '4' } },
+			{ use: 'ok', link: 'slack://channel?id=C1' },
+		]);
+		const grid = drawn(input);
+
+		expect(assigned(input, grid, 0, 'down')).toEqual(
+			value([
+				{ use: 'down', link: { collection: 'disks', id: '4' } },
+				{ use: 'ok', link: 'slack://channel?id=C1' },
+			]),
+		);
+		expect(scaled(input, grid, 1, 40)).toEqual(
+			value([
+				{ use: 'ok', link: { collection: 'disks', id: '4' } },
+				{ use: 'ok', link: 'slack://channel?id=C1', scale: 40 },
+			]),
+		);
+	});
+});
+
+describe('opens', () => {
+	const readable = (collection: string) => collection === 'disks';
+
+	test('an address always, and an item of a collection the user can read', () => {
+		expect(opens('slack://channel', readable)).toBe(true);
+		expect(opens({ collection: 'disks', id: '4' }, readable)).toBe(true);
+		expect(opens({ collection: 'secrets', id: '4' }, readable)).toBe(false);
+	});
+
+	test('no item whose id names none: the drawer would take a plus for a new item', () => {
+		for (const id of ['+', '.', '..']) expect(opens({ collection: 'disks', id }, readable), id).toBe(false);
+	});
+});
+
+describe('destination', () => {
+	test('is the host of a page, the path of a page of the Data Studio, and the scheme of anything else', () => {
+		const leads: [string, string][] = [
+			['https://status.example.com/disks/4?tab=health', 'status.example.com'],
+			['http://localhost:8055/admin', 'localhost:8055'],
+			['slack://channel?team=T1&id=C1', 'slack://channel'],
+			['mailto:oncall@example.com', 'mailto:'],
+			['tel:+15550100', 'tel:'],
+			['/admin/content/disks/4', '/admin/content/disks/4'],
+			['disks/4', 'disks/4'],
+		];
+
+		for (const [address, text] of leads) expect(destination(address), address).toBe(text);
+	});
+
+	test('a long path is cut, and what is no address leads nowhere', () => {
+		expect(destination(`/admin/${'a'.repeat(100)}`)).toHaveLength(60);
+		expect(destination('https://')).toBe('');
 	});
 });
 

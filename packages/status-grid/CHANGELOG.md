@@ -8,6 +8,7 @@
 - States are set in the field, in the value, or both, and one which is reserved is never offered for painting. A legend lists them with the number of cells in each.
 - Painting: a right click or a long press opens a selection wheel where a state is picked as the brush; a click then gives it to a cell and a drag paints with it. The legend picks the brush too, and alone where there are more than 60 states to pick from.
 - Sizes: the scale of a cell is a number in a range of the field (Minimum Value, Maximum Value and Step, as the Meter of this repository has them), drawn as the size of the cell within its place, with limits which a state and a cell can set and a background for the place. Where the option is on, a drag and the keys change it.
+- A cell can have a link, which a click without a brush follows: an item of a collection opens in a view-only drawer over the form, as in the JSON Table of this repository, and an address of any scheme but those which run a script opens in a new tab or in the app it belongs to.
 - A cell can lock its state, its size or both, bring a tooltip of its own, and be left out as an empty place. The tooltip says the text of a cell and its size, with a prefix and a suffix, and can be turned off.
 - The value is described in `docs/format.md`. One which does not follow it is not drawn, and the field shows the first problem found.
 - A status grid can have 10,000 cells, 500 states and 60 states in the wheel. Up to about 2,500 cells it follows the pointer without delay; the README says what to expect beyond.
