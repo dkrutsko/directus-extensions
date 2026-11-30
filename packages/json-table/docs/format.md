@@ -119,7 +119,7 @@ The link is only offered when the collection exists and the user may read it. Ot
 **An address,** as text: `"https://status.example.com/disks/4"`. The text of the cell becomes a link of the page, which the browser opens in a new tab, and which can be copied or opened in the background as any link can.
 
 - **An address can have any scheme,** so a link can lead into an app as well as to a page: `slack://channel?team=T1&id=C1`, `mailto:oncall@example.com`, `tel:+15550100`. The browser hands such an address to the app its scheme belongs to, usually after asking; where no app has that scheme, nothing happens.
-- **An address without a scheme is one of the Data Studio itself,** read against the page the table is on: `/admin/content/people/42`.
+- **An address without a scheme is one of the Data Studio itself:** `/admin/content/people/42`. One which does not begin with a slash is read against the address of the Data Studio, which ends in `/admin/`, and not against the page the table is on: `content/people/42` is the same page.
 - **Three schemes are rejected:** `javascript:`, `data:` and `vbscript:`. Such an address is no place to go to: it is a script, which would run as whoever clicks the cell.
 - An address is offered to every user: there is no collection to ask about. It can be 2,000 characters long.
 
