@@ -27,9 +27,9 @@ A field without a status grid holds `null`. Any other value is the status grid i
 | `cells` | Required. A list with one entry per place, from left to right and from the top down. |
 | `shared` | Optional. An object of cells by name: the states. See [Shared cells](#shared-cells). |
 | `columns` | Optional. The number of cells in a row, from 1 to 1,000. Without it the field's option decides, and without that the width of the form. |
-| `choices` | Optional. A list of names of shared cells: the states the selection wheel offers as the brush, in its order. Without it, every shared cell. A [reserved](#shared-cells) one is never offered, whether it is named here or not. |
+| `choices` | Optional. A list of names of shared cells: the states the selection wheel offers as the brush, in its order. Without it, every shared cell. A name which is listed twice is offered once, where it comes first. A [reserved](#shared-cells) one is never offered, whether it is named here or not. |
 
-A status grid can have 10,000 cells. Any other field next to these is ignored and kept when a change by hand writes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
+Any other field next to these is ignored and kept when a change by hand writes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
 
 ## Cells
 
@@ -56,14 +56,14 @@ A field set to `null` takes away what the shared cell had. Fields the format doe
 
 **Which cells can be changed by hand.** A cell has a state when it names a shared cell, as a string or with `use`. The brush replaces that name with its own, by a click or a drag, and an object keeps its other fields. A cell without `use` is written out: it is drawn, and the brush leaves it alone. A state which is reserved, or not among the `choices`, can only be written: nobody can give it to a cell by hand. A cell which is in such a state can still be painted over with another one. Where the field lets cells be resized, a drag writes the `scale` of any cell, written out or not.
 
-**Locks.** `lockState` keeps the state of a cell from the brush, and `lockScale` keeps its size from a drag and from the keys. They are apart: set both for a cell nothing changes by hand. Both are `false` unless they are set, and each must be `true` or `false`. In a shared cell a lock holds for every cell of that state which does not set its own, so `"sold": { "lockState": true }` makes every sold seat keep its state. There is no `locked`: an earlier draft had it for both at once, and it is ignored now, as every field the format does not know.
+**Locks.** `lockState` keeps the state of a cell from the brush, and `lockScale` keeps its size from a drag and from the keys. They are apart: set both for a cell nothing changes by hand. Both are `false` unless they are set, and each must be `true` or `false`. In a shared cell a lock holds for every cell of that state which does not set its own, so `"sold": { "lockState": true }` makes every sold seat keep its state.
 
 ## Colours
 
 A colour takes one of two forms, and nothing else:
 
 - **A hex colour:** `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`. It is the same colour in the light and the dark theme, so check both.
-- **A theme variable** of the Data Studio, written `var(--theme--name)`, such as `var(--theme--primary)`, `var(--theme--success)`, `var(--theme--warning)`, `var(--theme--danger)` or `var(--theme--foreground-subdued)`. It follows the theme.
+- **A theme variable** of the Data Studio, written `var(--theme--name)`, such as `var(--theme--primary)`, `var(--theme--success)`, `var(--theme--warning)`, `var(--theme--danger)` or `var(--theme--foreground-subdued)`. It follows the theme. The name is lower-case letters and digits, in parts joined by one dash or two, and the whole is 80 characters at most.
 
 A colour name (`red`), `rgb()` and a `var()` with a fallback are rejected, and the status grid is then not drawn. A cell without a colour is a quiet grey of the theme.
 
@@ -135,7 +135,7 @@ So every shape but the triangle has four: flat, upright and two which lean.
 
 ## The scale of a cell
 
-`scale` is the size of a cell as a number, in the numbers of the field. The field's options name a **Minimum** and a **Maximum**, which are 0 and 100 unless they are set: a cell at the minimum is drawn as nothing, a cell at the maximum fills its place, and a cell in between is drawn by its share of the way. So in a field from 0 to 100 the scale is a percentage, and in a field from 50 to 500 a cell at 275 is drawn at half its size.
+`scale` is the size of a cell as a number, in the numbers of the field. The field's options name a **Minimum Value** and a **Maximum Value**, which are 0 and 100 unless they are set: a cell at the minimum is drawn as nothing, a cell at the maximum fills its place, and a cell in between is drawn by its share of the way. So in a field from 0 to 100 the scale is a percentage, and in a field from 50 to 500 a cell at 275 is drawn at half its size.
 
 - **A cell without a `scale` has the maximum,** which is the full size. Most cells have none.
 - **Any number can be written.** One outside the range is drawn, and shown, at the end of the range. The value keeps what was written.
@@ -150,6 +150,7 @@ A value does not say what range it is in: the field does. The same `"scale": 50`
 
 - **A cell is drawn within its limits.** A scale below the least is drawn at the least, and one above the most at the most; the value keeps what was written. A cell without a `scale` is at its most.
 - **A drag stops at them,** and so do the keys. A limit can always be reached, also where no step is on it. A cell whose least is its most cannot be resized.
+- **`"scale": null` takes away the scale which was handed down,** as `null` does for every field: the cell is then at the maximum of the field, not at the scale of its state.
 - **They are handed down like every other field of a cell,** each on its own, and each step can set another or take one away with `null`, which makes it the end of the field's range again: a row of **States**, then a shared cell of the value, then the cell.
 - A limit beyond the range of the field is the end of the range. Where the least comes out above the most, the most counts for both, and the cell is held at it.
 
@@ -185,17 +186,60 @@ A value's shared cell replaces the field's state of the same name as a whole, as
 
 - **The field has shared cells too:** its **States** option. The value's `shared` is laid over them by name. A name which both have is the value's, as a whole: none of the field's settings for it are kept, so a value which redefines a reserved state says `reserved` again where it should stay so. A name only the value has is added after the field's. So a value can name the field's states without defining any, change one for this item, or bring all of its own.
 - **A shared cell can be reserved:** `"reserved": true` makes it a state which only a writer gives. The selection wheel and the legend do not offer it as the brush, and `choices` cannot bring it back. It is still drawn, listed in the legend and counted. The field's **States** option has it as **Reserved**. Only a shared cell reads this field: in an entry of `cells` it is ignored.
-- A shared cell can `use` another one, and its own fields win, field by field, `reserved` among them. A chain which leads back to itself is rejected, and so is one of more than 32.
+- A shared cell can `use` another one, and its own fields win, field by field, `reserved` among them. A chain which leads back to itself is rejected, and so is one of more than 32, in whatever order the shared cells are written.
 - A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not.
 - The order of the states is the order they are written in: the field's first. JSON keeps the order of an object's keys, except that names which are whole numbers (`"1"`, `"2"`) sort first in JavaScript: use `choices` when the order matters and the names are numbers.
 
 ## What a change by hand writes
 
-The value as it was, with the one cell changed (a drag which paints changes one cell after the other). The brush is not in the value: it belongs to the form which is open. `shared`, `columns`, `choices`, the fields the format does not know and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "cells": [...] }` with every cell by the name of its state.
+The value as it was, with the one cell changed (a drag which paints changes one cell after the other). The brush is not in the value: it belongs to the form which is open. `shared`, `columns`, `choices`, the fields the format does not know and every other cell are kept as written. A field which held `null` and drew the cells of its options gets `{ "cells": [...] }` with every cell by the name of its state. A list is never made longer: only a cell which the value lists is written.
+
+A value may be written while the form is open and someone drags over the cells. What was written stays, and the drag is laid over it: the cells it has painted, or the size it has given the one cell. Where both have changed the same cell, the drag wins.
 
 - **The brush** writes the name of its state: over a string, or into the `use` of an object.
-- **A resize** writes `scale` on a step of the field, as a plain number: 0.3, not 0.30000000000000004. A cell which was a string becomes `{ "use": "ok", "scale": 50 }`. A scale which is what the cell would have anyway (that of its state, or the maximum) is not written: the field is taken out, and a cell which then holds nothing but `use` is a string again.
+- **A resize** writes `scale` on a step of the field, as a plain number: 0.3, not 0.30000000000000004. A cell which was a string becomes `{ "use": "ok", "scale": 50 }`. A scale which is what the cell would have anyway (that of its state, or the maximum) is not written: the field is taken out, `null` too, and a cell which then holds nothing but `use` is a string again.
+
+## Limits
+
+| What | At most |
+|---|---|
+| Cells | 10,000 |
+| Cells in a row (`columns`) | 1,000 |
+| Shared cells, those of the field's options among them | 500 |
+| Shared cells which each `use` the next | 32 |
+| States the selection wheel shows | 60. With more to pick from there is no wheel, and the legend picks the brush. |
+| The text of a tooltip (`tip`) | 200 characters. A longer one is cut and ends in three dots. |
+| A colour | 80 characters |
+
+In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. A value over one of the first four limits is rejected. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
 
 ## When a value is rejected
 
-A value which does not follow this page is not drawn. The field shows a notice which names the place, such as `Cell 12: there is no shared cell "ook".`
+A value which does not follow this page is not drawn. The field shows a notice with the first thing it found, which names the place: `Cell 12` counts from 1, and a shared cell is named, as in `The shared cell "ook"`. The form stays whole whatever the value holds.
+
+| The notice | What it means |
+|---|---|
+| `The value is not valid JSON.` | The field holds text which is no JSON. |
+| `The value must be an object which holds "cells".` | The value is a list, a number or text. |
+| `"cells" must be a list.` | `cells` is missing or something else. |
+| `There can be 10,000 cells at most.` | |
+| `Cell 3 must be the name of a shared cell, an object or null.` | An entry of `cells` is a number, a boolean or a list. |
+| `Cell 3: there is no shared cell "ook".` | A cell, a shared cell or `choices` names a state which neither the field nor the value defines. |
+| `Cell 3: "use" must be the name of a shared cell.` | `use` is not text. |
+| `"shared" must be an object of cells by name.` | |
+| `The shared cell "ok" must be an object.` | |
+| `There can be 500 shared cells at most.` | |
+| `…: the shared cells use each other in a circle, or in a chain of more than 32.` | |
+| `…: "reserved" must be true or false.` | Also for `lockState` and `lockScale`. |
+| `…: "red" is not a hex color or a theme variable.` | A colour of `color`. |
+| `…: "color" must be a color or an object with "type" and "colors".` | |
+| `…: the "type" of a color must be one of solid, split, dot, stripes, checker, hollow.` | |
+| `…: "stripes" needs one color or two in "colors".` | `colors` is missing, empty or longer than two. |
+| `…: "colors" must hold hex colors or theme variables.` | An entry of `colors` is not text. |
+| `…: "angle" must be a number of degrees.` | |
+| `…: "background" must be a hex color or a theme variable.` | |
+| `…: "tip" must be text.` | |
+| `…: "scale" must be a number.` | Also for `minScale` and `maxScale`. Text which holds a number is not one. |
+| `"choices" must be a list of names of shared cells.` | `choices` is no list, or an entry of it is not text. |
+| `"columns" must be a whole number from 1 to 1000.` | |
+| `The value could not be read.` | Something went wrong which this page does not foresee. Please report it. |

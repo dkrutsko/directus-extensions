@@ -38,8 +38,9 @@ const ROOT3 = Math.sqrt(3);
 
 /**
  * How the cells of a shape repeat: the step along a row, the step from one row to the next, how far every second
- * row is shifted along (`shift`), and how far every second column is moved down (`drop`). The steps are those of a tiling whose tiles are `gap` apart on every side, so the gap is
- * the same between any two neighbours: beside, above and across a corner.
+ * row is shifted along (`shift`), and how far every second column is moved down (`drop`). The steps are those of
+ * a tiling whose tiles are `gap` apart on every side, so the gap is the same between any two neighbours: beside,
+ * above and across a corner.
  *
  * - Squares and circles in straight columns step by their width and the gap, both ways.
  * - Staggered squares are laid like bricks. Staggered circles and hexagons are packed like a honeycomb, whose rows

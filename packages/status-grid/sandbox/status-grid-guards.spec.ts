@@ -15,7 +15,11 @@ const STATES = [
 ];
 
 // Sixty-one states: one more than the wheel shows.
-const CROWD = Array.from({ length: 61 }, (_, index) => ({ name: `n${index + 1}`, label: `Number ${index + 1}`, color: index % 2 === 0 ? '#2ECDA7' : '#6644FF' }));
+const CROWD = Array.from({ length: 61 }, (_, index) => ({
+	name: `n${index + 1}`,
+	label: `Number ${index + 1}`,
+	color: index % 2 === 0 ? '#2ECDA7' : '#6644FF',
+}));
 
 const grid = (field: string, options: object, meta: object = {}) => ({
 	field,
@@ -100,10 +104,15 @@ async function send(page: Page, name: string, index: number, events: ('down' | '
 			let kept = false;
 
 			for (const event of events) {
-				if (event === 'down') target.dispatchEvent(new PointerEvent('pointerdown', { ...where, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }));
-				if (event === 'control-down') target.dispatchEvent(new PointerEvent('pointerdown', { ...where, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, ctrlKey: true }));
+				if (event === 'down')
+					target.dispatchEvent(new PointerEvent('pointerdown', { ...where, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }));
+				if (event === 'control-down')
+					target.dispatchEvent(
+						new PointerEvent('pointerdown', { ...where, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, ctrlKey: true }),
+					);
 				if (event === 'menu') kept = !target.dispatchEvent(new MouseEvent('contextmenu', { ...where, button: 0, ctrlKey: true }));
-				if (event === 'up') window.dispatchEvent(new PointerEvent('pointerup', { ...where, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 0 }));
+				if (event === 'up')
+					window.dispatchEvent(new PointerEvent('pointerup', { ...where, pointerId: 1, pointerType: 'mouse', button: 0, buttons: 0 }));
 			}
 
 			return kept;
@@ -122,7 +131,24 @@ test('the settings of a field show the options which count, by the names of the 
 
 	// Squares, no resizing: the staggering is offered, the sensitivity and the step are not.
 	await settings('press');
-	for (const name of ['shape', 'staggered', 'cellSize', 'gap', 'columns', 'cellCount', 'states', 'legend', 'tooltip', 'prefix', 'suffix', 'background', 'paint', 'resize', 'min', 'max']) {
+	for (const name of [
+		'shape',
+		'staggered',
+		'cellSize',
+		'gap',
+		'columns',
+		'cellCount',
+		'states',
+		'legend',
+		'tooltip',
+		'prefix',
+		'suffix',
+		'background',
+		'paint',
+		'resize',
+		'min',
+		'max',
+	]) {
 		await expect(option(name), name).toBeVisible();
 	}
 	await expect(option('sensitivity')).toBeHidden();
@@ -208,7 +234,12 @@ test('in the dark theme the cells keep the colours of their states, and what is 
 				return getComputedStyle(document.querySelector(`${used} path`)!).fill;
 			};
 
-			return { state: fill(0), neutral: fill(1), box: getComputedStyle(root).backgroundColor, text: getComputedStyle(root.querySelector('.sg-legend')!).color };
+			return {
+				state: fill(0),
+				neutral: fill(1),
+				box: getComputedStyle(root).backgroundColor,
+				text: getComputedStyle(root.querySelector('.sg-legend')!).color,
+			};
 		});
 
 	const light = await look();
@@ -227,7 +258,11 @@ test('in the dark theme the cells keep the colours of their states, and what is 
 	await cell(page, 'press', 3).hover();
 	const tip = page.locator('.sg-tip');
 	await expect(tip).toHaveText('Rack 4');
-	const colours = await tip.evaluate((node) => ({ text: getComputedStyle(node).color, paper: getComputedStyle(node).backgroundColor, page: getComputedStyle(document.body).backgroundColor }));
+	const colours = await tip.evaluate((node) => ({
+		text: getComputedStyle(node).color,
+		paper: getComputedStyle(node).backgroundColor,
+		page: getComputedStyle(document.body).backgroundColor,
+	}));
 	expect(colours.text).toBe(colours.page);
 	expect(colours.paper).not.toBe(colours.page);
 });
@@ -241,7 +276,11 @@ test('under forced colours the cells and the legend keep the colours of their st
 		const svg = root.querySelector('.sg-svg')!;
 		const swatch = root.querySelector('.sg-swatch')!;
 
-		return { cell: getComputedStyle(document.querySelector(`${used} path`)!).fill, cells: getComputedStyle(svg).forcedColorAdjust, swatch: getComputedStyle(swatch).forcedColorAdjust };
+		return {
+			cell: getComputedStyle(document.querySelector(`${used} path`)!).fill,
+			cells: getComputedStyle(svg).forcedColorAdjust,
+			swatch: getComputedStyle(swatch).forcedColorAdjust,
+		};
 	});
 
 	expect(fills).toEqual({ cell: 'rgb(46, 205, 167)', cells: 'none', swatch: 'none' });
