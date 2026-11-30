@@ -157,6 +157,24 @@ describe('what a cell says', () => {
 		expect(field(LOOK, false)(input).cells.map((cell) => cell.label)).toEqual(['', '', '']);
 		expect(field(LOOK, true)({ cells: ['ok'] }).cells[0]?.label).toBe('Cell 1 of 1: Healthy');
 	});
+
+	test('the name of its state where the state has no text, cleaned and cut as a tooltip is', () => {
+		const long = 'x'.repeat(100_000);
+		const turned = '\u202eDown\nsince\u2066 Tuesday';
+		const drawn = field()({
+			shared: { [long]: { color: '#111111' }, [turned]: { color: '#222222' } },
+			cells: [long, turned, { use: turned, tip: 'Rack 4' }],
+		});
+
+		expect(drawn.cells[0]?.label).toBe(`Cell 1 of 3: ${'x'.repeat(197)}...`);
+		expect(drawn.cells[1]?.label).toBe('Cell 2 of 3: Down since Tuesday');
+		expect(drawn.cells[2]?.label).toBe('Cell 3 of 3: Rack 4');
+
+		// The legend and the wheel say the same, and still know the state by the name it has.
+		expect(drawn.legend.slice(-2).map((entry) => entry.label)).toEqual([`${'x'.repeat(197)}...`, 'Down since Tuesday']);
+		expect(drawn.legend.slice(-2).map((entry) => entry.name)).toEqual([long, turned]);
+		expect(drawn.choices.find((entry) => entry.name === turned)?.label).toBe('Down since Tuesday');
+	});
 });
 
 describe('the link of a cell', () => {
@@ -196,6 +214,29 @@ describe('the link of a cell', () => {
 		});
 
 		expect(drawn.cells.map((cell) => cell.goes)).toEqual(['status.example.com', 'slack://channel', 'mailto:', '/admin/content/disks/4', null, null]);
+	});
+
+	test('an address is read as the browser reads it on a page of that scheme', () => {
+		const cells = [
+			{ use: 'ok', link: 'http:reports/4' },
+			{ use: 'ok', link: `https://${'a'.repeat(300)}.example.com/` },
+		];
+
+		expect(field()({ cells }).cells.map((cell) => cell.goes)).toEqual(['reports', 'a'.repeat(60)]);
+		expect(field({ ...LOOK, protocol: 'http:' })({ cells }).cells.map((cell) => cell.goes)).toEqual(['http:reports/4', 'a'.repeat(60)]);
+	});
+
+	test('an item of a system collection is offered only by an id which is a key', () => {
+		const all: Look = { ...LOOK, readable: () => true };
+		const drawn = field(all)({
+			cells: [
+				{ use: 'ok', link: { collection: 'directus_users', id: '6f1b0a3e-5b0c-4a53-9d1c-0d2f3a4b5c6d' } },
+				{ use: 'ok', link: { collection: 'directus_users', id: '../flows/trigger/6f1b0a3e?x=1' } },
+				{ use: 'ok', link: { collection: 'disks', id: 'rack/4' } },
+			],
+		});
+
+		expect(drawn.cells.map((cell) => cell.link !== null)).toEqual([true, false, true]);
 	});
 
 	test('a screen reader is told of it, with where an address leads', () => {

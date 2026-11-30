@@ -65,6 +65,9 @@ test.beforeAll(async ({ api }) => {
 				resize: true,
 			}),
 			grid('empty', { cellSize: 40, cellCount: 4 }),
+			// More rows than the window is high, and more cells in a row than the form is wide.
+			grid('tall', { cellSize: 40, gap: 6 }),
+			grid('broad', { cellSize: 40, gap: 6 }),
 		],
 	});
 
@@ -80,6 +83,8 @@ test.beforeAll(async ({ api }) => {
 			mixed: { cells: ['ok', 'ok', 'ok', 'ok'] },
 			// The value names the states of the field, and changes the label of one of them and nothing else.
 			rows: { shared: { kept: { tip: 'Kept back' } }, cells: ['held', 'kept', 'ok'] },
+			tall: { columns: 2, cells: Array.from({ length: 60 }, () => 'ok') },
+			broad: { columns: 60, cells: Array.from({ length: 60 }, () => 'ok') },
 		})
 	).id;
 });
@@ -419,6 +424,45 @@ test('a press whose release is never told ends with the next move, and paints no
 	await expect(legend(page, 'press')).toHaveText(['Healthy3', 'Degraded0', 'Down1']);
 });
 
+test('with a brush a press which strays within its cell is still a click, and paints the cell', async ({ page }) => {
+	await open(page);
+
+	await key(page, 'press', 'Down').click();
+
+	// The cell is 40 pixels wide: ten pixels from its middle are more than a pointer may stray and hold still, and
+	// well within the cell.
+	const at = await middle(page, 'press', 1);
+	await page.mouse.down();
+	await page.mouse.move(at.x + 10, at.y + 4, { steps: 5 });
+	await page.mouse.up();
+	await expect(legend(page, 'press')).toHaveText(['Healthy3', 'Degraded0', 'Down1']);
+
+	// So does one which leaves the cell for the gap beside it and comes back, having crossed no other cell.
+	const next = await middle(page, 'press', 2);
+	await page.mouse.down();
+	await page.mouse.move(next.x + 22, next.y, { steps: 5 });
+	await page.mouse.move(next.x + 3, next.y, { steps: 5 });
+	await page.mouse.up();
+	await expect(legend(page, 'press')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
+});
+
+test('Escape which puts the brush away before a drag has begun ends the press: the drag paints nothing', async ({ page }) => {
+	await open(page);
+
+	await key(page, 'press', 'Down').click();
+
+	const first = await middle(page, 'press', 0);
+	const third = await middle(page, 'press', 2);
+	await page.mouse.move(first.x, first.y);
+	await page.mouse.down();
+	await page.keyboard.press('Escape');
+	await expect(field(page, 'press').locator('.sg-picked')).toHaveCount(0);
+
+	await page.mouse.move(third.x, third.y, { steps: 8 });
+	await page.mouse.up();
+	await expect(legend(page, 'press')).toHaveText(['Healthy4', 'Degraded0', 'Down0']);
+});
+
 test('a press beside the wheel which a scroll closes opens no new wheel', async ({ page }) => {
 	await open(page);
 
@@ -600,6 +644,84 @@ test('a value which changes under a drag is kept, and the drag is laid over it',
 	// drag began with, the third cell would have taken that size away again.
 	await expect(legend(page, 'mixed')).toHaveText(['Healthy1', 'Degraded0', 'Down3']);
 	expect(await shareOf(page, 'mixed', 0)).toBe(0.98);
+});
+
+test('a value which changes between a press and the first move of its drag is what the drag begins with', async ({ page }) => {
+	await open(page);
+
+	await key(page, 'mixed', 'Down').click();
+	const first = await middle(page, 'mixed', 0);
+	const second = await middle(page, 'mixed', 1);
+	const third = await middle(page, 'mixed', 2);
+	const fourth = await middle(page, 'mixed', 3);
+
+	// The button goes down on the first cell and holds still. The keys resize that cell, which the press has
+	// focused, and only then does the drag begin.
+	await page.mouse.move(first.x, first.y);
+	await page.mouse.down();
+	await page.keyboard.press('-');
+	await page.keyboard.press('-');
+	expect(await shareOf(page, 'mixed', 0)).toBe(0.98);
+
+	await page.mouse.move(second.x, second.y, { steps: 6 });
+	await page.mouse.up();
+
+	// Both are there. Painted onto the value the press began with, the size would be gone.
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
+	expect(await shareOf(page, 'mixed', 0)).toBe(0.98);
+
+	// And Escape gives back the value as the keys left it, not as it was when the button went down.
+	await page.mouse.move(third.x, third.y);
+	await page.mouse.down();
+	await page.keyboard.press('-');
+	await page.keyboard.press('-');
+	await page.mouse.move(fourth.x, fourth.y, { steps: 6 });
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy0', 'Degraded0', 'Down4']);
+
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
+	expect(await shareOf(page, 'mixed', 2)).toBe(0.98);
+});
+
+test('the keys bring the cell they move to into view, in a status grid taller than the window and one wider than the form', async ({ page }) => {
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+
+	/** How far the tooltip stands from the cell it belongs to: sideways from its middle, and up or down from its edge. */
+	const apart = async (name: string, index: number) => {
+		const [bubble, target] = [await tip.boundingBox(), await cell(page, name, index).boundingBox()];
+		if (!bubble || !target) throw new Error('the tooltip or its cell is not drawn');
+
+		const sideways = Math.abs(bubble.x + bubble.width / 2 - (target.x + target.width / 2));
+		const beside = Math.min(Math.abs(target.y - (bubble.y + bubble.height)), Math.abs(bubble.y - (target.y + target.height)));
+		return { sideways, beside };
+	};
+
+	for (const name of ['tall', 'broad']) {
+		await cell(page, name, 0).focus();
+		await page.keyboard.press('ArrowRight');
+		await expect(cell(page, name, 1)).toBeFocused();
+
+		// The last cell is far outside what is seen. The focus goes there, and so do the page, the ring and the tooltip.
+		await expect(cell(page, name, 59)).not.toBeInViewport();
+		await page.keyboard.press('End');
+		await expect(cell(page, name, 59)).toBeFocused();
+		await expect(cell(page, name, 59), `the last cell of ${name}`).toBeInViewport({ ratio: 1 });
+		await expect(field(page, name).locator('.sg-ring')).toBeInViewport();
+		await expect(tip).toHaveText('Healthy');
+		await expect.poll(async () => (await apart(name, 59)).sideways, `the tooltip of ${name} is over its cell`).toBeLessThan(2);
+		expect((await apart(name, 59)).beside).toBeLessThan(12);
+
+		// And back, a cell at a time and all at once.
+		await page.keyboard.press(name === 'tall' ? 'ArrowUp' : 'ArrowLeft');
+		await expect(cell(page, name, name === 'tall' ? 57 : 58)).toBeInViewport({ ratio: 1 });
+		await page.keyboard.press('Home');
+		await expect(cell(page, name, 0), `the first cell of ${name}`).toBeInViewport({ ratio: 1 });
+		await expect(tip).toHaveText('Healthy');
+		await expect.poll(async () => (await apart(name, 0)).sideways).toBeLessThan(2);
+	}
 });
 
 test('in a page which is read from right to left the rows run from the right, and the arrow keys with them', async ({ page }) => {

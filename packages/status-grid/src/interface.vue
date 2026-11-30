@@ -6,7 +6,7 @@ import LinkDrawer from './drawer.vue';
 import { drawer, shapesOf } from './drawing';
 import type { DrawnCell } from './drawing';
 import { MAX_CHOICES, neighbour, reach, wheel as wheelOf } from './layout';
-import { PAGE_STEPS, assigned, dragged, opens, read, scaled, stepped } from './grid';
+import { PAGE_STEPS, assigned, dragged, opens, read, restored, scaled, stepped } from './grid';
 import { canEdit, readOptions } from './options';
 
 /**
@@ -39,8 +39,8 @@ import { canEdit, readOptions } from './options';
  * a brush the drag paints, so the two never meet: the brush is put away to resize.
  *
  * **The tooltip** of a cell is drawn here and is not the browser's, which would wait a second. It stands above the
- * cell the pointer is on, or the one the keys have focused, and says the text of the cell and, where the sizes of
- * the cells say something, its size. It is gone the moment the pointer leaves the cell, and one which appears is
+ * cell the pointer is on, or the one the keys have focused, or below it near the top of the window, and says the
+ * text of the cell and, where the sizes of the cells say something, its size. It is gone the moment the pointer leaves the cell, and one which appears is
  * always a new element, so its animation plays every time. A drag, a scroll and an open wheel take it away, but a
  * drag which resizes puts the size alone in its place, which follows the drag.
  *
@@ -48,7 +48,9 @@ import { canEdit, readOptions } from './options';
  * not the box. So the pointer is not captured when it comes down, which would take the hover from the cell under
  * it. A press is followed on the window instead, and the frame captures the pointer only once the press has
  * become a drag. A press is a click once it ends on the cell it began on, without a long press or a drag in
- * between. The `click` event is left to what has no pointer, such as a screen reader which activates a cell.
+ * between. With a brush the pointer may stray within its cell and the click still paints, as a hand strays; a link
+ * is followed only by a press which held still. The `click` event is left to what has no pointer, such as a screen
+ * reader which activates a cell.
  *
  * **A press ends when it can no longer be what it was:** when a move arrives with the button up, since its
  * release was then told to nobody (it happened over a menu of the browser, on a scroll bar, in another window);
@@ -69,9 +71,10 @@ import { canEdit, readOptions } from './options';
  * interface, and the field's options as further props
  * (app/src/components/v-form/components/form-field-interface.vue:60-85 in Directus 11.17.4). The options are typed
  * as `unknown`: they arrive as the schema stores them, and `readOptions` makes sense of them. Attributes do not
- * fall through. A field which cannot be edited (`canEdit`) takes no click, no press and no key, whatever its
- * options say, and only one which is read-only is drawn on the subdued background: `nonEditable` is what the form
- * sets where it shows a value and does not edit it, as in the comparison of revisions, which is not dimmed.
+ * fall through. In a field which cannot be edited (`canEdit`) nothing can be changed, whatever its options say: it
+ * has no brush and no wheel, and no drag resizes a cell. A link is still followed there, by a click and by Enter and
+ * Space. Only a field which is read-only is drawn on the subdued background: `nonEditable` is what the form sets
+ * where it shows a value and does not edit it, as in the comparison of revisions, which is not dimmed.
  *
  * The value is read as it is, without the wrapping the form puts around it to watch it (`held`). So a value which
  * were changed in place, and not replaced, would not be drawn anew. Neither this interface nor the form does that.
@@ -224,12 +227,15 @@ const live = computed(() => editable.value || follows.value);
 const shapes = computed(() => shapesOf(options.value.tiling));
 const draw = drawer(uid);
 
+// The scheme of the page, which says how the browser reads an address that names a scheme and no host.
+const protocol = new URL(document.baseURI).protocol;
+
 const drawing = computed(() => {
 	const current = grid.value;
 	if (!current || !ready.value) return null;
 
 	const { tiling, columns, resize, prefix, suffix } = options.value;
-	return draw(current, { tiling, columns, resize, prefix, suffix, readable, rtl: rtl.value }, shapes.value, available.value, live.value);
+	return draw(current, { tiling, columns, resize, prefix, suffix, readable, rtl: rtl.value, protocol }, shapes.value, available.value, live.value);
 });
 
 // What a screen reader is told about a status grid which is only a reading: how many cells, and how many in each state.
@@ -288,6 +294,32 @@ function cellAt(x: number, y: number): number | null {
 
 function focusCell(index: number) {
 	root.value?.querySelector<SVGElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true });
+}
+
+/**
+ * Moves the focus of the keys to a cell, and brings the cell into view: in a status grid which is taller than the
+ * window, or wider than its frame, the keys would otherwise walk out of sight, the ring and the tooltip with them.
+ * The page is moved first and no further than it takes, and at once, so the tooltip which the focus brings up
+ * stands where the cell is. The scroll is told a moment later and takes that tooltip away, as every scroll does:
+ * it is shown again after that.
+ */
+function stepTo(index: number) {
+	const element = root.value?.querySelector<SVGElement>(`[data-index="${index}"]`);
+	if (!element) return;
+
+	const before = element.getBoundingClientRect();
+	element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+	const after = element.getBoundingClientRect();
+
+	element.focus({ preventScroll: true });
+	if (after.left === before.left && after.top === before.top) return;
+
+	requestAnimationFrame(() => {
+		if (!ring.value || active.value !== index || document.activeElement !== element) return;
+
+		hideTip();
+		showTip(index);
+	});
 }
 
 /** Where a cell is in the window: its centre, and how far it reaches up and down from there. */
@@ -678,9 +710,8 @@ interface Press {
 	working: unknown;
 	/** The cells the drag has painted, so they can be painted again onto a value which changes under the drag. */
 	painted: Set<number>;
-	/** The value as it was when the press began, which Escape gives back, and the scale the cell had then. */
+	/** The value as it was when the press began, which Escape gives back. */
 	before: unknown;
-	from: number;
 	/** The value has changed under the drag, and not by it: what was before the press is no longer what to give back. */
 	mixed: boolean;
 	/** The scale of the cell a drag resizes, before it is written on a step, and the limits it stays within. */
@@ -714,8 +745,9 @@ function endPress() {
  * alone.
  *
  * Where the value has changed under the drag, by someone else, what was before the press is no longer what to
- * give back. A drag which resizes then gives the cell the scale it had; one which paints keeps what it has
- * painted, since the states it painted over are not kept.
+ * give back. A drag which resizes then gives the cell the scale it had, exactly as it was written (`restored`): set
+ * as a drag sets one, a scale which was on no step of the field would come back on one. A drag which paints keeps
+ * what it has painted, since the states it painted over are not kept.
  */
 function onPressKey(event: KeyboardEvent) {
 	if (!press || !press.moved || event.key !== 'Escape') return;
@@ -723,12 +755,11 @@ function onPressKey(event: KeyboardEvent) {
 	event.preventDefault();
 	event.stopPropagation();
 
-	const { mode, origin, before, from, mixed } = press;
-	const current = grid.value;
+	const { mode, origin, before, mixed } = press;
 	let back: unknown = held.value;
 
 	if (!mixed) back = before;
-	else if (mode === 'size' && origin !== null && current) back = scaled(held.value, current, origin, from, options.value.step) ?? held.value;
+	else if (mode === 'size' && origin !== null) back = restored(held.value, before, origin) ?? held.value;
 
 	endPress();
 	hideTip();
@@ -792,7 +823,6 @@ function onDown(event: PointerEvent) {
 		working: held.value,
 		painted: new Set(),
 		before: held.value,
-		from: cell?.scale ?? options.value.max,
 		mixed: false,
 		scale: cell?.scale ?? options.value.max,
 		least: cell?.minScale ?? options.value.min,
@@ -912,11 +942,13 @@ function onUp(event: PointerEvent) {
 	const ended = press;
 	endPress();
 
-	// A press which has not moved and ends on the cell it began on is a click: with a brush it paints, and without
-	// one it follows the link of the cell, where it has one.
-	if (!ended.moved && !ended.seized && ended.origin !== null && cellAt(event.clientX, event.clientY) === ended.origin) {
+	// A press which ends on the cell it began on, and has neither painted nor resized, is a click. With a brush it
+	// paints, also where the pointer has strayed within the cell, as a hand does which means to click. Without one
+	// it follows the link of the cell, where it has one, and only where the pointer held still: a link is not what
+	// a press which wandered asked for.
+	if (!ended.moved && ended.origin !== null && cellAt(event.clientX, event.clientY) === ended.origin) {
 		if (ended.mode === 'paint') act(ended.origin);
-		else if (ended.ink === null) follow(ended.origin);
+		else if (!ended.seized) follow(ended.origin);
 	}
 
 	// After a drag the tooltip is that of the cell the pointer was let go on, if it is on one.
@@ -979,6 +1011,10 @@ function onKey(event: KeyboardEvent) {
 	// one they open the wheel, where a brush is picked. Alt with the Down key opens the wheel on any cell.
 	if (event.key === 'Enter' || event.key === ' ') {
 		event.preventDefault();
+
+		// A key which is held down is told again and again: a link is followed once, not once for each time.
+		if (event.repeat) return;
+
 		if (brush.value !== null) act(index);
 		else if (linked(index)) follow(index);
 		else openAt(index);
@@ -1052,7 +1088,7 @@ function onKey(event: KeyboardEvent) {
 	if (next === index) return;
 
 	active.value = next;
-	void nextTick(() => focusCell(next));
+	void nextTick(() => stepTo(next));
 }
 
 function onFocusIn(event: FocusEvent) {
@@ -1087,6 +1123,15 @@ watch([picks, sizes], () => {
 	}
 });
 
+// So does a press which paints, when its brush is put away or is no choice any more: Escape on the cell puts the
+// brush away before a drag has begun, and the drag must not go on to paint with it.
+watch(brush, (now) => {
+	if (!press || press.mode !== 'paint' || press.ink === now) return;
+
+	endPress();
+	hideTip();
+});
+
 /** Whether two values hold the same: the form may hand back a copy of what it was given. */
 function same(one: unknown, other: unknown): boolean {
 	if (one === other) return true;
@@ -1101,13 +1146,28 @@ function same(one: unknown, other: unknown): boolean {
 // The value changes under a drag, and not by the drag: a flow, a script or another person has written it. What
 // they wrote stays, and the drag is laid over it again: the cells it has painted, or the size it has given. Left
 // alone, the next cell of the drag would write the old value back over theirs.
+//
+// A press which has not become a drag yet has done nothing to lay over it: it begins from the new value instead,
+// which is then what the drag changes and what Escape gives back, and the cell it may resize has the scale and the
+// limits of that value.
 watch(held, (value) => {
-	if (!press || !press.moved || same(value, press.working)) return;
+	if (!press || same(value, press.working)) return;
 
 	const current = grid.value;
 	if (!current) {
 		endPress();
 		hideTip();
+		return;
+	}
+
+	if (!press.moved) {
+		const cell = press.origin === null ? null : (current.cells[press.origin] ?? null);
+
+		press.working = value;
+		press.before = value;
+		press.scale = cell?.scale ?? options.value.max;
+		press.least = cell?.minScale ?? options.value.min;
+		press.most = cell?.maxScale ?? options.value.max;
 		return;
 	}
 

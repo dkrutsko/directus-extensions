@@ -180,7 +180,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function cleanText(value: string): string {
 	const text = value
-		.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+		.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
 		.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
 		.trim();
 
@@ -245,34 +245,63 @@ export function linkOf(value: unknown): Link | null {
 	}
 }
 
+// What the id of an item of a system collection must not hold: whatever ends a part of a path or begins another
+// one (`/`, and `\`, which a browser reads as one), whatever ends the path (`?`, `#`), the sign which writes any of
+// these in another way (`%`), and the spaces and control characters which a browser takes out of an address before
+// it reads it, so that a dot, a tab and a dot are two dots.
+const UNSAFE_ID = /[/\\?#%\s\u0000-\u001f\u007f-\u009f]/;
+
 /**
  * Whether a link is offered: an address always, and an item where its collection can be read by the user
  * (`readable`) and its id can name an item. The drawer takes "+" for a new item
  * (app/src/views/private/components/overlay-item.vue:138,175 in Directus 11.17.4), and dot segments are resolved
  * away when the item is asked for.
+ *
+ * **The id of an item of a system collection is held to what can only be a key.** The drawer asks for an item of a
+ * collection of the project by its id as one part of a path, whatever the id holds, and for one of a system
+ * collection (`directus_users`, `directus_files`) by its id as it is (overlay-item.vue:359-363). There an id such
+ * as `../flows/trigger/1?x=1` would be a request to another place of the API, sent as whoever clicks the cell. A
+ * link is written by one person and clicked by another, so such an id is never offered. The keys of the system
+ * collections hold none of these characters.
  */
 export function opens(link: Link, readable: (collection: string) => boolean): boolean {
 	if (typeof link === 'string') return true;
 	if (link.id === '+' || link.id === '.' || link.id === '..') return false;
+	if (link.collection.startsWith('directus_') && UNSAFE_ID.test(link.id)) return false;
 
 	return readable(link.collection);
+}
+
+/** How long what the tooltip says of an address can be. */
+const MAX_DESTINATION = 60;
+
+/** A text for the tooltip, cut where it is long: between two characters, never in the middle of one. */
+function brief(text: string): string {
+	return cleanText(text)
+		.slice(0, MAX_DESTINATION)
+		.replace(/[\ud800-\udbff]$/, '');
 }
 
 /**
  * Where an address leads, in a few words, for the tooltip: the host of a page, the path of a page of the Data
  * Studio itself, and the scheme of anything else, with its host where it has one. Nobody sees the address of a
- * cell before clicking it otherwise.
+ * cell before clicking it otherwise. Whatever it says is short, since a host and a scheme can be as long as an
+ * address can.
+ *
+ * `protocol` is that of the page the cell is on, `http:` or `https:`. A browser reads an address which names that
+ * scheme and no host after two slashes (`https:reports/4`) as one of the page it is on, and with the other scheme
+ * as a host: so what the tooltip says has to be read the same way, or it would name a place the click does not
+ * lead to.
  */
-export function destination(address: string): string {
+export function destination(address: string, protocol = 'https:'): string {
+	const base = protocol === 'http:' ? 'http://nowhere.invalid/' : NOWHERE;
+
 	try {
-		const url = new URL(address, NOWHERE);
+		const url = new URL(address, base);
 
-		if (url.protocol === 'http:' || url.protocol === 'https:') {
-			if (url.href.startsWith(NOWHERE)) return cleanText(address).slice(0, 60);
-			return url.host;
-		}
+		if (url.protocol === 'http:' || url.protocol === 'https:') return brief(url.href.startsWith(base) ? address : url.host);
 
-		return url.host === '' ? url.protocol : `${url.protocol}//${url.host}`;
+		return brief(url.host === '' ? url.protocol : `${url.protocol}//${url.host}`);
 	} catch {
 		return '';
 	}
@@ -304,7 +333,8 @@ function readFill(value: unknown, where: string): Fill {
 	let angle: number | null = null;
 	if (TURNABLE.includes(pattern as Pattern) && value['angle'] !== undefined && value['angle'] !== null) {
 		if (typeof value['angle'] !== 'number' || !Number.isFinite(value['angle'])) throw new Refusal(`${where}: "angle" must be a number of degrees.`);
-		angle = (((Math.round(value['angle'] * 100) / 100) % 180) + 180) % 180;
+		// Turned into the half circle first, and rounded then: a number too large to be multiplied is still a line.
+		angle = (Math.round((((value['angle'] % 180) + 180) % 180) * 100) / 100) % 180;
 	}
 
 	// A solid cell draws its first colour and nothing else: a second one is taken and not used.
@@ -488,8 +518,15 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		const known = resolved.get(name);
 		if (known) return known;
 
-		const layers = [ofField.get(name), ofValue.get(name)].filter((layer) => layer !== undefined);
-		if (layers.length === 0) throw new Refusal(`${where}: there is no shared cell "${cleanText(name)}".`);
+		const ofRow = ofField.get(name);
+		const own = ofValue.get(name);
+		if (ofRow === undefined && own === undefined) throw new Refusal(`${where}: there is no shared cell "${cleanText(name)}".`);
+
+		// A value's shared cell which starts from another one is that one, and nothing of the field's row is kept: the
+		// row is not read at all then, not for what it starts from either. So a value can always put right a state
+		// of the field, and how long a chain is does not depend on a row which does not count.
+		const restarts = own !== undefined && own['use'] !== undefined && own['use'] !== null;
+		const layers = (restarts ? [own] : [ofRow, own]).filter((layer) => layer !== undefined);
 
 		const circle = `${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_SHARED_DEPTH}.`;
 		if (depth > MAX_SHARED_DEPTH) throw new Refusal(circle);
@@ -746,9 +783,9 @@ export function stepped(scale: number, count: number, min: number, step: number)
 /**
  * The scale which is written for one which is asked for: the nearest of those which can be set. They are the
  * steps, counted from the minimum of the field, which lie within the limits of the cell, and those two limits
- * themselves, also where the steps miss them. Half way between two it is the upper one. It has no more decimals
- * than the step, the minimum and the limits have between them, so a step of 0.1 gives 0.3 and not
- * 0.30000000000000004.
+ * themselves, also where the steps miss them. Half way between two it is the upper one. A step has no more
+ * decimals than the step, the minimum and the limits have between them, so a step of 0.1 gives 0.3 and not
+ * 0.30000000000000004; a limit is the number it is.
  */
 function onStep(scale: number, min: number, step: number, least: number, most: number): number {
 	const asked = within(scale, least, most);
@@ -758,7 +795,11 @@ function onStep(scale: number, min: number, step: number, least: number, most: n
 	if (Math.abs(asked - least) < Math.abs(asked - nearest)) nearest = least;
 	if (Math.abs(asked - most) <= Math.abs(asked - nearest)) nearest = most;
 
-	return Number(nearest.toFixed(Math.max(decimalsOf(step), decimalsOf(min), decimalsOf(least), decimalsOf(most))));
+	// A limit is written as it is. Rounded, one with more decimals than can be counted (a third) would come out
+	// beside itself, and so outside the limits it is one of.
+	if (nearest === least || nearest === most) return nearest;
+
+	return within(Number(nearest.toFixed(Math.max(decimalsOf(step), decimalsOf(min), decimalsOf(least), decimalsOf(most)))), least, most);
 }
 
 /**
@@ -807,6 +848,54 @@ export function scaled(input: unknown, grid: StatusGrid, index: number, scale: n
 	}
 
 	return { ...target.data, cells: target.cells };
+}
+
+/**
+ * What the field stores once the cell at `index` has the scale again which `before` wrote for it, or `null` when
+ * that changes nothing. It is what Escape writes for a drag which has resized a cell, where the value has changed
+ * under the drag and so cannot be given back as a whole.
+ *
+ * The scale is put back exactly as it was written, also one which is on no step of the field and one which was
+ * `null`: `scaled` would set it on a step. A cell which had no scale of its own has none again. Everything else
+ * in `input` is kept, the state of the cell too, which someone else may have changed.
+ */
+export function restored(input: unknown, before: unknown, index: number): unknown {
+	const listed = (value: unknown): { data: Record<string, unknown>; cells: unknown[] } | null => {
+		try {
+			const raw = unwrap(value);
+			return isRecord(raw) && Array.isArray(raw['cells']) ? { data: raw, cells: raw['cells'] } : null;
+		} catch {
+			return null;
+		}
+	};
+
+	const now = listed(input);
+	if (!now || index < 0 || index >= now.cells.length) return null;
+
+	const raw: unknown = now.cells[index];
+	const old: unknown = listed(before)?.cells[index];
+	const had = isRecord(old) && old['scale'] !== undefined;
+
+	let next: unknown;
+
+	if (had) {
+		if (isRecord(raw)) next = { ...raw, scale: old['scale'] };
+		else if (typeof raw === 'string') next = { use: raw, scale: old['scale'] };
+		else return null;
+
+		if (isRecord(raw) && raw['scale'] === old['scale']) return null;
+	} else {
+		if (!isRecord(raw) || raw['scale'] === undefined) return null;
+
+		const { scale: _dropped, ...rest } = raw;
+		const keys = Object.keys(rest);
+		next = keys.length === 1 && keys[0] === 'use' && typeof rest['use'] === 'string' ? rest['use'] : rest;
+	}
+
+	const cells = [...now.cells];
+	cells[index] = next;
+
+	return { ...now.data, cells };
 }
 
 /** What follows the size of a cell where the options name nothing else, and the range is a percentage. */

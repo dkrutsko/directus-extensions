@@ -3,7 +3,7 @@
 // draws what this file works out and nothing of its own.
 import { aligned, columnsThatFit, frame, marks, outline } from './layout';
 import type { Marks, Tiling } from './layout';
-import { destination, opens, paintable, resizable, seeThrough, sizeText, tally } from './grid';
+import { cleanText, destination, opens, paintable, resizable, seeThrough, sizeText, tally } from './grid';
 import type { Fill, Link, StatusGrid } from './grid';
 
 /** The outlines of the cells of a field, and what its patterns draw. */
@@ -127,6 +127,8 @@ export interface Look {
 	rtl: boolean;
 	/** Whether the user can read a collection: a link to an item of one which they cannot is not offered. */
 	readable: (collection: string) => boolean;
+	/** The scheme of the page, `http:` or `https:`, which says how an address is read. Not given: `https:`. */
+	protocol?: string;
 }
 
 /** Whether two links lead to the same place. The value is read anew with every change, so the same link is a new object each time. */
@@ -170,7 +172,7 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 	let cellsBefore = new Map<number, DrawnCell>();
 
 	return (grid, look, shapes, available, editable) => {
-		const { tiling, resize, prefix, suffix, readable, rtl } = look;
+		const { tiling, resize, prefix, suffix, readable, rtl, protocol } = look;
 		const columns = grid.columns ?? look.columns ?? columnsThatFit(tiling, available);
 		const placed = frame(tiling, columns, grid.cells.length, rtl);
 
@@ -215,6 +217,20 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 		// every cell says its size, in its tooltip and to a screen reader.
 		const measured = resize || grid.cells.some((cell) => cell !== null && cell.share !== 1);
 
+		// The name of a state is the text of a cell and of an entry of the legend which have no other. A value
+		// writes it, so it is cleaned and cut as a `tip` is: once for each name, not for each cell.
+		const names = new Map<string, string>();
+		const nameOf = (name: string): string => {
+			let text = names.get(name);
+
+			if (text === undefined) {
+				text = cleanText(name);
+				names.set(name, text);
+			}
+
+			return text;
+		};
+
 		for (let index = 0; index < total; index++) {
 			const cell = grid.cells[index];
 			const place = placed.places[index];
@@ -234,12 +250,12 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 
 			// A link is offered where it can lead somewhere. An address says where, since a cell shows none.
 			const link = cell.link !== null && opens(cell.link, readable) ? cell.link : null;
-			const goes = typeof link === 'string' ? destination(link) || null : null;
+			const goes = typeof link === 'string' ? destination(link, protocol) || null : null;
 
 			let label = '';
 
 			if (editable) {
-				const text = cell.tip ?? cell.state;
+				const text = cell.tip ?? (cell.state === null ? null : nameOf(cell.state));
 				const leads = link === null ? '' : goes === null ? ', link' : `, link to ${goes}`;
 				label = `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}${leads}`;
 			}
@@ -283,7 +299,7 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 
 			entries.set(state.name, {
 				name: state.name,
-				label: state.tip ?? state.name,
+				label: state.tip ?? nameOf(state.name),
 				href: tileOf(state.fill, false),
 				count: counts.get(state.name) ?? 0,
 				// Only a choice can be given by hand, so only such a one can be the brush.

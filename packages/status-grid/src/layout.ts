@@ -748,10 +748,6 @@ export function neighbour(index: number, key: string, columns: number, count: nu
 			return index - columns >= 0 ? index - columns : index;
 		case 'ArrowDown':
 			return index + columns <= last ? index + columns : index;
-		case 'Home':
-			return 0;
-		case 'End':
-			return last;
 		default:
 			return index;
 	}

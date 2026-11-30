@@ -9,6 +9,7 @@ import {
 	DEFAULT_SUFFIX,
 	MAX_CELLS,
 	MAX_COLUMNS,
+	MAX_SHARED_DEPTH,
 	PATTERNS,
 	TURNABLE,
 	isColor,
@@ -93,6 +94,13 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
  * is none of these is left out and never refused, as its colour is: a link which is no address, a state to start
  * from which is no other row. A link to an item is the two fields `linkCollection` and `linkId` of a row, and one
  * to an address its `link`; where a row has both, the item counts.
+ *
+ * **Rows which start from each other in a circle start from nothing,** each of them, and so does a row at the end
+ * of a chain which is longer than a value may have. Handed on as they are, they would refuse the value of every
+ * item of the field, the empty one too, and no value could put that right: the rows are the field's.
+ *
+ * A toggle of a row says something only where it is on: `reserved` and the two locks. So a row which starts from
+ * another keeps a lock or a reservation of that one, and cannot take it away. A value can, with `false`.
  */
 export function readStates(value: unknown): Preset[] {
 	if (!Array.isArray(value)) return [];
@@ -167,6 +175,52 @@ export function readStates(value: unknown): Preset[] {
 		if (reserved === true) cell['reserved'] = true;
 		presets.push({ name, cell });
 	}
+
+	// A row which no longer starts from another has its own name for a label, as every row has which starts from none.
+	const byName = new Map(presets.map((preset) => [preset.name, preset]));
+	const alone = (preset: Preset) => {
+		delete preset.cell['use'];
+		if (preset.cell['tip'] === undefined) preset.cell['tip'] = preset.name;
+	};
+	const from = (preset: Preset) => (typeof preset.cell['use'] === 'string' ? byName.get(preset.cell['use']) : undefined);
+
+	// The circles first: a walk from a row which comes back to a row it has passed has found one, and every row
+	// from there on is in it.
+	for (const preset of presets) {
+		const walked: Preset[] = [];
+
+		for (let next: Preset | undefined = preset; next; next = from(next)) {
+			const at = walked.indexOf(next);
+
+			if (at !== -1) {
+				walked.slice(at).forEach(alone);
+				break;
+			}
+
+			walked.push(next);
+		}
+	}
+
+	// Then the chains, each from its end: the row which would be one too many starts from nothing, and those which
+	// lead to it count from there.
+	const lengths = new Map<Preset, number>();
+	const lengthOf = (preset: Preset): number => {
+		const known = lengths.get(preset);
+		if (known !== undefined) return known;
+
+		const base = from(preset);
+		let length = base ? lengthOf(base) + 1 : 0;
+
+		if (length > MAX_SHARED_DEPTH) {
+			alone(preset);
+			length = 0;
+		}
+
+		lengths.set(preset, length);
+		return length;
+	};
+
+	presets.forEach(lengthOf);
 
 	return presets;
 }

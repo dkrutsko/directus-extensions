@@ -50,8 +50,11 @@ test.beforeAll(async ({ api }) => {
 			grid('sized', { resize: true }),
 			grid('frozen', {}, { readonly: true }),
 			grid('script', {}),
+			grid('system', {}),
 		],
 	});
+
+	const user = (await api.get('/users/me')).id;
 
 	// Six cells: none, an item, a page of the sandbox itself, an app, an item of a collection which is not there,
 	// and an item whose id names none.
@@ -70,6 +73,14 @@ test.beforeAll(async ({ api }) => {
 			sized: { cells: [{ use: 'ok', link: 'slack://channel?team=T1&id=C1' }, 'ok'] },
 			frozen: { cells },
 			script: { cells: [{ use: 'ok', link: 'javascript:alert(1)' }] },
+			// Items of a system collection: a user by its key, and two whose id is a path to another place.
+			system: {
+				cells: [
+					{ use: 'ok', link: { collection: 'directus_users', id: user } },
+					{ use: 'ok', link: { collection: 'directus_users', id: '../server/ping?probe=1' } },
+					{ use: 'ok', link: { collection: 'directus_users', id: '%2e%2e/server/ping' } },
+				],
+			},
 		})
 	).id;
 });
@@ -248,6 +259,35 @@ test('a link which leads nowhere is not offered: a collection which is not there
 	await expect(cell(page, 'links', 4)).toHaveAttribute('aria-label', 'Cell 5 of 6: Healthy');
 });
 
+test('an item of a system collection is offered by its key, and never by an id which is a path to another place', async ({ page }) => {
+	const asked: string[] = [];
+	page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+
+	await open(page);
+
+	await expect(cell(page, 'system', 0)).toHaveClass(/sg-linked/);
+	await expect(cell(page, 'system', 1)).not.toHaveClass(/sg-linked/);
+	await expect(cell(page, 'system', 2)).not.toHaveClass(/sg-linked/);
+
+	// Such a cell is a cell like any other: a click and Enter open nothing, and nothing is asked of the place its id
+	// names. Without a brush Enter opens the wheel there, as on any cell without a link.
+	await cell(page, 'system', 1).click();
+	await cell(page, 'system', 2).click();
+	await cell(page, 'system', 1).focus();
+	await page.keyboard.press('Enter');
+	await expect(wheel(page)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(drawerOf(page)).toHaveCount(0);
+
+	// The user opens, in the drawer.
+	await cell(page, 'system', 0).click();
+	await expect(drawerOf(page).locator('.field[data-field="email"] input')).toHaveValue('admin@example.com');
+	await page.keyboard.press('Escape');
+	await expect(drawerOf(page)).toHaveCount(0);
+
+	expect(asked.filter((path) => path.includes('/server/ping'))).toEqual([]);
+});
+
 test('the tooltip says where an address leads, and nothing of an item', async ({ page }) => {
 	await open(page);
 
@@ -308,6 +348,38 @@ test('a drag from a cell with a link resizes it and follows nothing; a press whi
 	await page.mouse.down();
 	await page.mouse.up();
 	expect((await opened()).map(([address]) => address)).toEqual(['slack://channel?team=T1&id=C1']);
+});
+
+test('a press which strays within its cell follows no link, and a key which is held down follows it once', async ({ page }) => {
+	await open(page);
+	const opened = await watch(page);
+
+	// The cells of this field are not resized, so a press which wanders does nothing at all.
+	const at = await middle(page, 'links', 3);
+	await page.mouse.down();
+	await page.mouse.move(at.x + 10, at.y + 4, { steps: 5 });
+	await page.mouse.up();
+	expect(await opened()).toEqual([]);
+
+	// Held down, a key is told again and again.
+	await cell(page, 'links', 3).focus();
+	await page.keyboard.down('Enter');
+	await page.keyboard.down('Enter');
+	await page.keyboard.down('Enter');
+	await page.keyboard.up('Enter');
+	expect((await opened()).map(([address]) => address)).toEqual(['slack://channel?team=T1&id=C1']);
+});
+
+test('over a cell with a link the pointer is the hand, also where a drag would resize the cell', async ({ page }) => {
+	await open(page);
+
+	await expect(cell(page, 'sized', 0)).toHaveClass(/sg-sized/);
+	await expect(cell(page, 'sized', 0)).toHaveCSS('cursor', 'pointer');
+	await expect(cell(page, 'sized', 1)).toHaveCSS('cursor', 'nesw-resize');
+
+	// With a brush a click paints, and the pointer says so: it is the crosshair of the frame.
+	await key(page, 'sized', 'Down').click();
+	await expect(cell(page, 'sized', 0)).toHaveCSS('cursor', 'crosshair');
 });
 
 test('an address which would run a script is refused, and the field says so', async ({ page }) => {

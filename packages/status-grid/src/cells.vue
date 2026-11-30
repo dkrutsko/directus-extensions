@@ -31,7 +31,8 @@ import type { DrawnCell, Tile } from './drawing';
  *   outline around whatever the keys focus (app/src/styles/_base.scss:45 in Directus 11.17.4), by a rule which
  *   outweighs a class alone: the cells turn it off with `:focus-visible` in the selector.
  * - Where a drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal.
- *   Over a cell with a link it is the hand, which wins: the click is what nobody would guess.
+ *   Over a cell with a link it is the hand, which wins: the click is what nobody would guess. Its rule names the
+ *   drawing as well, so that it weighs as much as the rule of the arrow, and stands after it.
  * - Under forced colours the cells keep the colours of their states, which are what they say
  *   (`forced-color-adjust: none`); the focus ring is in the colours of the system.
  */
@@ -169,7 +170,7 @@ const TINT = 0.15;
 	cursor: nesw-resize;
 }
 
-.sg-cell.sg-linked {
+.sg-svg .sg-cell.sg-linked {
 	cursor: pointer;
 }
 

@@ -14,6 +14,7 @@ import {
 	paintable,
 	read,
 	resizable,
+	restored,
 	scaled,
 	seeThrough,
 	sizeText,
@@ -537,6 +538,66 @@ describe('read', () => {
 		}
 	});
 
+	test('holds a chain to its length where rows of the field and shared cells of the value make it up together', () => {
+		// Twenty rows which each start from the next, and the last of them goes on in the value: twelve more.
+		const rows: Preset[] = Array.from({ length: 21 }, (_, index) => ({ name: `r${index}`, cell: index === 20 ? {} : { use: `r${index + 1}` } }));
+		const tail = (length: number, backwards: boolean) => {
+			const entries: [string, unknown][] = [['r20', { use: 'v0' }]];
+			for (let index = 0; index < length; index++) entries.push([`v${index}`, index === length - 1 ? { color: '#111111' } : { use: `v${index + 1}` }]);
+
+			return Object.fromEntries(backwards ? entries.reverse() : entries);
+		};
+
+		for (const backwards of [false, true]) {
+			// r0 to r20 are 20 links, one more to v0, and eleven from there to v11: 32.
+			expect(drawn({ shared: tail(12, backwards), cells: ['r0'] }, rows).cells[0]?.fill.color, 'a chain of 32').toBe('#111111');
+			expect(refusal({ shared: tail(13, backwards), cells: ['r0'] }, rows), 'a chain of 33').toContain('in a chain of more than 32');
+		}
+	});
+
+	test('does not read the row of the field where the value starts the state from another one', () => {
+		// Two rows which start from each other, as a reader of the options which let them through would hand them on.
+		const circle: Preset[] = [
+			{ name: 'a', cell: { use: 'b', tip: 'A', lockState: true } },
+			{ name: 'b', cell: { use: 'a', tip: 'B' } },
+		];
+
+		expect(refusal(value(['a']), circle)).toContain('in a circle');
+
+		// The value starts one of them from a state of its own: the circle is no more, and nothing of that row is kept.
+		const mended = drawn({ shared: { a: { use: 'c' }, c: { color: '#123456' } }, cells: ['a', 'b'] }, circle);
+
+		expect(mended.cells.map((cell) => [cell?.fill.color, cell?.tip, cell?.lockState])).toEqual([
+			['#123456', null, false],
+			['#123456', 'B', false],
+		]);
+	});
+
+	test('counts a chain by what it is made of, in whatever order the rows of the field stand', () => {
+		// Ten rows lead to "x", whose own row starts a chain of thirty more: 41 links, too many. The value starts "x"
+		// from a state of its own instead, so the chain from the first row is 10 links and one more.
+		const lead: Preset[] = Array.from({ length: 10 }, (_, index) => ({ name: `z${index}`, cell: { use: index === 9 ? 'x' : `z${index + 1}` } }));
+		const rest: Preset[] = [
+			{ name: 'x', cell: { use: 'f0' } },
+			...Array.from({ length: 30 }, (_, index) => ({ name: `f${index}`, cell: index === 29 ? {} : { use: `f${index + 1}` } })),
+		];
+		const input = { shared: { x: { use: 'v' }, v: { color: '#123456' } }, cells: ['z0'] };
+
+		expect(drawn(input, [...lead, ...rest]).cells[0]?.fill.color).toBe('#123456');
+		expect(drawn(input, [...rest, ...lead]).cells[0]?.fill.color).toBe('#123456');
+	});
+
+	test('reads an angle of any size as the line it is', () => {
+		const angleOf = (angle: number) => drawn(value([{ color: { type: 'split', colors: ['#111111'], angle } }])).cells[0]?.fill.angle;
+
+		expect(angleOf(200)).toBe(20);
+		expect(angleOf(-45)).toBe(135);
+		expect(angleOf(179.999)).toBe(0);
+		expect(angleOf(1e308)).toBe(1e308 % 180);
+		expect(angleOf(-1e308)).toBeGreaterThanOrEqual(0);
+		expect(angleOf(-1e308)).toBeLessThan(180);
+	});
+
 	test('lists a choice once, however often the value names it', () => {
 		expect(drawn(value([], { choices: ['warn', 'ok', 'warn', 'ok', 'ok'] })).choices).toEqual(['warn', 'ok']);
 	});
@@ -683,6 +744,21 @@ describe('opens', () => {
 	test('no item whose id names none: the drawer would take a plus for a new item', () => {
 		for (const id of ['+', '.', '..']) expect(opens({ collection: 'disks', id }, readable), id).toBe(false);
 	});
+
+	test('no item of a system collection whose id is more than a key: it would be a request to another place', () => {
+		const all = () => true;
+		const elsewhere = ['../flows/trigger/6f1b0a3e?x=1', 'a/b', 'a\\b', '4?fields=*', '4#x', '%2e%2e', '..%2fflows', '.\t.', '4 ', '4\n', '\u00854'];
+
+		for (const id of elsewhere) expect(opens({ collection: 'directus_users', id }, all), JSON.stringify(id)).toBe(false);
+
+		// A key of a system collection: a number, a UUID, the name of a collection.
+		for (const id of ['4', '6f1b0a3e-5b0c-4a53-9d1c-0d2f3a4b5c6d', 'disks', 'my-table.v2']) {
+			expect(opens({ collection: 'directus_users', id }, all), id).toBe(true);
+		}
+
+		// The key of an item of the project is one part of a path whatever it holds, so it may hold anything.
+		for (const id of elsewhere) expect(opens({ collection: 'disks', id }, all), JSON.stringify(id)).toBe(true);
+	});
 });
 
 describe('destination', () => {
@@ -704,6 +780,33 @@ describe('destination', () => {
 		expect(destination(`/admin/${'a'.repeat(100)}`)).toHaveLength(60);
 		expect(destination('https://')).toBe('');
 	});
+
+	test('a long host and a long scheme are cut as well', () => {
+		expect(destination(`https://${'a'.repeat(1900)}.example.com/`)).toBe('a'.repeat(60));
+		expect(destination(`${'s'.repeat(1900)}://channel`)).toBe('s'.repeat(60));
+		expect(destination(`${'s'.repeat(1900)}:channel`)).toBe('s'.repeat(60));
+		expect(destination(`slack://${'a'.repeat(1900)}`)).toHaveLength(60);
+
+		// Cut between two characters: a path of flags does not end in half of one.
+		const cut = destination(`/${'\u{1F6A9}'.repeat(100)}`);
+		expect(cut.length).toBeLessThanOrEqual(60);
+		expect([...cut.slice(1)].every((character) => character === '\u{1F6A9}')).toBe(true);
+	});
+
+	test('an address which names a scheme and no host is read as the browser reads it on the page', () => {
+		// With the scheme of the page it is a path of the page, and with the other one it is a host.
+		expect(destination('https:reports/4', 'https:')).toBe('https:reports/4');
+		expect(destination('https:reports/4', 'http:')).toBe('reports');
+		expect(destination('http:reports/4', 'http:')).toBe('http:reports/4');
+		expect(destination('http:reports/4', 'https:')).toBe('reports');
+
+		// Everything else says the same on both.
+		for (const protocol of ['http:', 'https:']) {
+			expect(destination('https://status.example.com/disks/4', protocol)).toBe('status.example.com');
+			expect(destination('/admin/content/disks/4', protocol)).toBe('/admin/content/disks/4');
+			expect(destination('slack://channel?id=C1', protocol)).toBe('slack://channel');
+		}
+	});
 });
 
 describe('cleanText', () => {
@@ -717,6 +820,7 @@ describe('cleanText', () => {
 	test('takes out the marks which turn the direction of the text around', () => {
 		// One which is left open would turn around whatever follows the text on the page.
 		expect(cleanText('Rack\u202e 4\u2066\u200f')).toBe('Rack 4');
+		expect(cleanText('\u061cRack 4\u061c')).toBe('Rack 4');
 	});
 
 	test('cuts between two characters, never in the middle of one', () => {
@@ -1230,6 +1334,73 @@ describe('scaled within limits', () => {
 		expect(scaled(input, grid, 0, 100, 10)).toEqual(value([{ use: 'ok', minScale: 33.3, maxScale: 66.6 }]));
 		expect(scaled(input, grid, 0, 38, 10)).toEqual(value([{ use: 'ok', scale: 40, minScale: 33.3, maxScale: 66.6 }]));
 		expect(scaled(input, grid, 0, 35, 10)).toEqual(value([{ use: 'ok', scale: 33.3, minScale: 33.3, maxScale: 66.6 }]));
+	});
+});
+
+describe('scaled and a limit with more decimals than can be counted', () => {
+	test('writes the limit as it is, and then has nothing more to write', () => {
+		const third = 1 / 3;
+		const input = value([{ use: 'ok', scale: 50, minScale: third, maxScale: 200 / 3 }]);
+		const least = scaled(input, drawn(input), 0, 0);
+
+		expect(least).toEqual(value([{ use: 'ok', scale: third, minScale: third, maxScale: 200 / 3 }]));
+
+		// The cell is at its least: asking for less again changes nothing. Written a little below the limit, it
+		// would be written again with every key.
+		expect(drawn(least).cells[0]?.scale).toBe(third);
+		expect(scaled(least, drawn(least), 0, 0)).toBeNull();
+		expect(scaled(least, drawn(least), 0, stepped(third, -1, 0, 1))).toBeNull();
+
+		// The most of the cell is what it has without a scale of its own, so there the scale is taken out.
+		expect(scaled(input, drawn(input), 0, 100)).toEqual(value([{ use: 'ok', minScale: third, maxScale: 200 / 3 }]));
+	});
+});
+
+describe('restored', () => {
+	const before = value(['ok', { use: 'warn', scale: 33.3 }, { use: 'ok', scale: null }, { color: '#111111', scale: 20 }, null]);
+
+	test('gives a cell the scale it had, exactly as it was written, and keeps the rest of the value', () => {
+		const now = value(
+			[{ use: 'ok', scale: 80 }, { use: 'down', scale: 60, tip: 'Rack 4' }, { use: 'ok', scale: 10 }, { color: '#111111', scale: 90 }, null],
+			{
+				stamp: 'theirs',
+			},
+		);
+
+		// A cell which had no scale of its own has none again, and is a name again where nothing else is left.
+		expect(restored(now, before, 0)).toEqual({ ...now, cells: ['ok', ...now.cells.slice(1)] });
+
+		// A scale which is on no step of the field comes back as it was, and the state someone else gave stays.
+		expect((restored(now, before, 1) as { cells: unknown[] }).cells[1]).toEqual({ use: 'down', scale: 33.3, tip: 'Rack 4' });
+		expect((restored(now, before, 2) as { cells: unknown[] }).cells[2]).toEqual({ use: 'ok', scale: null });
+		expect((restored(now, before, 3) as { cells: unknown[] }).cells[3]).toEqual({ color: '#111111', scale: 20 });
+		expect((restored(now, before, 1) as { stamp: string }).stamp).toBe('theirs');
+	});
+
+	test('a cell which has become a name again gets its scale back as an object', () => {
+		expect(restored(value(['ok', 'down']), before, 1)).toEqual(value(['ok', { use: 'down', scale: 33.3 }]));
+	});
+
+	test('a field which held nothing before gives every cell back as it stands without a scale', () => {
+		expect(restored(value(['ok', { use: 'ok', scale: 40 }]), null, 1)).toEqual(value(['ok', 'ok']));
+		expect(restored(value(['ok', { use: 'ok', scale: 40, tip: 'Rack 4' }]), null, 1)).toEqual(value(['ok', { use: 'ok', tip: 'Rack 4' }]));
+	});
+
+	test('changes nothing where there is nothing to give back', () => {
+		expect(restored(before, before, 0)).toBeNull();
+		expect(restored(before, before, 1)).toBeNull();
+		expect(restored(before, before, 4)).toBeNull();
+		expect(restored(before, before, 9)).toBeNull();
+		expect(restored(before, before, -1)).toBeNull();
+		expect(restored('not json', before, 0)).toBeNull();
+		expect(restored(null, before, 0)).toBeNull();
+		expect(restored(value([null, 7]), before, 1)).toBeNull();
+	});
+
+	test('reads a value which arrives as text', () => {
+		expect(restored(JSON.stringify(value(['ok', { use: 'warn', scale: 70 }])), JSON.stringify(before), 1)).toEqual(
+			value(['ok', { use: 'warn', scale: 33.3 }]),
+		);
 	});
 });
 

@@ -833,8 +833,6 @@ describe('neighbour', () => {
 		expect(neighbour(3, 'ArrowRight', 4, 12)).toBe(4);
 		expect(neighbour(5, 'ArrowUp', 4, 12)).toBe(1);
 		expect(neighbour(5, 'ArrowDown', 4, 12)).toBe(9);
-		expect(neighbour(5, 'Home', 4, 12)).toBe(0);
-		expect(neighbour(5, 'End', 4, 12)).toBe(11);
 	});
 
 	test('stays where there is no cell that way', () => {
@@ -843,5 +841,9 @@ describe('neighbour', () => {
 		expect(neighbour(2, 'ArrowUp', 4, 10)).toBe(2);
 		expect(neighbour(7, 'ArrowDown', 4, 10)).toBe(7);
 		expect(neighbour(5, 'Enter', 4, 10)).toBe(5);
+
+		// Home and End lead to the first and the last cell which is drawn, which only the component knows.
+		expect(neighbour(5, 'Home', 4, 10)).toBe(5);
+		expect(neighbour(5, 'End', 4, 10)).toBe(5);
 	});
 });

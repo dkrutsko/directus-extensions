@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { read } from '../src/grid';
 import { canEdit, readOptions, readStates } from '../src/options';
 
 describe('readOptions', () => {
@@ -312,6 +313,67 @@ describe('readStates', () => {
 		expect(readStates([{ name: 'a', use: 'a' }])[0]?.cell).toEqual({ tip: 'a' });
 		expect(readStates([{ name: 'a', use: 'nope' }])[0]?.cell).toEqual({ tip: 'a' });
 		expect(readStates([{ name: 'a', use: 7 }])[0]?.cell).toEqual({ tip: 'a' });
+	});
+
+	test('rows which start from each other in a circle start from nothing, so that they refuse no value', () => {
+		const pair = readStates([
+			{ name: 'a', use: 'b', color: '#111111' },
+			{ name: 'b', use: 'a', label: 'Bee' },
+			{ name: 'c', use: 'a' },
+		]);
+
+		// Both rows of the circle stand alone, each with a label, and the row which led into it still starts from one.
+		expect(pair.map((state) => state.cell)).toEqual([{ color: '#111111', tip: 'a' }, { tip: 'Bee' }, { use: 'a' }]);
+
+		const ring = readStates([
+			{ name: 'a', use: 'b' },
+			{ name: 'b', use: 'c' },
+			{ name: 'c', use: 'a' },
+			{ name: 'd', color: '#222222' },
+			{ name: 'e', use: 'd' },
+		]);
+
+		expect(ring.map((state) => state.cell)).toEqual([{ tip: 'a' }, { tip: 'b' }, { tip: 'c' }, { color: '#222222', tip: 'd' }, { use: 'd' }]);
+
+		// With the rows as they are read, an empty field and a value are both drawn.
+		for (const presets of [pair, ring]) {
+			expect(read(null, presets, 4).ok).toBe(true);
+			expect(read({ cells: ['a', 'b', 'c'] }, presets).ok).toBe(true);
+		}
+	});
+
+	test('a chain of rows is no longer than a value may make one', () => {
+		// Forty rows which each start from the next. A value may have 32 links in a chain: the row which would be the
+		// thirty-third starts from nothing, and the rows which lead to it count from there.
+		const rows = Array.from({ length: 40 }, (_, index) => ({ name: `s${index}`, ...(index < 39 ? { use: `s${index + 1}` } : { color: '#111111' }) }));
+		const presets = readStates(rows);
+
+		expect(presets.filter((state) => state.cell['use'] === undefined).map((state) => state.name)).toEqual(['s6', 's39']);
+		expect(read(null, presets, 4).ok).toBe(true);
+		expect(read({ cells: rows.map((row) => row.name) }, presets).ok).toBe(true);
+
+		// A chain which is as long as it may be is kept whole.
+		const whole = readStates(rows.slice(7));
+		expect(whole.filter((state) => state.cell['use'] === undefined).map((state) => state.name)).toEqual(['s39']);
+	});
+
+	test('a toggle of a row says something only where it is on', () => {
+		const states = readStates([
+			{ name: 'held', lockState: true, lockScale: true, reserved: true },
+			{ name: 'free', use: 'held', lockState: false, lockScale: false, reserved: false },
+		]);
+
+		// A row which starts from another cannot take a lock or a reservation of that one away.
+		expect(states[1]?.cell).toEqual({ use: 'held' });
+
+		const grid = read({ cells: ['free'] }, states);
+		expect(grid.ok && grid.grid?.cells[0]).toMatchObject({ lockState: true, lockScale: true });
+		expect(grid.ok && grid.grid?.states[1]?.reserved).toBe(true);
+
+		// A value can.
+		const freed = read({ shared: { free: { lockState: false, lockScale: false, reserved: false } }, cells: ['free'] }, states);
+		expect(freed.ok && freed.grid?.cells[0]).toMatchObject({ lockState: false, lockScale: false });
+		expect(freed.ok && freed.grid?.states[1]?.reserved).toBe(false);
 	});
 
 	test('is empty for anything which is not a list', () => {
