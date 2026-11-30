@@ -513,7 +513,7 @@ describe('read', () => {
 		expect(refusal(value([{ lockState: 'yes' }]))).toBe('Cell 1: "lockState" must be true or false.');
 		expect(refusal(value([{ lockScale: 1 }]))).toBe('Cell 1: "lockScale" must be true or false.');
 		expect(refusal(value([{ use: 4 }]))).toBe('Cell 1: "use" must be the name of a shared cell.');
-		expect(refusal(value([], { columns: 0 }))).toBe('"columns" must be a whole number from 1 to 1000.');
+		expect(refusal(value([], { columns: 0 }))).toBe('"columns" must be a whole number from 1 to 1,000.');
 		expect(refusal(value([], { choices: ['ok', 'nope'] }))).toBe('"choices": there is no shared cell "nope".');
 		expect(refusal(value([{ use: 'ok', scale: '1' }]))).toBe('Cell 1: "scale" must be a number.');
 		expect(refusal(value([{ use: 'ok', scale: Number.NaN }]))).toBe('Cell 1: "scale" must be a number.');

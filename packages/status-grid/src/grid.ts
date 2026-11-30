@@ -500,7 +500,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 
 	// Every name once, in the order which becomes the order of the states: the field's first, then what the value adds.
 	const names = [...new Set([...ofField.keys(), ...ofValue.keys()])];
-	if (names.length > MAX_SHARED) throw new Refusal(`There can be ${MAX_SHARED} shared cells at most.`);
+	if (names.length > MAX_SHARED) throw new Refusal(`There can be ${MAX_SHARED.toLocaleString('en-US')} shared cells at most.`);
 
 	const resolved = new Map<string, Omit<Cell, 'state'>>();
 	// How many shared cells each one starts from, one after the other: the length of its chain.
@@ -594,7 +594,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	if (data['columns'] !== undefined && data['columns'] !== null) {
 		const wanted = data['columns'];
 		if (typeof wanted !== 'number' || !Number.isInteger(wanted) || wanted < 1 || wanted > MAX_COLUMNS) {
-			throw new Refusal(`"columns" must be a whole number from 1 to ${MAX_COLUMNS}.`);
+			throw new Refusal(`"columns" must be a whole number from 1 to ${MAX_COLUMNS.toLocaleString('en-US')}.`);
 		}
 		columns = wanted;
 	}

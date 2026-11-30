@@ -20,7 +20,7 @@ This draws seven places in rows of four: two green cells, an amber one, an empty
 
 ## The status grid
 
-A field without a status grid holds `null`. Any other value is the status grid itself: an object with these fields.
+A field without a status grid holds `null`, and text without a character in it counts as that. Any other value is the status grid itself: an object with these fields.
 
 | Field | Value |
 |---|---|
@@ -29,7 +29,7 @@ A field without a status grid holds `null`. Any other value is the status grid i
 | `columns` | Optional. The number of cells in a row, from 1 to 1,000. Without it the field's option decides, and without that the width of the form. |
 | `choices` | Optional. A list of names of shared cells: the states the selection wheel offers as the brush, in its order. Without it, every shared cell. A name which is listed twice is offered once, where it comes first. A [reserved](#shared-cells) one is never offered, whether it is named here or not. |
 
-Any other field next to these is ignored and kept when a change by hand writes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
+`shared`, `columns` and `choices` set to `null` count as left out. Any other field next to these is ignored and kept when a change by hand writes the value, so a writer can keep bookkeeping of its own there, such as a timestamp.
 
 ## Cells
 
@@ -77,13 +77,16 @@ The `id` is always a string, also for a numeric key. The item opens in a side dr
 { "use": "down", "link": "https://status.example.com/disks/4" }
 ```
 
-It is opened in a new tab. **An address can have any scheme,** so a link can lead into an app as well as to a page: `slack://channel?team=T1&id=C1`, `mailto:oncall@example.com`, `tel:+15550100`. The browser hands such an address to the app its scheme belongs to, usually after asking; where no app has that scheme, nothing happens. An address without a scheme is one of the Data Studio itself, read against the page the form is on: `/admin/content/disks/4`.
+It is opened in a new tab. **An address can have any scheme,** so a link can lead into an app as well as to a page: `slack://channel?team=T1&id=C1`, `mailto:oncall@example.com`, `tel:+15550100`. The browser hands such an address to the app its scheme belongs to, usually after asking; where no app has that scheme, nothing happens. An address without a scheme is one of the Data Studio itself: `/admin/content/disks/4`. One which does not begin with a slash is read against the address of the Data Studio, which ends in `/admin/`, and not against the page the form is on: `content/disks/4` is the same page.
 
 - **Three schemes are rejected:** `javascript:`, `data:` and `vbscript:`. Such an address is no place to go to: it is a script, which would run as whoever clicks the cell.
 - **A click follows the link while there is no brush,** and so do Enter and Space on the cell. With a brush a click paints, as on any cell: put the brush away to follow a link. A drag from a cell still resizes it where that is on, and only a press which does not move is a click.
 - **A link is followed in a read-only field too.** There it is all a click does.
-- **A link to an item is only offered when its collection exists and the user may read it.** Otherwise the cell is a cell like any other. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens a drawer with the notice of Directus.
-- **The tooltip says where an address leads,** after an arrow: the host of a page (`↗ status.example.com`), the path of a page of the Data Studio, or the scheme of anything else (`↗ slack://channel`). A cell shows no address of its own, and whoever clicks it did not write it.
+- **A link to an item is only offered when its collection exists and the user may read it.** Otherwise the cell is a cell like any other. The interface cannot know whether the item itself exists: a link to one which does not, or which the user may not read, opens no drawer, and Directus shows its own "You don't have permission to access this" dialog.
+- **Some ids are never offered,** and the cell is then a cell like any other too:
+  - `+`, `.` and `..`, which name no item: the first is the form for a new one.
+  - **In a system collection** (one whose name starts with `directus_`, such as `directus_users`), an id which holds `/`, `\`, `?`, `#`, `%`, a space or a control character. The keys of those collections, which are numbers, UUIDs and names, hold none of these, and such an id would not name an item: it would be a request to another place of the API, sent as whoever clicks. The key of an item of your own collections can hold anything.
+- **The tooltip says where an address leads,** after an arrow: the host of a page (`↗ status.example.com`), the path of a page of the Data Studio, or the scheme of anything else (`↗ slack://channel`), in 60 characters at most. A cell shows no address of its own, and whoever clicks it did not write it.
 - **It is handed down like every other field of a cell.** A shared cell can have a link, which every cell of that state then has, and a cell takes it away with `null`.
 - The legend and the selection wheel follow no link: an entry there stands for a state, not for a cell.
 
@@ -223,6 +226,7 @@ A value's shared cell is laid over the field's state of the same name, as below,
 - **`use` starts a shared cell from another one instead.** A value's `"down": { "use": "warn" }` is the state "warn" under the name "down": it starts from "warn" as it is, and nothing of the field's row "down" is kept. Use it to replace a state of the field as a whole, or name every field with `null`.
 - **A shared cell can be reserved:** `"reserved": true` makes it a state which only a writer gives. The selection wheel and the legend do not offer it as the brush, and `choices` cannot bring it back. It is still drawn, listed in the legend and counted. The field's **States** option has it as **Reserved**. Only a shared cell reads this field: in an entry of `cells` it is ignored.
 - A shared cell which uses another has that one's fields, and its own win, field by field, `reserved` among them. A row of the States option can do the same (**Based On**), and sees what a value has made of the state it starts from. A chain which leads back to itself is rejected, and so is one of more than 32, in whatever order the shared cells are written.
+- **The rows of the States option never reject a value.** Rows which are based on each other in a circle are based on nothing, each of them, and so is a row at the end of a chain of more than 32. The three toggles of a row (**Reserved**, **Lock State**, **Lock Size**) say something only where they are on, so a row cannot take away a lock or a reservation of the state it is based on. A value can: `"lockState": false`.
 - A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not.
 - The order of the states is the order they are written in: the field's first. JSON keeps the order of an object's keys, except that names which are whole numbers (`"1"`, `"2"`) sort first in JavaScript: use `choices` when the order matters and the names are numbers.
 
@@ -247,8 +251,9 @@ A value may be written while the form is open and someone drags over the cells. 
 | The text of a tooltip (`tip`) | 200 characters. A longer one is cut and ends in three dots. |
 | The address of a `link` | 2,000 characters |
 | A colour | 80 characters |
+| What the tooltip says of an address | 60 characters. A longer host, path or scheme is cut. |
 
-In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. A value over one of the first four limits is rejected, and so is an address which is too long. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
+In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. The name of a shared cell is treated the same, and cut the same, wherever it is shown: it is the label of a state which has no `tip`. A value over one of the first four limits is rejected, and so are an address and a colour which are too long. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
 
 ## When a value is rejected
 
@@ -261,14 +266,15 @@ A value which does not follow this page is not drawn. The field shows a notice w
 | `"cells" must be a list.` | `cells` is missing or something else. |
 | `There can be 10,000 cells at most.` | |
 | `Cell 3 must be the name of a shared cell, an object or null.` | An entry of `cells` is a number, a boolean or a list. |
-| `Cell 3: there is no shared cell "ook".` | A cell, a shared cell or `choices` names a state which neither the field nor the value defines. |
-| `Cell 3: "use" must be the name of a shared cell.` | `use` is not text. |
+| `…: there is no shared cell "ook".` | A cell or a shared cell names a state which neither the field nor the value defines. |
+| `"choices": there is no shared cell "ook".` | So does `choices`. |
+| `…: "use" must be the name of a shared cell.` | `use` is not text. |
 | `"shared" must be an object of cells by name.` | |
 | `The shared cell "ok" must be an object.` | |
 | `There can be 500 shared cells at most.` | |
 | `…: the shared cells use each other in a circle, or in a chain of more than 32.` | |
 | `…: "reserved" must be true or false.` | Also for `lockState` and `lockScale`. |
-| `…: "red" is not a hex color or a theme variable.` | A colour of `color`. |
+| `…: "red" is not a hex color or a theme variable.` | A colour of `color`. Also for one of more than 80 characters. |
 | `…: "color" must be a color or an object with "type" and "colors".` | |
 | `…: the "type" of a color must be one of solid, split, dot, stripes, checker, hollow.` | |
 | `…: "stripes" needs one color or two in "colors".` | `colors` is missing, empty or longer than two. |
@@ -283,5 +289,5 @@ A value which does not follow this page is not drawn. The field shows a notice w
 | `…: a link can be 2,000 characters at most.` | |
 | `…: "scale" must be a number.` | Also for `minScale` and `maxScale`. Text which holds a number is not one. |
 | `"choices" must be a list of names of shared cells.` | `choices` is no list, or an entry of it is not text. |
-| `"columns" must be a whole number from 1 to 1000.` | |
+| `"columns" must be a whole number from 1 to 1,000.` | |
 | `The value could not be read.` | Something went wrong which this page does not foresee. Please report it. |

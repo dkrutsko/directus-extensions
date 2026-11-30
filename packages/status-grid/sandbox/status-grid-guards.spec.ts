@@ -68,6 +68,8 @@ test.beforeAll(async ({ api }) => {
 			// More rows than the window is high, and more cells in a row than the form is wide.
 			grid('tall', { cellSize: 40, gap: 6 }),
 			grid('broad', { cellSize: 40, gap: 6 }),
+			// A cell whose scale is on no step of the field.
+			grid('offstep', { cellSize: 40, gap: 6, resize: true }),
 		],
 	});
 
@@ -85,6 +87,7 @@ test.beforeAll(async ({ api }) => {
 			rows: { shared: { kept: { tip: 'Kept back' } }, cells: ['held', 'kept', 'ok'] },
 			tall: { columns: 2, cells: Array.from({ length: 60 }, () => 'ok') },
 			broad: { columns: 60, cells: Array.from({ length: 60 }, () => 'ok') },
+			offstep: { cells: [{ use: 'ok', scale: 33.3 }, 'ok'] },
 		})
 	).id;
 });
@@ -682,6 +685,38 @@ test('a value which changes between a press and the first move of its drag is wh
 	await page.mouse.up();
 	await expect(legend(page, 'mixed')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
 	expect(await shareOf(page, 'mixed', 2)).toBe(0.98);
+});
+
+test('Escape on a drag which resized, where the value changed under it, gives the cell its scale back as it was written', async ({ page, api }) => {
+	await open(page);
+
+	// The drag makes the first cell larger. Then the keys go to the second cell and resize that one: a change of
+	// the value which is not the drag's.
+	const from = await middle(page, 'offstep', 0);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 30, from.y - 30, { steps: 8 });
+	expect(await shareOf(page, 'offstep', 0)).toBeGreaterThan(0.5);
+
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('-');
+	await page.keyboard.press('-');
+	expect(await shareOf(page, 'offstep', 1)).toBe(0.98);
+
+	// The first cell is at 33.3 again, which is on no step of the field, and what the keys did stays.
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	expect(await shareOf(page, 'offstep', 0)).toBe(0.333);
+	expect(await shareOf(page, 'offstep', 1)).toBe(0.98);
+
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect
+		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).offstep)
+		.toEqual({
+			cells: [
+				{ use: 'ok', scale: 33.3 },
+				{ use: 'ok', scale: 98 },
+			],
+		});
 });
 
 test('the keys bring the cell they move to into view, in a status grid taller than the window and one wider than the form', async ({ page }) => {

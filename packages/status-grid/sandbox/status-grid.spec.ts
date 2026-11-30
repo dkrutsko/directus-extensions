@@ -998,7 +998,7 @@ test('a field which is not painted takes no brush', async ({ page, api }) => {
 	await expect(field(page, 'plain').locator('.sg-cell[tabindex]')).toHaveCount(0);
 });
 
-test('a read-only field is a picture which takes no click, and a value which is not a status grid is a notice', async ({ page }) => {
+test('in a read-only field without links nothing can be done: it is a picture; and a value which is not a status grid is a notice', async ({ page }) => {
 	await open(page);
 
 	const fixed = field(page, 'fixed');

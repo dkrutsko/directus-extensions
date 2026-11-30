@@ -1,12 +1,15 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
-// The guards of the bundle which a script can check: the styles of the two components name no colour of their own,
-// so every theme works, and no comment reaches the bundle, which every page of the Data Studio loads.
+// The guards of the bundle which a script can check: the styles of the components name no colour of their own, so
+// every theme works, and no comment reaches the bundle, which every page of the Data Studio loads.
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+
+// The components which have styles, and the one which has none: the drawer of a link is the app's own, as it is.
 const COMPONENTS = ['interface.vue', 'cells.vue'];
+const UNSTYLED = ['drawer.vue'];
 const BUNDLE = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
 /** The style block of a component: what is between its `<style>` tags. */
@@ -63,6 +66,15 @@ function wordsOf(value: string): string[] {
 }
 
 describe('the styles of the components', () => {
+	test('every component is one of those which are checked here, or one which has no styles to check', () => {
+		const components = readdirSync(fileURLToPath(new URL('../src', import.meta.url))).filter((file) => file.endsWith('.vue'));
+
+		// A new component has to be put on one of the two lists, or its styles would go unchecked.
+		expect(components.sort()).toEqual([...COMPONENTS, ...UNSTYLED].sort());
+
+		for (const component of UNSTYLED) expect(read(`../src/${component}`), component).not.toMatch(/<style/);
+	});
+
 	for (const component of COMPONENTS) {
 		test(`${component}: no comment, which the build would keep in the bundle`, () => {
 			const css = styleOf(component);

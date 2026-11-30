@@ -1,9 +1,27 @@
-// The demo of the Status Grid interface: one form (a singleton) with every option at least once. The sandbox builds it
-// from this file; how a definition works is in sandbox/README.md, "Demos".
+// The demo of the Status Grid interface: one form (a singleton) with every option at least once, every field of a
+// state's row among them, and a small collection of disks which the links to items open. The sandbox builds it from
+// this file; how a definition works is in sandbox/README.md, "Demos".
 import { collection, field, group } from '../../../sandbox/demo/define.mjs';
+
+const DISKS = 'demo_status_grid_disks';
 
 /** A JSON field on the Status Grid. */
 const grid = (key, name, spec) => field(key, name, { type: 'json', interface: 'status-grid', ...spec });
+
+/** The shape of a field as its options have it: squares are what a field has which names none. */
+const shaped = (shape) => (shape === 'square' ? {} : { shape });
+
+/** A link to one of the disks. The format writes every id as text. */
+const disk = (id) => ({ collection: DISKS, id: String(id) });
+
+// The disks the links open: those of a small array.
+const ARRAY = [
+	[1, 'Disk 1', 'Rack A, bay 1', 'Healthy. Checked this morning.'],
+	[2, 'Disk 2', 'Rack A, bay 2', 'Healthy. Checked this morning.'],
+	[3, 'Disk 3', 'Rack A, bay 3', 'Degraded: the count of moved sectors is rising. A replacement is ordered.'],
+	[4, 'Disk 4', 'Rack B, bay 1', 'Down since Tuesday. The array is being rebuilt onto the spare.'],
+	[5, 'Spare', 'Rack B, bay 2', 'The spare of the array, which takes over from a disk that fails.'],
+];
 
 /** A value of the format: the cells, and whatever else stands beside them. */
 const value = (cells, rest = {}) => ({ ...rest, cells });
@@ -48,6 +66,14 @@ const PATTERNS = [
 	{ name: 'checker', label: 'Checkerboard', color: '#2ECDA7', pattern: 'checker', accent: '#172940' },
 	{ name: 'hollow', label: 'Hollow', color: '#6644FF', pattern: 'hollow' },
 	{ name: 'filled', label: 'Hollow, with a second color inside', color: '#6644FF', pattern: 'hollow', accent: '#FFA439' },
+];
+
+/** A split and stripes which their rows turn: the Angle of a state. */
+const TURNED = [
+	{ name: 'rise', label: 'Stripes at 45°', color: '#FFA439', pattern: 'stripes', accent: '#172940', angle: 45 },
+	{ name: 'fall', label: 'Stripes at 135°', color: '#2ECDA7', pattern: 'stripes', accent: '#172940', angle: 135 },
+	{ name: 'upright', label: 'Split at 90°', color: '#3399FF', pattern: 'split', accent: '#172940', angle: 90 },
+	{ name: 'level', label: 'Split at 0°', color: '#E35169', pattern: 'split', accent: '#172940', angle: 0 },
 ];
 
 /** The patterns with one colour each: a tint of it stands where the second colour would. */
@@ -157,7 +183,7 @@ const bubbles = (count, seed) => {
 	});
 };
 
-export default collection('demo_status_grid', {
+const demo = collection('demo_status_grid', {
 	name: 'Status Grid',
 	icon: 'grid_view',
 	note: 'The Status Grid interface with every option',
@@ -324,12 +350,12 @@ export default collection('demo_status_grid', {
 					value: value([...health(18, 12), ...Array.from({ length: 6 }, () => 'off')]),
 				}),
 				grid('reading', 'Read-only', {
-					note: 'A read-only field takes no click, no press and no key, whatever its options say.',
+					note: 'In a read-only field nothing can be changed, whatever its options say: there is no brush and no wheel, and no drag resizes a cell. The last cell has a link, which a click still follows.',
 					width: 'half',
 					readonly: true,
 					options: { shape: 'circle', cellSize: 24, gap: 4, resize: true, states: HEALTH },
 					brief,
-					value: value(health(16, 6)),
+					value: value([...health(15, 6), { use: 'ok', link: disk(1), tip: 'Disk 1, which a click opens' }]),
 				}),
 			],
 		),
@@ -455,16 +481,16 @@ export default collection('demo_status_grid', {
 			[
 				...[
 					['square', 'Squares'],
-					['rounded', 'Rounded Squares'],
+					['rounded', 'Rounded squares'],
 					['circle', 'Circles'],
 					['hexagon', 'Hexagons'],
-					['flat-hexagon', 'Flat Hexagons'],
+					['flat-hexagon', 'Flat hexagons'],
 					['triangle', 'Triangles'],
 					['diamond', 'Diamonds'],
 				].map(([shape, name]) =>
 					grid(`shape_${shape.replace('-', '_')}`, name, {
 						width: 'half',
-						options: shape === 'square' ? { states: HEALTH } : { shape, states: HEALTH },
+						options: { ...shaped(shape), states: HEALTH },
 						brief,
 						value: value(health(60, 11)),
 					}),
@@ -528,15 +554,15 @@ export default collection('demo_status_grid', {
 				...[
 					['square', 'Squares'],
 					['hexagon', 'Hexagons'],
-					['flat-hexagon', 'Flat Hexagons'],
+					['flat-hexagon', 'Flat hexagons'],
 					['circle', 'Circles'],
 					['triangle', 'Triangles'],
 					['diamond', 'Diamonds'],
-					['rounded', 'Rounded Squares'],
+					['rounded', 'Rounded squares'],
 				].map(([shape, name]) =>
 					grid(`pattern_${shape.replace('-', '_')}`, name, {
 						width: 'half',
-						options: { shape, cellSize: 36, gap: 4, states: PATTERNS },
+						options: { ...shaped(shape), cellSize: 36, gap: 4, states: PATTERNS },
 						brief,
 						value: value(patterns(21)),
 					}),
@@ -553,7 +579,7 @@ export default collection('demo_status_grid', {
 								? 'The gap is 0. Stripes and a checkerboard are one pattern over the whole grid, so neighbours in the same pattern join without a seam. Paint a cell with another of the states to see where it ends.'
 								: 'With a gap the cells do not touch, so nothing joins. Each cell has the same whole bands as without one, and across a small gap the stripes of two neighbours still nearly meet.',
 						width: 'half',
-						options: { shape, cellSize: 36, gap, legend: false },
+						options: { ...shaped(shape), cellSize: 36, gap, legend: false },
 						value: flowing(shape === 'triangle' ? 10 : 6, first, second),
 					}),
 				),
@@ -569,6 +595,13 @@ export default collection('demo_status_grid', {
 					options: { shape: 'hexagon', cellSize: 36, gap: 4, states: ONE_COLOR },
 					brief,
 					value: value(Array.from({ length: 15 }, (_, index) => ONE_COLOR[index % ONE_COLOR.length].name)),
+				}),
+				grid('pattern_angle', 'An angle set by the state', {
+					note: 'Each state has an Angle in its row of States, which turns its stripes or its split. Without one a pattern has the angle of the shape.',
+					width: 'half',
+					options: { shape: 'rounded', cellSize: 36, gap: 4, states: TURNED },
+					brief,
+					value: value(Array.from({ length: 16 }, (_, index) => TURNED[index % TURNED.length].name)),
 				}),
 				grid('pattern_small', 'The patterns at 12 pixels', {
 					note: 'A split, a dot and a hollow cell still read. Stripes and a checkerboard run together below about 10 pixels.',
@@ -606,7 +639,7 @@ export default collection('demo_status_grid', {
 				].map(([shape, name, note]) =>
 					grid(`angle_${shape.replace('-', '_')}`, name, {
 						note: `A split and stripes at 0, 30, 45, 60, 90, 120, 135 and 150 degrees, each a state of the value. ${note}`,
-						options: { shape, cellSize: 40, gap: 6, legend: false },
+						options: { ...shaped(shape), cellSize: 40, gap: 6, legend: false },
 						value: turned(),
 					}),
 				),
@@ -667,7 +700,7 @@ export default collection('demo_status_grid', {
 				value: value(['ok', 'hold', 'hold', 'escalated', 'warn', 'ok'], { shared: { hold: { tip: 'On hold until Friday' } } }),
 			}),
 			grid('linked', 'Cells with links', {
-				note: 'Without a brush, a click on a cell follows its link: a page in a new tab, an address which an app takes (here the mail program), and a page of the Data Studio itself. An item is linked as `{ "collection": "...", "id": "..." }` and opens in a drawer. The tooltip says where an address leads.',
+				note: 'Without a brush, a click on a cell follows its link: a page in a new tab, an address which an app takes (here the mail program), a page of the Data Studio itself, and an item, which opens in a drawer. The tooltip says where an address leads. The last cell has no link.',
 				width: 'half',
 				options: { shape: 'rounded', cellSize: 32, gap: 4, states: HEALTH },
 				brief,
@@ -675,8 +708,21 @@ export default collection('demo_status_grid', {
 					{ use: 'ok', link: 'https://directus.io/', tip: 'A page' },
 					{ use: 'warn', link: 'mailto:oncall@example.com?subject=Degraded', tip: 'A mail' },
 					{ use: 'down', link: '/admin/users', tip: 'A page of the Data Studio' },
+					{ use: 'down', link: disk(4), tip: 'An item: disk 4' },
 					'ok',
 				]),
+			}),
+			grid('linked_state', 'A link to an item, set by the state', {
+				note: 'The row of "Spare" names an item, by Link Collection and Link Item: every cell of that state opens it. The value gives one cell of it a link of its own.',
+				width: 'half',
+				options: {
+					shape: 'rounded',
+					cellSize: 32,
+					gap: 4,
+					states: [...HEALTH, { name: 'spare', label: 'Spare', color: '#3399FF', linkCollection: DISKS, linkId: '5' }],
+				},
+				brief,
+				value: value(['ok', 'spare', 'ok', 'spare', { use: 'spare', link: disk(3), tip: 'Spare, which stands in for disk 3' }, 'warn']),
 			}),
 			grid('broken', 'A value which is not a status grid', {
 				note: 'A value which does not follow the format is not drawn, and the notice names the place.',
@@ -687,3 +733,21 @@ export default collection('demo_status_grid', {
 		]),
 	],
 });
+
+// The disks the links open, under the demo in the navigation.
+const disks = collection(DISKS, {
+	name: 'Disks',
+	icon: 'storage',
+	note: 'The items which the cells of the Status Grid demo link to',
+	supports: demo.collection,
+	about: 'The disks which the cells of **Status Grid** link to. A link opens one in a drawer, view-only.',
+	template: '{{name}}',
+	fields: [
+		field('name', 'Name', { interface: 'input', width: 'half', describe: false }),
+		field('place', 'Place', { interface: 'input', width: 'half', describe: false }),
+		field('condition', 'Condition', { type: 'text', interface: 'input-multiline', describe: false }),
+	],
+	items: ARRAY.map(([id, name, place, condition]) => ({ id, name, place, condition })),
+});
+
+export default [demo, disks];

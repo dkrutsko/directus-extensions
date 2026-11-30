@@ -239,7 +239,7 @@ export default defineInterface({
 								width: 'half-right',
 								interface: 'boolean',
 								options: { label: 'Cannot be painted' },
-								note: 'Never offered as the brush: only a flow or a script gives it.',
+								note: 'Never offered as the brush: only a flow or a script gives it. Off: as the state this one is based on.',
 							},
 							schema: { default_value: false },
 						},
@@ -285,7 +285,7 @@ export default defineInterface({
 								width: 'half-right',
 								interface: 'input',
 								options: { placeholder: 'ok', font: 'monospace' },
-								note: 'The name of another state to start from. This row then says only what differs.',
+								note: 'The name of another state to start from. This row then says only what differs. States which are based on each other in a circle are based on nothing.',
 							},
 						},
 						{
@@ -296,7 +296,7 @@ export default defineInterface({
 								width: 'half-left',
 								interface: 'boolean',
 								options: { label: 'Keep cells in this state' },
-								note: 'The brush leaves a cell of this state alone.',
+								note: 'The brush leaves a cell of this state alone. Off: as the state this one is based on.',
 							},
 							schema: { default_value: false },
 						},
@@ -308,7 +308,7 @@ export default defineInterface({
 								width: 'half-right',
 								interface: 'boolean',
 								options: { label: 'Keep cells at their size' },
-								note: 'A drag and the keys leave the size of a cell of this state alone.',
+								note: 'A drag and the keys leave the size of a cell of this state alone. Off: as the state this one is based on.',
 							},
 							schema: { default_value: false },
 						},
@@ -352,7 +352,7 @@ export default defineInterface({
 		// the field it shows before it is a plain half too (app/src/components/v-form/utils/update-field-widths.ts:5-16
 		// in Directus 11.17.4), so a hidden one (the texts of the size without a tooltip, the sensitivity without
 		// resizing) would shift every pair after it. `half-left` and `half-right` are laid where they say
-		// (app/src/styles/mixins/_form-grid.scss:30-41).
+		// (app/src/styles/mixins/_form-grid.scss:30-46).
 		{
 			field: 'legend',
 			name: 'Legend',

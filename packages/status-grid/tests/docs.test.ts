@@ -4,7 +4,9 @@ import { read } from '../src/grid';
 import type { Preset } from '../src/grid';
 
 // What the documentation shows is what the interface takes: the values written out in the README and in
-// docs/format.md are read here, and the notices which docs/format.md lists are the ones the reader gives.
+// docs/format.md are read here, and the notices which docs/format.md lists are the ones the reader gives. People
+// search that table for what their field says, so it is held to the reader both ways: every row is a notice which a
+// value here brings up, every notice has a row, and every notice the source can give is brought up here.
 
 const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
@@ -70,6 +72,7 @@ describe('the notices which docs/format.md lists', () => {
 		[{ cells: Array.from({ length: 10_001 }, () => null) }, 'There can be 10,000 cells at most.'],
 		[{ cells: [null, null, 7] }, 'Cell 3 must be the name of a shared cell, an object or null.'],
 		[{ cells: [null, null, 'ook'] }, 'Cell 3: there is no shared cell "ook".'],
+		[{ choices: ['ook'], cells: [] }, '"choices": there is no shared cell "ook".'],
 		[{ cells: [null, null, { use: 7 }] }, 'Cell 3: "use" must be the name of a shared cell.'],
 		[{ shared: [], cells: [] }, '"shared" must be an object of cells by name.'],
 		[{ shared: { ok: 'green' }, cells: [] }, 'The shared cell "ok" must be an object.'],
@@ -97,26 +100,67 @@ describe('the notices which docs/format.md lists', () => {
 		[{ cells: [{ link: `https://example.com/${'a'.repeat(2000)}` }] }, 'Cell 1: a link can be 2,000 characters at most.'],
 		[{ cells: [{ scale: '50' }] }, 'Cell 1: "scale" must be a number.'],
 		[{ choices: 'ok', cells: [] }, '"choices" must be a list of names of shared cells.'],
-		[{ columns: 0, cells: [] }, '"columns" must be a whole number from 1 to 1000.'],
+		[{ columns: 0, cells: [] }, '"columns" must be a whole number from 1 to 1,000.'],
 	];
 
 	test.each(refused)('%j', (value, notice) => {
 		expect(read(value, PRESETS)).toEqual({ ok: false, message: notice });
 	});
 
-	test('are those, and one for what nobody foresaw', () => {
+	/** Whether a row of the table stands for a notice: as it is written, or after the place which the notice names. */
+	const stands = (row: string, notice: string) => (row.startsWith('…') ? notice.endsWith(row.slice(1)) : notice === row);
+
+	test('every row of the table is a notice the reader gives, and every notice it gives has a row', () => {
 		const said = refused.map(([, notice]) => notice);
+		const rows = listed.filter((row) => row !== 'The value could not be read.');
 
-		// Every notice of the table is one a value above brings up: as it stands, or after the place it names.
-		for (const notice of listed.filter((entry) => entry !== 'The value could not be read.')) {
-			const tail = notice.startsWith('…') ? notice.slice(1) : notice;
+		for (const row of rows)
 			expect(
-				said.some((message) => (notice.startsWith('…') ? message.endsWith(tail) : message === notice)),
-				notice,
+				said.some((notice) => stands(row, notice)),
+				`no value here brings up the row: ${row}`,
 			).toBe(true);
-		}
+		for (const notice of said)
+			expect(
+				rows.some((row) => stands(row, notice)),
+				`the table has no row for: ${notice}`,
+			).toBe(true);
 
-		expect(listed).toHaveLength(refused.length + 1);
+		// One row for each, and none twice.
+		expect(rows).toHaveLength(said.length);
+		expect(new Set(rows).size).toBe(rows.length);
+
+		// And the one for what nobody foresaw.
 		expect(listed).toContain('The value could not be read.');
+		expect(text('src/grid.ts')).toContain("message: 'The value could not be read.'");
+	});
+
+	test('every notice the source can give is one which a value above brings up', () => {
+		// The notices as the source writes them: the text of every refusal, with a gap wherever it puts something in.
+		const source = text('src/grid.ts');
+		const written = [...source.matchAll(/new Refusal\(\s*(`[^`]*`|'[^']*'|[A-Za-z_]\w*)\s*,?\s*\)/g)].map((match) => {
+			const given = match[1]!;
+			if (given.startsWith('`') || given.startsWith("'")) return given.slice(1, -1);
+
+			// A notice which is put together before it is thrown.
+			const named = new RegExp(`const ${given} = \`([^\`]*)\`;`).exec(source);
+			if (!named) throw new Error(`the notice "${given}" is not written out in the source`);
+			return named[1]!;
+		});
+
+		const patterns = [...new Set(written)].map((notice) => {
+			const parts = notice.split(/\$\{[^}]*\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+			return { notice, pattern: new RegExp(`^${parts.join('.*')}$`, 's') };
+		});
+
+		// Everything the reader refuses is found: the count is that of the notices as the source has them now.
+		expect(source.match(/new Refusal\(/g)).toHaveLength(written.length);
+		expect(patterns.length).toBeGreaterThan(25);
+
+		const said = refused.map(([, notice]) => notice);
+		for (const { notice, pattern } of patterns)
+			expect(
+				said.some((message) => pattern.test(message)),
+				`no value here brings up: ${notice}`,
+			).toBe(true);
 	});
 });
