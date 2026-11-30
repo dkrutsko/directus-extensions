@@ -199,12 +199,24 @@ export function cleanText(value: string): string {
 // own making. A link is written by one person and clicked by another: such a one would act as whoever clicks.
 const UNSAFE_SCHEMES = ['javascript:', 'data:', 'vbscript:'];
 
-// What an address without a scheme is read against, to tell that it has none. The browser reads it against the page.
+// What an address without a scheme is read against, to tell that it has none. The browser reads it against the page,
+// which is served by one of two schemes.
 const NOWHERE = 'https://nowhere.invalid/';
+const NOWHERE_PLAIN = 'http://nowhere.invalid/';
 
-/** The scheme of an address, such as `https:` or `slack:`, or `null` where it is no address. One without a scheme has `https:`. */
+/**
+ * The scheme of an address, such as `https:` or `slack:`, or `null` where it is no address. One without a scheme has
+ * `https:`.
+ *
+ * **It is an address only where a page of either scheme can open it.** One which names `http:` or `https:` and
+ * nothing after it (`https:`, `https:/`) is the page itself where the page has that scheme, and nothing a browser
+ * can read where it has the other one: there `window.open` throws. A value is not good on one site and bad on
+ * another, so such an address is none on both.
+ */
 function schemeOf(address: string): string | null {
 	try {
+		new URL(address, NOWHERE_PLAIN);
+
 		return new URL(address, NOWHERE).protocol;
 	} catch {
 		return null;
@@ -319,7 +331,7 @@ function endOf(host: string, most: number): string {
  * lead to.
  */
 export function destination(address: string, protocol = 'https:'): string {
-	const base = protocol === 'http:' ? 'http://nowhere.invalid/' : NOWHERE;
+	const base = protocol === 'http:' ? NOWHERE_PLAIN : NOWHERE;
 
 	try {
 		const url = new URL(address, base);
@@ -640,14 +652,14 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	if (data['cells'].length > MAX_CELLS) throw new Refusal(`There can be ${MAX_CELLS.toLocaleString('en-US')} cells at most.`);
 
 	// A cell which is only the name of a shared cell is that cell as it is drawn: one for all which name it.
-	const plain = new Map<string, Cell>();
+	const drawnOnce = new Map<string, Cell>();
 
 	function named(name: string, where: string): Cell {
-		let cell = plain.get(name);
+		let cell = drawnOnce.get(name);
 
 		if (!cell) {
 			cell = { ...settled(shared(name, where, 0), min, max), state: name };
-			plain.set(name, cell);
+			drawnOnce.set(name, cell);
 		}
 
 		return cell;

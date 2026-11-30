@@ -548,7 +548,7 @@ const demo = collection('demo_status_grid', {
 			'Patterns',
 			{
 				icon: 'texture',
-				text: 'A state is one color, or a pattern of two. A split runs from corner to corner, and stripes run along a side of the shape, unless the state names an angle. A checkerboard follows the sides of the shape. Each of the first fields has the seven patterns as its states.',
+				text: 'A state is one color, or a pattern of two. A split runs from corner to corner, and stripes run along a side of the shape, unless the state names an angle. A checkerboard follows the sides of the shape. Each of the first fields has seven looks as its states.',
 			},
 			[
 				...[

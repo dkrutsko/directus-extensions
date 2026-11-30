@@ -50,6 +50,7 @@ test.beforeAll(async ({ api }) => {
 			grid('sized', { resize: true }),
 			grid('frozen', {}, { readonly: true }),
 			grid('script', {}),
+			grid('bare', {}),
 			grid('system', {}),
 		],
 	});
@@ -73,6 +74,8 @@ test.beforeAll(async ({ api }) => {
 			sized: { cells: [{ use: 'ok', link: 'slack://channel?team=T1&id=C1' }, 'ok'] },
 			frozen: { cells },
 			script: { cells: [{ use: 'ok', link: 'javascript:alert(1)' }] },
+			// The sandbox is served by `http:`, where a browser cannot open the scheme `https:` with nothing after it.
+			bare: { cells: [{ use: 'ok', link: 'https:' }] },
 			// Items of a system collection: a user by its key, and two whose id is a path to another place.
 			system: {
 				cells: [
@@ -386,4 +389,11 @@ test('an address which would run a script is refused, and the field says so', as
 	await open(page);
 
 	await expect(field(page, 'script').locator('.sg-error-detail')).toHaveText('Cell 1: a link cannot be a "javascript:" address.');
+});
+
+test('an address which the browser could open on one site and not on another is refused on both, and the field says so', async ({ page }) => {
+	await open(page);
+
+	await expect(field(page, 'bare').locator('.sg-error-detail')).toHaveText('Cell 1: "https:" is not an address a link can open.');
+	await expect(field(page, 'bare').locator('.sg-cell')).toHaveCount(0);
 });

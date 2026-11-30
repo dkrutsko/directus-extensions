@@ -7,6 +7,8 @@ import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
 type Page = Parameters<typeof openItem>[0];
 
 const COLLECTION = 'sandbox_status_grid_guards';
+// A collection of its own for the options which are set by hand in the form: its field starts without any.
+const FORM = 'sandbox_status_grid_form';
 
 const STATES = [
 	{ name: 'ok', label: 'Healthy', color: '#2ECDA7' },
@@ -31,7 +33,17 @@ const grid = (field: string, options: object, meta: object = {}) => ({
 let id: number;
 
 test.beforeAll(async ({ api }) => {
-	await api.drop(COLLECTION);
+	await api.drop(COLLECTION, FORM);
+
+	await api.post('/collections', {
+		collection: FORM,
+		meta: { icon: 'grid_view' },
+		schema: {},
+		fields: [
+			{ field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } },
+			{ field: 'cells', type: 'json', schema: {}, meta: { interface: 'status-grid', special: ['cast-json'] } },
+		],
+	});
 
 	await api.post('/collections', {
 		collection: COLLECTION,
@@ -75,6 +87,11 @@ test.beforeAll(async ({ api }) => {
 			grid('dragged', { cellSize: 40, gap: 6, resize: true, paint: false }),
 			grid('hushed', { cellSize: 40, gap: 6, legend: false }),
 			grid('named', { cellSize: 40, gap: 6 }),
+			// Nothing to draw: no value and no number of cells, no value and no state to draw cells in, and a value
+			// whose list is empty.
+			grid('unset', {}),
+			grid('stateless', { cellCount: 4, states: [] }),
+			grid('none', {}),
 		],
 	});
 
@@ -96,8 +113,13 @@ test.beforeAll(async ({ api }) => {
 			dragged: { cells: ['ok', 'ok', 'ok'] },
 			hushed: { cells: ['ok', 'ok', 'down'] },
 			named: { shared: { spare: { color: '#3399FF' } }, cells: ['spare', { use: 'ok', tip: null }, 'ok'] },
+			none: { cells: [] },
 		})
 	).id;
+});
+
+test.afterAll(async ({ api }) => {
+	await api.drop(COLLECTION, FORM);
 });
 
 // Opens the item and waits until the form has come to rest: a wheel and a tooltip go when the page scrolls, as it
@@ -290,6 +312,60 @@ test('a row of the states shows the angle for a pattern which has a direction, a
 	for (const name of ['scale', 'use', 'lockState', 'lockScale', 'link', 'linkCollection', 'linkId']) await expect(row(name), name).toBeVisible();
 	await expect(row('use').locator('.field-name')).toContainText('Based On');
 	await expect(row('lockScale').locator('.field-name')).toContainText('Lock Size');
+});
+
+test('options which are set by hand in the form are stored as the interface reads them, and the field draws by them', async ({ page, api }) => {
+	const option = (name: string) => page.locator('.v-drawer').first().locator(`.field[data-field="${name}"]`);
+	const row = (name: string) => page.locator('.v-drawer').last().locator(`.field[data-field="${name}"]`);
+	const choose = (text: string) => page.locator('.v-menu-content .v-list-item', { hasText: text }).click();
+
+	await page.goto(`/admin/settings/data-model/${FORM}/cells`);
+	await page.locator('.v-drawer .v-tab', { hasText: 'Interface' }).click();
+	await expect(option('shape')).toBeVisible();
+
+	// A state, in a row of States: a name with spaces around it, a colour typed as text, and stripes at an angle.
+	await option('states').locator('.actions button').click();
+	await row('name').locator('input').fill('  ok ');
+	await row('label').locator('input').fill('Healthy');
+	await row('color').locator('input:not([type="color"])').fill('#2ECDA7');
+	await row('pattern').locator('.v-select').click();
+	await choose('Stripes');
+	await row('angle').locator('.v-select').click();
+	await choose('45°');
+	await page.locator('.v-drawer').last().locator('.header-bar i[data-icon="check"]').click();
+	await expect(page.locator('.v-drawer')).toHaveCount(1);
+
+	// Cells for an empty field, sizes which can be changed, and text around a size which begins or ends with a space.
+	await option('cellCount').locator('input').fill('3');
+	await option('resize').locator('.v-checkbox').click();
+	await option('prefix').locator('input').fill('Load: ');
+	await option('suffix').locator('input').fill(' units');
+	await page.locator('.v-drawer').first().locator('.header-bar i[data-icon="check"]').click();
+	await expect(page.locator('.v-drawer')).toHaveCount(0);
+
+	// What the form stored: the angle as a number, and every text as it was typed.
+	const { options } = (await api.get(`/fields/${FORM}/cells`)).meta;
+	expect(options).toMatchObject({ cellCount: 3, resize: true, prefix: 'Load: ', suffix: ' units' });
+	expect(options.states).toHaveLength(1);
+	expect(options.states[0]).toMatchObject({ name: '  ok ', label: 'Healthy', color: '#2ECDA7', pattern: 'stripes', angle: 45 });
+
+	// The field draws by it: three cells in the state, whose name is taken without its spaces, at their full size.
+	const item = (await api.post(`/items/${FORM}`, {})).id;
+	await openItem(page, FORM, item);
+	await page.waitForLoadState('networkidle');
+
+	const drawn = page.locator('main .field[data-field="cells"] .status-grid');
+	await expect(drawn.locator('.sg-cell')).toHaveCount(3);
+	await expect(drawn.locator('.sg-legend li')).toHaveText(['Healthy3']);
+	await drawn.locator('.sg-cell[data-index="0"]').hover();
+	await drawn.locator('.sg-cell[data-index="1"]').hover();
+	await expect(page.locator('.sg-tip')).toHaveText('Healthy \u00b7 Load: 100 units');
+
+	// A value names the state without the spaces: with them it would name a state which is not there.
+	await api.patch(`/items/${FORM}/${item}`, { cells: { cells: ['ok', 'ok'] } });
+	await page.reload();
+	await expect(drawn.locator('.sg-cell')).toHaveCount(2);
+	await expect(drawn.locator('.sg-legend li')).toHaveText(['Healthy2']);
 });
 
 test('the interface has a picture in the picker of a new field', async ({ page }) => {
@@ -968,4 +1044,47 @@ test('while the item of a form is loading, its cells take no click', async ({ pa
 	release();
 	await expect(empty.locator('.sg-cell[role="button"]')).toHaveCount(4);
 	await expect(empty.locator('button.sg-key')).toHaveCount(3);
+});
+
+test('a field with nothing to draw says "No cells": without a value and a number of cells, without a state, and for an empty list', async ({ page }) => {
+	await open(page);
+
+	for (const name of ['unset', 'stateless', 'none']) {
+		const notice = field(page, name).locator('.v-notice');
+
+		await expect(notice, name).toHaveText('No cells');
+		await expect(notice, name).not.toHaveClass(/danger/);
+		await expect(field(page, name).locator('.sg-cell, .sg-legend, .sg-error-title'), name).toHaveCount(0);
+
+		// A notice stands without the box of the cells.
+		expect(await field(page, name).evaluate((element) => parseFloat(getComputedStyle(element).borderTopWidth)), name).toBe(0);
+	}
+});
+
+test('a press on the wheel between its choices leaves the keys with the wheel', async ({ page }) => {
+	await open(page);
+
+	await cell(page, 'press', 0).click({ button: 'right' });
+	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+
+	// A corner of the wheel's square is on the wheel and on none of its choices.
+	const box = (await wheel(page).boundingBox())!;
+	const corner = { x: box.x + 3, y: box.y + 3 };
+	const hit = await page.evaluate(({ x, y }) => {
+		const under = document.elementFromPoint(x, y);
+		return { wheel: under?.closest('.sg-wheel') != null, choice: under?.closest('[data-choice]') != null };
+	}, corner);
+	expect(hit).toEqual({ wheel: true, choice: false });
+
+	await page.mouse.click(corner.x, corner.y);
+	await expect(wheel(page)).toBeVisible();
+	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+
+	// The arrows still go round, and Escape still closes the wheel and hands the focus back to the cells.
+	await page.keyboard.press('ArrowRight');
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Healthy' })).toBeFocused();
+	await page.mouse.click(corner.x, corner.y);
+	await page.keyboard.press('Escape');
+	await expect(wheel(page)).toBeHidden();
+	await expect(cell(page, 'press', 0)).toBeFocused();
 });

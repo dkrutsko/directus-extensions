@@ -156,6 +156,12 @@ describe('what a cell says', () => {
 		]);
 		expect(field(LOOK, false)(input).cells.map((cell) => cell.label)).toEqual(['', '', '']);
 		expect(field(LOOK, true)({ cells: ['ok'] }).cells[0]?.label).toBe('Cell 1 of 1: Healthy');
+
+		// An empty place is no cell: it is not counted, so the last cell is the last of as many as there are.
+		expect(field(LOOK, true)({ cells: [null, 'ok', null, 'down', null] }).cells.map((cell) => cell.label)).toEqual([
+			'Cell 1 of 2: Healthy',
+			'Cell 2 of 2: Down',
+		]);
 	});
 
 	test('its tooltip is its text, or else the name of its state, as the legend and a screen reader have it', () => {

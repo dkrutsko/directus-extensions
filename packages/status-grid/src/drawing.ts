@@ -212,6 +212,9 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 
 		const total = grid.cells.length;
 		const cells: DrawnCell[] = [];
+
+		// A screen reader is told which cell of how many one is. An empty place is no cell, and is not counted.
+		const count = grid.cells.reduce((sum, cell) => (cell === null ? sum : sum + 1), 0);
 		const byIndex = new Map<number, DrawnCell>();
 
 		// Whether the sizes of the cells say something: they can be changed, or one of them is not the full size. Then
@@ -261,7 +264,7 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 
 			if (editable) {
 				const leads = link === null ? '' : goes === null ? ', link' : `, link to ${goes}`;
-				label = `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}${leads}`;
+				label = `Cell ${cells.length + 1} of ${count}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}${leads}`;
 			}
 
 			const fresh: DrawnCell = {

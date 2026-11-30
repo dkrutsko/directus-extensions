@@ -697,6 +697,14 @@ describe('the link of a cell', () => {
 
 		for (const link of [7, true, ['https://example.com/'], '', '   ']) expect(refused(link), JSON.stringify(link)).toBe(message);
 		expect(refused('https://')).toBe('Cell 1: "https://" is not an address a link can open.');
+
+		// The scheme of a page and nothing after it is the page itself on a site of that scheme, and nothing a browser
+		// can open on a site of the other one. A value is good on both or on neither.
+		for (const address of ['https:', 'https:/', 'http:', 'http:/', 'HTTPS:', 'https:?tab=2', 'http:#top']) {
+			expect(refused(address), address).toBe(`Cell 1: "${address}" is not an address a link can open.`);
+		}
+
+		for (const address of ['https:reports/4', 'http:reports/4', 'https:/reports/4']) expect(linkOf(address), address).toBe(address);
 		expect(refused(`https://example.com/${'a'.repeat(MAX_LINK_LENGTH)}`)).toBe('Cell 1: a link can be 2,000 characters at most.');
 	});
 

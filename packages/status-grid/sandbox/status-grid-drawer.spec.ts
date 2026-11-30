@@ -137,6 +137,11 @@ test('in a drawer the wheel takes the keys, Escape closes the wheel alone, and t
 	await page.keyboard.press('ArrowRight');
 	await expect(wheel(page).getByRole('menuitemradio', { name: 'Degraded' })).toBeFocused();
 
+	// A press on the wheel beside its choices takes the focus nowhere: Escape is still the wheel's, not the drawer's.
+	const box = (await wheel(page).boundingBox())!;
+	await page.mouse.click(box.x + 3, box.y + 3);
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Degraded' })).toBeFocused();
+
 	await page.keyboard.press('Escape');
 	await expect(wheel(page)).toBeHidden();
 	await expect(drawers(page)).toHaveCount(1);

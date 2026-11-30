@@ -161,7 +161,8 @@ test('draws a cell for every entry which is not empty, and a legend with the cou
 	const cells = field(page, 'cells');
 	await expect(cells.locator('.sg-cell')).toHaveCount(4);
 	await expect(cells.locator('.sg-legend li')).toHaveText(['Healthy1', 'Degraded1', 'Down1']);
-	await expect(cells.getByRole('button', { name: 'Cell 4 of 5: Rack 4' })).toBeVisible();
+	// A cell says which of the cells it is: the empty place before it is no cell, and is not counted.
+	await expect(cells.getByRole('button', { name: 'Cell 3 of 4: Rack 4' })).toBeVisible();
 });
 
 test('a click changes nothing without a brush, and gives a cell the brush with one; the value is saved', async ({ page, api }) => {

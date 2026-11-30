@@ -558,6 +558,13 @@ function onWheel(target: EventTarget | null): boolean {
 	return target instanceof Element && target.closest('.sg-wheel') !== null;
 }
 
+// A press on the wheel between two of its choices lands on nothing which can hold the focus, so the browser would
+// hand the focus to the page: the keys would no longer reach the wheel, which is told of them by the choice they
+// are on, and Escape would close the drawer the form may be in. So a press on the wheel moves no focus at all.
+function onWheelDown(event: MouseEvent) {
+	event.preventDefault();
+}
+
 // A right click beside the open wheel closes it. On the cells it then does what it does there without a wheel: it
 // puts the brush away, or without one opens a new wheel where the click was. One on the wheel itself does nothing.
 function onVeilMenu(event: MouseEvent) {
@@ -999,10 +1006,10 @@ function onMenu(event: MouseEvent) {
 	// has begun a press: it is a right click and no press, and the menu of the browser would swallow its end. A drag
 	// which the other button ends takes its tooltip with it, which is the size alone while a cell is resized.
 	if (press?.mouse) {
-		const dragged = press.seized;
+		const wasDrag = press.seized;
 
 		endPress();
-		if (dragged) hideTip();
+		if (wasDrag) hideTip();
 	}
 
 	// Without a brush to put away and without a wheel to open, the menu is the browser's.
@@ -1326,7 +1333,13 @@ onBeforeUnmount(() => {
 						@contextmenu.prevent="onVeilMenu"
 						@keydown="onWheelKey"
 					>
-						<div v-show="!open.hidden" :key="open.id" class="sg-wheel" :style="{ left: `${open.x}px`, top: `${open.y}px` }">
+						<div
+							v-show="!open.hidden"
+							:key="open.id"
+							class="sg-wheel"
+							:style="{ left: `${open.x}px`, top: `${open.y}px` }"
+							@mousedown="onWheelDown"
+						>
 							<svg
 								:width="dial.reach * 2"
 								:height="dial.reach * 2"

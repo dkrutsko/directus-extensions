@@ -285,7 +285,7 @@ A value which does not follow this page is not drawn. The field shows a notice w
 | `…: "link" must be an address, or an object with "collection" and "id".` | A link is a number, a list or text without a character in it. |
 | `…: the "collection" and the "id" of a link must each be text which is not empty.` | Also for an `id` which is a number: write `"4"`. |
 | `…: a link cannot be a "javascript:" address.` | Also for `data:` and `vbscript:`. |
-| `…: "https://" is not an address a link can open.` | The text names a scheme and nothing a browser could go to. |
+| `…: "https://" is not an address a link can open.` | The text names a scheme and nothing a browser could go to. Also for `https:` or `http:` with no host after it, which a site of the other scheme cannot open. |
 | `…: a link can be 2,000 characters at most.` | |
 | `…: "scale" must be a number.` | Also for `minScale` and `maxScale`. Text which holds a number is not one. |
 | `"choices" must be a list of names of shared cells.` | `choices` is no list, or an entry of it is not text. |
