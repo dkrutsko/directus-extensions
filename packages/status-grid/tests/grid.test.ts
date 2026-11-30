@@ -187,12 +187,105 @@ describe('read', () => {
 		expect(drawn(value(['ok', null, 'ok'])).cells[1]).toBeNull();
 	});
 
-	test("lays the value's shared cells over those of the field, by name", () => {
+	test("lays the value's shared cells over those of the field, by name and field by field", () => {
 		const grid = drawn(value(['down', 'fix'], { shared: { down: { color: '#000' }, fix: { use: 'warn', tip: 'Maintenance' } } }));
 
 		expect(grid.states.map((state) => state.name)).toEqual(['ok', 'warn', 'down', 'fix']);
-		expect(grid.cells[0]).toMatchObject({ fill: { color: '#000' }, tip: null });
+		// The value changes the colour of the field's "down" and keeps its label.
+		expect(grid.cells[0]).toMatchObject({ fill: { color: '#000' }, tip: 'Down' });
 		expect(grid.cells[1]).toMatchObject({ fill: { color: '#FFA439' }, tip: 'Maintenance', state: 'fix' });
+	});
+
+	test("a value keeps everything of the field's state which it does not name, and takes a field away with null", () => {
+		const presets: Preset[] = [
+			{
+				name: 'held',
+				cell: {
+					color: '#2ECDA7',
+					tip: 'Held',
+					background: '#111111',
+					link: 'https://status.example.com/',
+					lockState: true,
+					lockScale: true,
+					scale: 60,
+					minScale: 20,
+					maxScale: 80,
+					reserved: true,
+				},
+			},
+		];
+		const kept = drawn(value(['held'], { shared: { held: { tip: 'Held back' } } }), presets);
+
+		expect(kept.cells[0]).toMatchObject({
+			fill: { color: '#2ECDA7' },
+			tip: 'Held back',
+			background: '#111111',
+			link: 'https://status.example.com/',
+			lockState: true,
+			lockScale: true,
+			scale: 60,
+			minScale: 20,
+			maxScale: 80,
+		});
+		expect(kept.states[0]).toMatchObject({ name: 'held', reserved: true });
+		expect(kept.choices).toEqual([]);
+
+		const cleared = {
+			tip: null,
+			background: null,
+			link: null,
+			lockState: null,
+			lockScale: null,
+			scale: null,
+			minScale: null,
+			maxScale: null,
+			reserved: null,
+		};
+		const bare = drawn(value(['held'], { shared: { held: cleared } }), presets);
+
+		expect(bare.cells[0]).toMatchObject({
+			fill: { color: '#2ECDA7' },
+			tip: null,
+			background: null,
+			link: null,
+			lockState: false,
+			lockScale: false,
+			scale: 100,
+			minScale: 0,
+			maxScale: 100,
+		});
+		expect(bare.states[0]).toMatchObject({ reserved: false });
+		expect(bare.choices).toEqual(['held']);
+	});
+
+	test("a value's shared cell which uses another starts from that one, not from the field's state of its name", () => {
+		const presets: Preset[] = [
+			{ name: 'ok', cell: { color: '#2ECDA7', tip: 'Healthy', background: '#111111' } },
+			{ name: 'warn', cell: { color: '#FFA439', tip: 'Degraded', reserved: true } },
+		];
+		const grid = drawn(value(['ok'], { shared: { ok: { use: 'warn', scale: 50 } } }), presets);
+
+		// Everything of "warn", its reservation too, and nothing of the field's "ok".
+		expect(grid.cells[0]).toMatchObject({ fill: { color: '#FFA439' }, tip: 'Degraded', background: null, scale: 50, state: 'ok' });
+		expect(grid.states.map((state) => [state.name, state.reserved])).toEqual([
+			['ok', true],
+			['warn', true],
+		]);
+	});
+
+	test('a state of the field can use another, and sees what the value has made of it', () => {
+		const presets: Preset[] = [
+			{ name: 'base', cell: { color: '#2ECDA7', tip: 'Base', scale: 80 } },
+			{ name: 'child', cell: { use: 'base', tip: 'Child' } },
+		];
+
+		expect(drawn(value(['child']), presets).cells[0]).toMatchObject({ fill: { color: '#2ECDA7' }, tip: 'Child', scale: 80 });
+		expect(drawn(value(['child'], { shared: { base: { color: '#000000', scale: 40 } } }), presets).cells[0]).toMatchObject({
+			fill: { color: '#000000' },
+			tip: 'Child',
+			scale: 40,
+		});
+		expect(refusal(value([], { shared: { base: { use: 'child' } } }), presets)).toContain('in a circle');
 	});
 
 	test('reads the scale of a cell, which is the maximum of the field unless the cell or its state says otherwise', () => {

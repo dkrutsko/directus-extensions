@@ -149,7 +149,7 @@ export default defineInterface({
 			meta: {
 				width: 'full',
 				interface: 'list',
-				note: 'The states every item starts with, in the order the selection wheel shows them. A value can change them or add its own.',
+				note: 'The states every item starts with, in the order the selection wheel shows them. A value can change any part of one, or add its own.',
 				options: {
 					template: '{{ name }}',
 					addLabel: 'Add a state',
@@ -263,6 +263,85 @@ export default defineInterface({
 								interface: 'input',
 								options: { placeholder: 'That of the field' },
 								note: 'The most it can be.',
+							},
+						},
+						// What follows is what a shared cell of a value can say as well: a row and a value set up a state alike.
+						{
+							field: 'scale',
+							name: 'Scale',
+							type: 'float',
+							meta: {
+								width: 'half-left',
+								interface: 'input',
+								options: { placeholder: 'The maximum of the field' },
+								note: 'The size of a cell of this state which sets none of its own, in the numbers of the field.',
+							},
+						},
+						{
+							field: 'use',
+							name: 'Based On',
+							type: 'string',
+							meta: {
+								width: 'half-right',
+								interface: 'input',
+								options: { placeholder: 'ok', font: 'monospace' },
+								note: 'The name of another state to start from. This row then says only what differs.',
+							},
+						},
+						{
+							field: 'lockState',
+							name: 'Lock State',
+							type: 'boolean',
+							meta: {
+								width: 'half-left',
+								interface: 'boolean',
+								options: { label: 'Keep cells in this state' },
+								note: 'The brush leaves a cell of this state alone.',
+							},
+							schema: { default_value: false },
+						},
+						{
+							field: 'lockScale',
+							name: 'Lock Size',
+							type: 'boolean',
+							meta: {
+								width: 'half-right',
+								interface: 'boolean',
+								options: { label: 'Keep cells at their size' },
+								note: 'A drag and the keys leave the size of a cell of this state alone.',
+							},
+							schema: { default_value: false },
+						},
+						{
+							field: 'link',
+							name: 'Link',
+							type: 'string',
+							meta: {
+								width: 'full',
+								interface: 'input',
+								options: { placeholder: 'https://status.example.com/' },
+								note: 'An address which a click on a cell of this state opens, of any kind: a page, or an app such as slack://.',
+							},
+						},
+						{
+							field: 'linkCollection',
+							name: 'Link Collection',
+							type: 'string',
+							meta: {
+								width: 'half-left',
+								interface: 'system-collection',
+								note: 'Or an item, which opens in a drawer: its collection, and its key beside this.',
+							},
+						},
+						{
+							field: 'linkId',
+							name: 'Link Item',
+							type: 'string',
+							meta: {
+								width: 'half-right',
+								interface: 'input',
+								options: { placeholder: '42', font: 'monospace' },
+								note: 'The primary key of the item.',
 							},
 						},
 					],

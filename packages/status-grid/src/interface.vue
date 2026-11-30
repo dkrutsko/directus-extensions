@@ -60,6 +60,8 @@ import { canEdit, readOptions } from './options';
  * its scheme belongs to. With a brush a click paints, as on any cell, and the link waits. A link is followed in a
  * field which cannot be edited too: there it is all a click does.
  *
+ * **Escape takes a drag back:** the value is what it was when the press began, as in the Meter of this repository.
+ *
  * **The value may change under a drag,** written by a flow, a script or another person. What they wrote stays,
  * and the drag is laid over it again: the cells it has painted, or the size it has given.
  *
@@ -145,13 +147,29 @@ const unlocked = computed(() => canEdit(props));
 // cells are drawn only then (`ready`): a status grid which fills the width is never laid out as one column first.
 const available = ref(0);
 const ready = ref(false);
+
+// Whether the page is read from right to left: the rows of cells then run from the right, and the arrow keys with
+// them. The form says which way the text of a field is typed (`direction`), which is not this: the element is
+// asked which way its page runs, when it is put on the page and whenever the page is turned.
+const rtl = ref(false);
+let turned: MutationObserver | null = null;
+
+function readDirection() {
+	if (root.value) rtl.value = getComputedStyle(root.value).direction === 'rtl';
+}
 let observer: ResizeObserver | null = null;
 
 onMounted(() => {
 	if (!root.value) return;
 
 	available.value = root.value.clientWidth;
+	readDirection();
 	ready.value = true;
+
+	// The direction of a page is set by `dir` on the page or on its body.
+	turned = new MutationObserver(readDirection);
+	turned.observe(document.documentElement, { attributes: true, attributeFilter: ['dir'] });
+	turned.observe(document.body, { attributes: true, attributeFilter: ['dir'] });
 	observer = new ResizeObserver(() => {
 		if (!root.value || root.value.clientWidth === available.value) return;
 
@@ -211,7 +229,7 @@ const drawing = computed(() => {
 	if (!current || !ready.value) return null;
 
 	const { tiling, columns, resize, prefix, suffix } = options.value;
-	return draw(current, { tiling, columns, resize, prefix, suffix, readable }, shapes.value, available.value, live.value);
+	return draw(current, { tiling, columns, resize, prefix, suffix, readable, rtl: rtl.value }, shapes.value, available.value, live.value);
 });
 
 // What a screen reader is told about a status grid which is only a reading: how many cells, and how many in each state.
@@ -647,6 +665,11 @@ interface Press {
 	working: unknown;
 	/** The cells the drag has painted, so they can be painted again onto a value which changes under the drag. */
 	painted: Set<number>;
+	/** The value as it was when the press began, which Escape gives back, and the scale the cell had then. */
+	before: unknown;
+	from: number;
+	/** The value has changed under the drag, and not by it: what was before the press is no longer what to give back. */
+	mixed: boolean;
 	/** The scale of the cell a drag resizes, before it is written on a step, and the limits it stays within. */
 	scale: number;
 	least: number;
@@ -665,9 +688,39 @@ function endPress() {
 	window.removeEventListener('pointermove', onMove, true);
 	window.removeEventListener('pointerup', onUp, true);
 	window.removeEventListener('pointercancel', onCancel, true);
+	window.removeEventListener('keydown', onPressKey, true);
 	if (press.target?.hasPointerCapture(press.pointer)) press.target.releasePointerCapture(press.pointer);
 	press = null;
 	dragging.value = null;
+}
+
+/**
+ * Escape takes a drag back, as it does in the Meter of this repository: the value is what it was when the press
+ * began, and the press is over. The key is the drag's alone then: it must not also put the brush away, or close
+ * the drawer the form may be in. A press which has not become a drag has changed nothing, and leaves the key
+ * alone.
+ *
+ * Where the value has changed under the drag, by someone else, what was before the press is no longer what to
+ * give back. A drag which resizes then gives the cell the scale it had; one which paints keeps what it has
+ * painted, since the states it painted over are not kept.
+ */
+function onPressKey(event: KeyboardEvent) {
+	if (!press || !press.moved || event.key !== 'Escape') return;
+
+	event.preventDefault();
+	event.stopPropagation();
+
+	const { mode, origin, before, from, mixed } = press;
+	const current = grid.value;
+	let back: unknown = held.value;
+
+	if (!mixed) back = before;
+	else if (mode === 'size' && origin !== null && current) back = scaled(held.value, current, origin, from, options.value.step) ?? held.value;
+
+	endPress();
+	hideTip();
+
+	if (!same(back, held.value)) emit('input', back);
 }
 
 /**
@@ -725,6 +778,9 @@ function onDown(event: PointerEvent) {
 		timer: undefined,
 		working: held.value,
 		painted: new Set(),
+		before: held.value,
+		from: cell?.scale ?? options.value.max,
+		mixed: false,
 		scale: cell?.scale ?? options.value.max,
 		least: cell?.minScale ?? options.value.min,
 		most: cell?.maxScale ?? options.value.max,
@@ -734,6 +790,7 @@ function onDown(event: PointerEvent) {
 	window.addEventListener('pointermove', onMove, true);
 	window.addEventListener('pointerup', onUp, true);
 	window.addEventListener('pointercancel', onCancel, true);
+	window.addEventListener('keydown', onPressKey, true);
 
 	// A press which holds still opens the wheel and is over: the wheel waits for a click of its own, so the button
 	// can be let go without picking anything.
@@ -959,6 +1016,9 @@ function onKey(event: KeyboardEvent) {
 	if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
 	event.preventDefault();
 
+	// Where the rows run from the right, the key which points left leads to the next cell and not to the one before.
+	const toward = rtl.value && event.key === 'ArrowLeft' ? 'ArrowRight' : rtl.value && event.key === 'ArrowRight' ? 'ArrowLeft' : event.key;
+
 	// An empty place is stepped over: the same key again, until a cell is reached or the edge is.
 	let next = index;
 
@@ -966,7 +1026,7 @@ function onKey(event: KeyboardEvent) {
 	else if (event.key === 'End') next = drawn.cells[drawn.cells.length - 1]?.index ?? index;
 	else {
 		for (;;) {
-			const further = neighbour(next, event.key, drawn.columns, drawn.total);
+			const further = neighbour(next, toward, drawn.columns, drawn.total);
 			if (further === next) {
 				next = index;
 				break;
@@ -1047,11 +1107,13 @@ watch(held, (value) => {
 	}
 
 	press.working = next;
+	press.mixed = true;
 	if (next !== value) emit('input', next);
 });
 
 onBeforeUnmount(() => {
 	observer?.disconnect();
+	turned?.disconnect();
 	window.removeEventListener('scroll', hideTip, true);
 	window.removeEventListener('resize', hideTip);
 	endPress();
@@ -1062,6 +1124,9 @@ onBeforeUnmount(() => {
 // The styles have no comments of their own, since the build keeps a comment of a style block in the bundle. The
 // cells have theirs in `cells.vue`.
 //
+// - A value which is refused is a notice in the colour of an error, with a line which says what it is and the
+//   detail under it, as the JSON Table of this repository shows one. A notice is a flex row which never shrinks
+//   its text, so a long word in the detail would run out of the box: the text may shrink and break.
 // - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer as
 //   theirs does where the field can be changed, and to the focus of the keys alone: a click must not light it. A
 //   notice stands without the box. The width the cells may take is that of the element inside the box (`root`),
@@ -1099,7 +1164,12 @@ onBeforeUnmount(() => {
 		}"
 	>
 		<div ref="root" class="sg-body">
-			<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
+			<v-notice v-if="failure !== null" type="danger">
+				<div>
+					<div class="sg-error-title">Unable to display this status grid</div>
+					<div class="sg-error-detail" v-text="failure" />
+				</div>
+			</v-notice>
 			<v-notice v-else-if="!grid || grid.cells.length === 0">No cells</v-notice>
 
 			<template v-else-if="drawing">
@@ -1266,6 +1336,19 @@ onBeforeUnmount(() => {
 	background-color: var(--theme--form--field--input--background-subdued);
 }
 
+.status-grid :deep(.v-notice-content) {
+	min-inline-size: 0;
+}
+
+.sg-error-title {
+	font-weight: 600;
+}
+
+.sg-error-detail {
+	font-size: 0.8125rem;
+	overflow-wrap: anywhere;
+}
+
 .sg-body {
 	display: flex;
 	flex-direction: column;
@@ -1413,7 +1496,7 @@ button.sg-key.sg-picked {
 .sg-wheel-label {
 	position: absolute;
 	inset-block-start: calc(100% + 6px);
-	inset-inline-start: 50%;
+	left: 50%;
 	padding: 2px 10px;
 	color: var(--theme--foreground);
 	white-space: nowrap;

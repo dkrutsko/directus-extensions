@@ -1009,5 +1009,7 @@ test('a read-only field is a picture which takes no click, and a value which is 
 	await expect(fixed.locator('.sg-legend li')).toHaveText(['Healthy1', 'Degraded0', 'Down1']);
 	await expect(fixed.locator('.sg-cell[tabindex]')).toHaveCount(0);
 
-	await expect(field(page, 'broken')).toHaveText('Cell 1: there is no shared cell "nope".');
+	await expect(field(page, 'broken').locator('.sg-error-title')).toHaveText('Unable to display this status grid');
+	await expect(field(page, 'broken').locator('.sg-error-detail')).toHaveText('Cell 1: there is no shared cell "nope".');
+	await expect(field(page, 'broken').locator('.v-notice')).toHaveClass(/danger/);
 });

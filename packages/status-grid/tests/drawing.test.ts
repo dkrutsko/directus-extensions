@@ -14,7 +14,7 @@ const PRESETS: Preset[] = [
 
 const TILING: Tiling = { shape: 'square', staggered: false, size: 20, gap: 2 };
 // The user of these tests can read every collection but the one called "hidden".
-const LOOK: Look = { tiling: TILING, columns: null, resize: false, prefix: '', suffix: '%', readable: (collection) => collection !== 'hidden' };
+const LOOK: Look = { tiling: TILING, columns: null, resize: false, prefix: '', suffix: '%', rtl: false, readable: (collection) => collection !== 'hidden' };
 
 function gridOf(input: unknown, presets = PRESETS): StatusGrid {
 	const reading = read(input, presets);
@@ -47,6 +47,26 @@ describe('the cells of a drawing', () => {
 		]);
 		expect(drawn.width).toBe(42);
 		expect(drawn.height).toBe(42);
+	});
+
+	test('in a page which is read from right to left the rows run from the right', () => {
+		const cells = ['ok', 'warn', 'down'];
+		const left = field()({ columns: 2, cells });
+		const right = field({ ...LOOK, rtl: true })({ columns: 2, cells });
+
+		expect(left.cells.map((cell) => [cell.x, cell.y])).toEqual([
+			[10, 10],
+			[32, 10],
+			[10, 32],
+		]);
+		expect(right.cells.map((cell) => [cell.x, cell.y])).toEqual([
+			[32, 10],
+			[10, 10],
+			[32, 32],
+		]);
+		// The cells are the same cells, in the same order of the value.
+		expect(right.cells.map((cell) => cell.index)).toEqual([0, 1, 2]);
+		expect(right.width).toBe(left.width);
 	});
 
 	test('the rows follow the value, then the options, then the width', () => {

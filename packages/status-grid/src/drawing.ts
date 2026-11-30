@@ -123,6 +123,8 @@ export interface Look {
 	resize: boolean;
 	prefix: string;
 	suffix: string;
+	/** The page is read from right to left: the rows of cells run from the right. */
+	rtl: boolean;
 	/** Whether the user can read a collection: a link to an item of one which they cannot is not offered. */
 	readable: (collection: string) => boolean;
 }
@@ -168,9 +170,9 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 	let cellsBefore = new Map<number, DrawnCell>();
 
 	return (grid, look, shapes, available, editable) => {
-		const { tiling, resize, prefix, suffix, readable } = look;
+		const { tiling, resize, prefix, suffix, readable, rtl } = look;
 		const columns = grid.columns ?? look.columns ?? columnsThatFit(tiling, available);
-		const placed = frame(tiling, columns, grid.cells.length);
+		const placed = frame(tiling, columns, grid.cells.length, rtl);
 
 		const tiles = new Map<string, Tile>();
 

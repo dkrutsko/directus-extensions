@@ -236,6 +236,15 @@ function readLink(value: unknown, where: string): Link {
 	return { collection, id };
 }
 
+/** A link as `readLink` reads it, or `null` where it is none: for whoever must not refuse what it was handed. */
+export function linkOf(value: unknown): Link | null {
+	try {
+		return readLink(value, '');
+	} catch {
+		return null;
+	}
+}
+
 /**
  * Whether a link is offered: an address always, and an item where its collection can be read by the user
  * (`readable`) and its id can name an item. The drawer takes "+" for a new item
@@ -383,8 +392,9 @@ const BLANK: Omit<Cell, 'state'> = {
 /**
  * Reads what a field holds into what is drawn.
  *
- * - `presets` are the shared cells of the field's options. The value's own `shared` is laid over them by name, so
- *   an item can change one, add one, or bring all of its own.
+ * - `presets` are the shared cells of the field's options. The value's own `shared` is laid over them by name,
+ *   field by field, so an item can change one thing of a state and keep the rest, add a state, or bring all of
+ *   its own.
  * - A field which holds nothing draws `count` cells in the first of the states, where the options give it
  *   both; without them there is nothing to draw, which is `grid: null`.
  * - A value which does not follow the format is refused as a whole, with a message which names the place. Nothing
@@ -443,20 +453,24 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		data = value;
 	}
 
-	// The shared cells as they were written, by name, in the order which becomes the order of the states.
-	const written = new Map<string, Record<string, unknown>>();
-	for (const preset of presets) written.set(preset.name, preset.cell);
+	// The shared cells as they were written, by name: those of the field's options, and those of the value.
+	const ofField = new Map<string, Record<string, unknown>>();
+	for (const preset of presets) ofField.set(preset.name, preset.cell);
+
+	const ofValue = new Map<string, Record<string, unknown>>();
 
 	if (data['shared'] !== undefined && data['shared'] !== null) {
 		if (!isRecord(data['shared'])) throw new Refusal('"shared" must be an object of cells by name.');
 
 		for (const [name, cell] of Object.entries(data['shared'])) {
 			if (!isRecord(cell)) throw new Refusal(`The shared cell "${cleanText(name)}" must be an object.`);
-			written.set(name, cell);
+			ofValue.set(name, cell);
 		}
 	}
 
-	if (written.size > MAX_SHARED) throw new Refusal(`There can be ${MAX_SHARED} shared cells at most.`);
+	// Every name once, in the order which becomes the order of the states: the field's first, then what the value adds.
+	const names = [...new Set([...ofField.keys(), ...ofValue.keys()])];
+	if (names.length > MAX_SHARED) throw new Refusal(`There can be ${MAX_SHARED} shared cells at most.`);
 
 	const resolved = new Map<string, Omit<Cell, 'state'>>();
 	// How many shared cells each one starts from, one after the other: the length of its chain.
@@ -464,33 +478,51 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	// Which shared cells are reserved. It is a field of a shared cell alone: a cell which uses one does not read it.
 	const reserved = new Map<string, boolean>();
 
+	/**
+	 * A shared cell as it is drawn. A name which both the field and the value have is one cell in two layers: the
+	 * value's is laid over the field's, field by field, so a value changes what it names and keeps the rest, and
+	 * takes a field away with `null`. Each layer can `use` another shared cell, and then starts from that one
+	 * instead of from what is under it.
+	 */
 	function shared(name: string, where: string, depth: number): Omit<Cell, 'state'> {
 		const known = resolved.get(name);
 		if (known) return known;
 
-		const raw = written.get(name);
-		if (!raw) throw new Refusal(`${where}: there is no shared cell "${cleanText(name)}".`);
-		if (depth > MAX_SHARED_DEPTH)
-			throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_SHARED_DEPTH}.`);
+		const layers = [ofField.get(name), ofValue.get(name)].filter((layer) => layer !== undefined);
+		if (layers.length === 0) throw new Refusal(`${where}: there is no shared cell "${cleanText(name)}".`);
+
+		const circle = `${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_SHARED_DEPTH}.`;
+		if (depth > MAX_SHARED_DEPTH) throw new Refusal(circle);
 
 		const label = `The shared cell "${cleanText(name)}"`;
-		const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
-		const cell = readFields(raw, from === null ? blank : shared(from, label, depth + 1), label, blank);
+		let cell = blank;
+		let kept = false;
+		let chain = 0;
 
-		// The depth above stops a circle. The chain is counted as well, since a cell which was read before is not
-		// read again: without the count, a long chain would pass where its first link happens to be written first.
-		const chain = from === null ? 0 : (links.get(from) ?? 0) + 1;
-		if (chain > MAX_SHARED_DEPTH)
-			throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_SHARED_DEPTH}.`);
-		links.set(name, chain);
+		for (const raw of layers) {
+			const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
 
-		let kept = from !== null && reserved.get(from) === true;
-		if (raw['reserved'] === null) kept = false;
-		else if (raw['reserved'] !== undefined) {
-			if (typeof raw['reserved'] !== 'boolean') throw new Refusal(`${label}: "reserved" must be true or false.`);
-			kept = raw['reserved'];
+			if (from !== null) {
+				cell = shared(from, label, depth + 1);
+				kept = reserved.get(from) === true;
+
+				// The depth above stops a circle. The chain is counted as well, since a cell which was read before is
+				// not read again: without the count, a long chain would pass where its first link happens to be
+				// written first.
+				chain = (links.get(from) ?? 0) + 1;
+				if (chain > MAX_SHARED_DEPTH) throw new Refusal(circle);
+			}
+
+			cell = readFields(raw, cell, label, blank);
+
+			if (raw['reserved'] === null) kept = false;
+			else if (raw['reserved'] !== undefined) {
+				if (typeof raw['reserved'] !== 'boolean') throw new Refusal(`${label}: "reserved" must be true or false.`);
+				kept = raw['reserved'];
+			}
 		}
 
+		links.set(name, chain);
 		resolved.set(name, cell);
 		reserved.set(name, kept);
 		return cell;
@@ -502,7 +534,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	}
 
 	const states: State[] = [];
-	for (const name of written.keys()) {
+	for (const name of names) {
 		const cell = shared(name, `The shared cell "${cleanText(name)}"`, 0);
 		states.push({ name, fill: cell.fill, tip: cell.tip, scale: cell.scale, reserved: reserved.get(name) === true });
 	}
@@ -513,7 +545,7 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 
 		choices = data['choices'].map((name: unknown) => {
 			if (typeof name !== 'string') throw new Refusal('"choices" must be a list of names of shared cells.');
-			if (!written.has(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(name)}".`);
+			if (!names.includes(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(name)}".`);
 			return name;
 		});
 	}

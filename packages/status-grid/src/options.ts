@@ -2,7 +2,20 @@
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Tiling, Shape } from './layout';
-import { DEFAULT_MAX, DEFAULT_MIN, DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, TURNABLE, isColor, numberOf, stepOf } from './grid';
+import {
+	DEFAULT_MAX,
+	DEFAULT_MIN,
+	DEFAULT_SENSITIVITY,
+	DEFAULT_SUFFIX,
+	MAX_CELLS,
+	MAX_COLUMNS,
+	PATTERNS,
+	TURNABLE,
+	isColor,
+	linkOf,
+	numberOf,
+	stepOf,
+} from './grid';
 import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
@@ -74,6 +87,12 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
  * where there is one, and is drawn with a tint of the first where there is none. The angle of a row counts for a
  * split and for stripes, its background and the limits of its scale for every pattern. A row which is ticked as
  * reserved is a state the brush cannot be.
+ *
+ * **A row can say everything a shared cell of a value can,** so that a state is set up in one place or the other,
+ * or in both: its scale, the two locks, a link, and another state it starts from (`use`). What a row holds which
+ * is none of these is left out and never refused, as its colour is: a link which is no address, a state to start
+ * from which is no other row. A link to an item is the two fields `linkCollection` and `linkId` of a row, and one
+ * to an address its `link`; where a row has both, the item counts.
  */
 export function readStates(value: unknown): Preset[] {
 	if (!Array.isArray(value)) return [];
@@ -81,10 +100,30 @@ export function readStates(value: unknown): Preset[] {
 	const presets: Preset[] = [];
 	const seen = new Set<string>();
 
-	for (const row of value as unknown[]) {
-		if (typeof row !== 'object' || row === null) continue;
+	// The names of all rows, so that a row can start from one which stands after it.
+	const rows = (value as unknown[]).filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+	const named = new Set(rows.map((row) => row['name']).filter((name): name is string => typeof name === 'string' && name.trim() !== ''));
 
-		const { name, label, color, pattern, accent, angle, background, minScale, maxScale, reserved } = row as Record<string, unknown>;
+	for (const row of rows) {
+		const {
+			name,
+			label,
+			color,
+			pattern,
+			accent,
+			angle,
+			background,
+			minScale,
+			maxScale,
+			reserved,
+			scale,
+			lockState,
+			lockScale,
+			link,
+			linkCollection,
+			linkId,
+			use,
+		} = row;
 		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
 		seen.add(name);
 
@@ -107,7 +146,24 @@ export function readStates(value: unknown): Preset[] {
 		if (least !== null) cell['minScale'] = least;
 		if (most !== null) cell['maxScale'] = most;
 
-		cell['tip'] = typeof label === 'string' && label.trim() !== '' ? label : name;
+		const size = numberOf(scale);
+		if (size !== null) cell['scale'] = size;
+
+		if (lockState === true) cell['lockState'] = true;
+		if (lockScale === true) cell['lockScale'] = true;
+
+		// An item where the row names both of its parts, an address otherwise. The form stores an id as it was typed.
+		const item = typeof linkId === 'number' ? String(linkId) : linkId;
+		const leads = linkOf({ collection: linkCollection, id: item }) ?? linkOf(link);
+		if (leads !== null) cell['link'] = leads;
+
+		// Another row, by its name. A row cannot start from itself.
+		if (typeof use === 'string' && use !== name && named.has(use)) cell['use'] = use;
+
+		// A row which starts from another has that one's label unless it has its own, and its own name otherwise.
+		if (typeof label === 'string' && label.trim() !== '') cell['tip'] = label;
+		else if (cell['use'] === undefined) cell['tip'] = name;
+
 		if (reserved === true) cell['reserved'] = true;
 		presets.push({ name, cell });
 	}

@@ -203,7 +203,7 @@ It is handed down like every other field of a cell, and each step can set anothe
 3. **A shared cell of the value:** `"shared": { "down": { "color": "#E35169", "background": "#E3516933" } }`.
 4. **The cell:** `{ "use": "down", "scale": 50, "background": "#00000011" }`.
 
-A value's shared cell replaces the field's state of the same name as a whole, as below, so it does not keep the background of that state's row; it still has the one of the field.
+A value's shared cell is laid over the field's state of the same name, as below, so it keeps the background of that state's row unless it names its own or takes it away with `null`.
 
 ```json
 { "use": "ok", "scale": 50, "background": "var(--theme--background-normal)" }
@@ -213,9 +213,16 @@ A value's shared cell replaces the field's state of the same name as a whole, as
 
 `shared` holds cells by name. They are the states of the status grid: what the legend lists, and what the selection wheel offers as the brush.
 
-- **The field has shared cells too:** its **States** option. The value's `shared` is laid over them by name. A name which both have is the value's, as a whole: none of the field's settings for it are kept, so a value which redefines a reserved state says `reserved` again where it should stay so. A name only the value has is added after the field's. So a value can name the field's states without defining any, change one for this item, or bring all of its own.
+- **The field has shared cells too:** its **States** option, where a row can say everything a shared cell can. So a state is set up in three places, each over the one before:
+
+  1. **A row of the field's States option.** Every item has it.
+  2. **The value's `shared`,** by the same name. It is laid over the row **field by field**: what it names it changes, and everything else of the row stays, its `reserved` too. `"down": { "tip": "Down since Tuesday" }` changes the label of the field's "down" for this item and keeps its colour, its link and its locks. `null` takes a field away: `"down": { "link": null }`.
+  3. **The cell,** with `use`, in the same way: `{ "use": "down", "scale": 50 }`.
+
+  A name only the value has is added after the field's. So a value can name the field's states without defining any, change one thing of one for this item, or bring all of its own.
+- **`use` starts a shared cell from another one instead.** A value's `"down": { "use": "warn" }` is the state "warn" under the name "down": it starts from "warn" as it is, and nothing of the field's row "down" is kept. Use it to replace a state of the field as a whole, or name every field with `null`.
 - **A shared cell can be reserved:** `"reserved": true` makes it a state which only a writer gives. The selection wheel and the legend do not offer it as the brush, and `choices` cannot bring it back. It is still drawn, listed in the legend and counted. The field's **States** option has it as **Reserved**. Only a shared cell reads this field: in an entry of `cells` it is ignored.
-- A shared cell can `use` another one, and its own fields win, field by field, `reserved` among them. A chain which leads back to itself is rejected, and so is one of more than 32, in whatever order the shared cells are written.
+- A shared cell which uses another has that one's fields, and its own win, field by field, `reserved` among them. A row of the States option can do the same (**Based On**), and sees what a value has made of the state it starts from. A chain which leads back to itself is rejected, and so is one of more than 32, in whatever order the shared cells are written.
 - A name which is not a shared cell is rejected, and so is a shared cell which is not an object. Every shared cell is checked, whether a cell uses it or not.
 - The order of the states is the order they are written in: the field's first. JSON keeps the order of an object's keys, except that names which are whole numbers (`"1"`, `"2"`) sort first in JavaScript: use `choices` when the order matters and the names are numbers.
 

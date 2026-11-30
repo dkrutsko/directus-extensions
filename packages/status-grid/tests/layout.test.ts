@@ -19,6 +19,40 @@ import type { Shape, Tiling } from '../src/layout';
 
 const tiling = (over: Partial<Tiling> = {}): Tiling => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
 
+describe('frame, mirrored', () => {
+	test('the rows run from the right: the same drawing in a mirror, cell for cell', () => {
+		const shapes: Shape[] = ['square', 'rounded', 'circle', 'hexagon', 'flat-hexagon', 'triangle', 'diamond'];
+
+		for (const shape of shapes) {
+			for (const staggered of [false, true]) {
+				const plain = frame(tiling({ shape, staggered }), 4, 11);
+				const mirrored = frame(tiling({ shape, staggered }), 4, 11, true);
+				const where = `${shape}${staggered ? ', staggered' : ''}`;
+
+				expect(mirrored.width, where).toBe(plain.width);
+				expect(mirrored.height, where).toBe(plain.height);
+
+				mirrored.places.forEach((place, index) => {
+					const other = plain.places[index]!;
+
+					expect(place.x, `${where}, cell ${index}`).toBeCloseTo(plain.width - other.x, 1);
+					expect(place.y, `${where}, cell ${index}`).toBe(other.y);
+					// A cell is not turned: a triangle which points down still does.
+					expect(place.flipped, `${where}, cell ${index}`).toBe(other.flipped);
+				});
+			}
+		}
+	});
+
+	test('the first cell touches the right edge, and the second stands to its left', () => {
+		const { width, places } = frame(tiling(), 3, 5, true);
+
+		// Three cells of 20 with gaps of 2: the first is in the last ten pixels of 64.
+		expect(width).toBe(64);
+		expect(places.map((place) => place.x)).toEqual([54, 32, 10, 54, 32]);
+	});
+});
+
 describe('frame', () => {
 	test('lays squares in rows, from left to right and from the top down', () => {
 		const drawn = frame(tiling(), 3, 5);
@@ -359,16 +393,20 @@ describe('stripesOf', () => {
 					continue;
 				}
 
-				// Where the middle of a stripe of each cell lies in the drawing, across the stripes: all of them a whole
-				// number of periods from that of the first cell. The places are rounded to a hundredth of a pixel.
-				const places = frame({ shape, size: 30, gap: 0, staggered }, 5, 20).places;
-				const at = places.map((place) => {
-					const own = place.flipped ? down : up;
-					return -place.x * own.dy + place.y * own.dx + own.first;
-				});
-
 				expect(down.period, where).toBeCloseTo(up.period, 9);
-				for (const one of at) expect(off((one - at[0]!) / up.period) * up.period, where).toBeLessThan(0.03);
+
+				// Where the middle of a stripe of each cell lies in the drawing, across the stripes: all of them a whole
+				// number of periods from that of the first cell. The places are rounded to a hundredth of a pixel. The
+				// same holds where the rows run from the right, as in a page which is read from right to left.
+				for (const mirrored of [false, true]) {
+					const places = frame({ shape, size: 30, gap: 0, staggered }, 5, 20, mirrored).places;
+					const at = places.map((place) => {
+						const own = place.flipped ? down : up;
+						return -place.x * own.dy + place.y * own.dx + own.first;
+					});
+
+					for (const one of at) expect(off((one - at[0]!) / up.period) * up.period, `${where}${mirrored ? ', mirrored' : ''}`).toBeLessThan(0.03);
+				}
 			}
 		}
 

@@ -269,6 +269,51 @@ describe('readStates', () => {
 		]);
 	});
 
+	test('gives a state the scale, the locks and the link of its row: everything a shared cell of a value can say', () => {
+		const [state] = readStates([{ name: 'held', color: '#2ECDA7', scale: '60', lockState: true, lockScale: true, link: ' https://status.example.com/ ' }]);
+
+		expect(state?.cell).toEqual({ color: '#2ECDA7', scale: 60, lockState: true, lockScale: true, link: 'https://status.example.com/', tip: 'held' });
+
+		// What is not set says nothing: a lock which is off does not take away one a value sets.
+		expect(readStates([{ name: 'free', color: '#2ECDA7', scale: '', lockState: false, lockScale: null, link: '' }])[0]?.cell).toEqual({
+			color: '#2ECDA7',
+			tip: 'free',
+		});
+	});
+
+	test('links a state to an item by the collection and the key of its row, which count before an address', () => {
+		const link = (row: object) => readStates([{ name: 'a', ...row }])[0]?.cell['link'];
+
+		expect(link({ linkCollection: 'disks', linkId: '4' })).toEqual({ collection: 'disks', id: '4' });
+		// The form may store a key as the number it looks like.
+		expect(link({ linkCollection: 'disks', linkId: 4 })).toEqual({ collection: 'disks', id: '4' });
+		expect(link({ linkCollection: 'disks', linkId: '4', link: 'https://status.example.com/' })).toEqual({ collection: 'disks', id: '4' });
+		// Half an item is none, and the address counts.
+		expect(link({ linkCollection: 'disks', link: 'slack://channel?id=C1' })).toBe('slack://channel?id=C1');
+		expect(link({ linkId: '4' })).toBeUndefined();
+	});
+
+	test('leaves out a link which is none, so that a row which is half typed refuses no value', () => {
+		for (const link of ['javascript:alert(1)', 'https://', 7, {}]) {
+			expect(readStates([{ name: 'a', link }])[0]?.cell, JSON.stringify(link)).toEqual({ tip: 'a' });
+		}
+	});
+
+	test('lets a state start from another row, by its name, wherever that row stands', () => {
+		const states = readStates([
+			{ name: 'urgent', use: 'down', label: 'Urgent' },
+			{ name: 'down', color: '#E35169', label: 'Down' },
+			{ name: 'gone', use: 'down' },
+		]);
+
+		expect(states.map((state) => state.cell)).toEqual([{ use: 'down', tip: 'Urgent' }, { color: '#E35169', tip: 'Down' }, { use: 'down' }]);
+
+		// A row which names itself, or no row at all, starts from nothing: it would refuse every value otherwise.
+		expect(readStates([{ name: 'a', use: 'a' }])[0]?.cell).toEqual({ tip: 'a' });
+		expect(readStates([{ name: 'a', use: 'nope' }])[0]?.cell).toEqual({ tip: 'a' });
+		expect(readStates([{ name: 'a', use: 7 }])[0]?.cell).toEqual({ tip: 'a' });
+	});
+
 	test('is empty for anything which is not a list', () => {
 		expect(readStates(null)).toEqual([]);
 		expect(readStates({ name: 'a' })).toEqual([]);

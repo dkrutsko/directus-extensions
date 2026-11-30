@@ -111,8 +111,13 @@ export function columnsThatFit(tiling: Tiling, available: number): number {
 /**
  * Where `count` cells stand in rows of `columns`, from left to right and from the top down, and the size of the
  * drawing which holds them. The first cell touches the top and the left edge of it.
+ *
+ * `mirrored` is for a page which is read from right to left: the rows run from the right, and the first cell
+ * touches the right edge. It is the same drawing seen in a mirror, cell for cell, and the cells themselves are not
+ * turned: every tiling here is its own mirror image, so the cells still stand a whole number of steps apart, and
+ * stripes and checkerboards go on from one into the next as they do from the left.
  */
-export function frame(tiling: Tiling, columns: number, count: number): Frame {
+export function frame(tiling: Tiling, columns: number, count: number, mirrored = false): Frame {
 	const perRow = Math.max(1, Math.floor(columns));
 	const { stepX, stepY, shift, drop } = lattice(tiling);
 	const places: Place[] = [];
@@ -145,7 +150,7 @@ export function frame(tiling: Tiling, columns: number, count: number): Frame {
 	if (places.length === 0) return { width: 0, height: 0, columns: perRow, rows: 0, places };
 
 	for (const place of places) {
-		place.x = round(place.x - left);
+		place.x = round(mirrored ? right - place.x : place.x - left);
 		place.y = round(place.y - top);
 	}
 

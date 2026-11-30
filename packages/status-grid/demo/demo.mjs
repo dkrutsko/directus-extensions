@@ -649,6 +649,23 @@ export default collection('demo_status_grid', {
 					'ok',
 				]),
 			}),
+			grid('state_rows', 'A state set up in full by its row', {
+				note: 'The row of "On hold" gives its cells half their size, a link, and both locks: the brush leaves them alone, and so does a drag. "Escalated" is based on it, with a color of its own. The value changes the label of "On hold" for this item and keeps the rest.',
+				width: 'half',
+				options: {
+					shape: 'rounded',
+					cellSize: 32,
+					gap: 4,
+					resize: true,
+					states: [
+						...HEALTH,
+						{ name: 'hold', label: 'On hold', color: '#6644FF', scale: 50, lockState: true, lockScale: true, link: 'https://directus.io/' },
+						{ name: 'escalated', label: 'Escalated', use: 'hold', color: '#E35169' },
+					],
+				},
+				brief,
+				value: value(['ok', 'hold', 'hold', 'escalated', 'warn', 'ok'], { shared: { hold: { tip: 'On hold until Friday' } } }),
+			}),
 			grid('linked', 'Cells with links', {
 				note: 'Without a brush, a click on a cell follows its link: a page in a new tab, an address which an app takes (here the mail program), and a page of the Data Studio itself. An item is linked as `{ "collection": "...", "id": "..." }` and opens in a drawer. The tooltip says where an address leads.',
 				width: 'half',

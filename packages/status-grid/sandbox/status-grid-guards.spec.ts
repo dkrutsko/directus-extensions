@@ -51,6 +51,20 @@ test.beforeAll(async ({ api }) => {
 			grid('honey', { shape: 'hexagon', resize: true }),
 			grid('quiet', { tooltip: false }),
 			grid('split', { states: [{ name: 'half', label: 'Half', color: '#2ECDA7', pattern: 'split' }] }),
+			// Cells which can be painted and resized, for what happens to a drag.
+			grid('mixed', { cellSize: 40, gap: 6, resize: true }),
+			// A state which its row sets up in full: a scale, both locks and a link, and one which starts from it.
+			grid('rows', {
+				cellSize: 40,
+				gap: 6,
+				states: [
+					...STATES,
+					{ name: 'held', label: 'Held', color: '#6644FF', scale: 50, lockState: true, lockScale: true, link: 'slack://channel?id=C1' },
+					{ name: 'kept', use: 'held', label: 'Kept', color: '#3399FF' },
+				],
+				resize: true,
+			}),
+			grid('empty', { cellSize: 40, cellCount: 4 }),
 		],
 	});
 
@@ -63,6 +77,9 @@ test.beforeAll(async ({ api }) => {
 			deep: { cells: [{ color: { type: 'solid', colors: [[['#111111']]] } }] },
 			plain: { cells: ['ok', { color: null }] },
 			gated: { cells: ['ok', 'ok'] },
+			mixed: { cells: ['ok', 'ok', 'ok', 'ok'] },
+			// The value names the states of the field, and changes the label of one of them and nothing else.
+			rows: { shared: { kept: { tip: 'Kept back' } }, cells: ['held', 'kept', 'ok'] },
 		})
 	).id;
 });
@@ -214,6 +231,11 @@ test('a row of the states shows the angle for a pattern which has a direction, a
 	await expect(row('minScale')).toBeVisible();
 	await expect(row('maxScale')).toBeVisible();
 	await expect(row('reserved')).toBeVisible();
+
+	// And everything else a shared cell of a value can say: a scale, a state to start from, both locks and a link.
+	for (const name of ['scale', 'use', 'lockState', 'lockScale', 'link', 'linkCollection', 'linkId']) await expect(row(name), name).toBeVisible();
+	await expect(row('use').locator('.field-name')).toContainText('Based On');
+	await expect(row('lockScale').locator('.field-name')).toContainText('Lock Size');
 });
 
 test('the interface has a picture in the picker of a new field', async ({ page }) => {
@@ -358,7 +380,7 @@ test('a choice which the value names more than once is offered once', async ({ p
 test('a value which holds a list where a color belongs is a notice, and the form is whole', async ({ page }) => {
 	await open(page);
 
-	await expect(field(page, 'deep')).toHaveText('Cell 1: "colors" must hold hex colors or theme variables.');
+	await expect(field(page, 'deep').locator('.sg-error-detail')).toHaveText('Cell 1: "colors" must hold hex colors or theme variables.');
 	await expect(field(page, 'press').locator('.sg-cell')).toHaveCount(4);
 });
 
@@ -444,4 +466,194 @@ test('an arrow with Control is left to the browser, and the tooltip goes when th
 	await expect(page.locator('.sg-tip')).toHaveText('Rack 4');
 	await page.setViewportSize({ width: 1000, height: 700 });
 	await expect(page.locator('.sg-tip')).toHaveCount(0);
+});
+
+/** The size at which the look of a cell is drawn within its place, from its transform. `null`: the cell fills its place. */
+async function shareOf(page: Page, name: string, index: number): Promise<number | null> {
+	return field(page, name).evaluate((root, index) => {
+		const look = root.querySelector(`.sg-cell[data-index="${index}"] + .sg-look`);
+		const scale = look ? /scale\(([^)]+)\)/.exec(look.getAttribute('transform') ?? '') : null;
+		return scale ? Number(scale[1]) : null;
+	}, index);
+}
+
+test('a state takes its scale, its locks and its link from its row, and a value changes one thing of it and keeps the rest', async ({ page }) => {
+	await open(page);
+
+	const opened = await page.evaluate(() => {
+		const asked: unknown[] = [];
+		(window as unknown as { asked: unknown[] }).asked = asked;
+		window.open = (address?: string | URL) => {
+			asked.push(String(address));
+			return null;
+		};
+	});
+	void opened;
+
+	// The row gives the cell half its size and a link. The second state starts from the first, with a colour and
+	// a label of its own, and the value changes that label alone.
+	expect(await shareOf(page, 'rows', 0)).toBe(0.5);
+	expect(await shareOf(page, 'rows', 1)).toBe(0.5);
+	await expect(legend(page, 'rows')).toHaveText(['Healthy1', 'Degraded0', 'Down0', 'Held1', 'Kept back1']);
+
+	const tip = page.locator('.sg-tip');
+	await middle(page, 'rows', 2);
+	await cell(page, 'rows', 1).hover();
+	await expect(tip).toHaveText('Kept back \u00b7 50% \u00b7 \u2197 slack://channel');
+
+	await cell(page, 'rows', 0).click();
+	expect(await page.evaluate(() => (window as unknown as { asked: unknown[] }).asked)).toEqual(['slack://channel?id=C1']);
+
+	// The locks hold: the brush leaves the state alone, and a drag the size.
+	// With a brush nothing can be done to the locked cell, which it says, and a click which is aimed at such an
+	// element waits for it in vain: the click is made where the cell is.
+	await key(page, 'rows', 'Down').click();
+	const locked = await cell(page, 'rows', 0).boundingBox();
+	await page.mouse.click(locked!.x + locked!.width / 2, locked!.y + locked!.height / 2);
+	await cell(page, 'rows', 2).click();
+	await expect(legend(page, 'rows')).toHaveText(['Healthy0', 'Degraded0', 'Down1', 'Held1', 'Kept back1']);
+
+	await key(page, 'rows', 'Down').click();
+	const from = await middle(page, 'rows', 0);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 30, from.y - 30, { steps: 6 });
+	await page.mouse.up();
+	expect(await shareOf(page, 'rows', 0)).toBe(0.5);
+});
+
+test('Escape takes a drag back: a cell has the size it had, and the cells the states they had', async ({ page }) => {
+	await open(page);
+
+	// A drag which resizes.
+	const from = await middle(page, 'mixed', 1);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 30, from.y + 30, { steps: 8 });
+	expect(await shareOf(page, 'mixed', 1)).toBeLessThan(0.7);
+
+	await page.keyboard.press('Escape');
+	expect(await shareOf(page, 'mixed', 1)).toBeNull();
+	await expect(page.locator('.sg-tip')).toHaveCount(0);
+
+	// The press is over: what the pointer does before it is let go changes nothing.
+	await page.mouse.move(from.x - 60, from.y + 60, { steps: 4 });
+	await page.mouse.up();
+	expect(await shareOf(page, 'mixed', 1)).toBeNull();
+
+	// A drag which paints, and the brush stays the brush.
+	await key(page, 'mixed', 'Down').click();
+	const first = await middle(page, 'mixed', 0);
+	const third = await middle(page, 'mixed', 2);
+	await page.mouse.move(first.x, first.y);
+	await page.mouse.down();
+	await page.mouse.move(third.x, third.y, { steps: 8 });
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy1', 'Degraded0', 'Down3']);
+
+	await page.keyboard.press('Escape');
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy4', 'Degraded0', 'Down0']);
+	await page.mouse.up();
+	await expect(field(page, 'mixed').locator('button.sg-key.sg-picked')).toHaveText('Down0');
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy4', 'Degraded0', 'Down0']);
+});
+
+test('a drag ends when its field turns read-only under it, and keeps what it had done', async ({ page }) => {
+	await open(page);
+
+	const from = await middle(page, 'gated', 1);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 20, from.y + 20, { steps: 6 });
+	const before = await shareOf(page, 'gated', 1);
+	expect(before).toBeLessThan(0.9);
+
+	// The box is ticked by the page itself, since the pointer is held on the cell: the condition of the field then
+	// makes it read-only, in the middle of the drag.
+	await page.locator('main .field[data-field="locked"] .v-checkbox').evaluate((box) => (box as HTMLElement).click());
+	await expect(field(page, 'gated').locator('.sg-cell[role="button"]')).toHaveCount(0);
+
+	await page.mouse.move(from.x - 60, from.y + 60, { steps: 6 });
+	await page.mouse.up();
+	expect(await shareOf(page, 'gated', 1)).toBe(before);
+});
+
+test('a value which changes under a drag is kept, and the drag is laid over it', async ({ page }) => {
+	await open(page);
+
+	await key(page, 'mixed', 'Down').click();
+	const first = await middle(page, 'mixed', 0);
+	const second = await middle(page, 'mixed', 1);
+	const third = await middle(page, 'mixed', 2);
+
+	// The drag paints two cells. Then the keys resize the first one, which the press has focused: a change of the
+	// value which is not the drag's. The drag goes on to a third cell.
+	await page.mouse.move(first.x, first.y);
+	await page.mouse.down();
+	await page.mouse.move(second.x, second.y, { steps: 6 });
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy2', 'Degraded0', 'Down2']);
+
+	await page.keyboard.press('-');
+	await page.keyboard.press('-');
+	expect(await shareOf(page, 'mixed', 0)).toBe(0.98);
+
+	await page.mouse.move(third.x, third.y, { steps: 6 });
+	await page.mouse.up();
+
+	// Both are there: the three cells of the drag, and the size which the keys gave. Painted onto the value the
+	// drag began with, the third cell would have taken that size away again.
+	await expect(legend(page, 'mixed')).toHaveText(['Healthy1', 'Degraded0', 'Down3']);
+	expect(await shareOf(page, 'mixed', 0)).toBe(0.98);
+});
+
+test('in a page which is read from right to left the rows run from the right, and the arrow keys with them', async ({ page }) => {
+	await open(page);
+
+	const lefts = () =>
+		field(page, 'press').evaluate((root) => [...root.querySelectorAll('.sg-cell')].map((cell) => Math.round(cell.getBoundingClientRect().left)));
+	const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-index') ?? null);
+
+	const before = await lefts();
+	expect(before).toEqual([...before].sort((one, other) => one - other));
+
+	await page.evaluate(() => (document.body.dir = 'rtl'));
+	await expect.poll(async () => (await lefts())[0]! > (await lefts())[3]!).toBe(true);
+
+	// The same cells, the other way round, and the first one at the end of the box where the text starts.
+	const after = await lefts();
+	expect(after).toEqual([...after].sort((one, other) => other - one));
+
+	await cell(page, 'press', 0).focus();
+	await page.keyboard.press('ArrowLeft');
+	expect(await focused()).toBe('1');
+	await page.keyboard.press('ArrowRight');
+	expect(await focused()).toBe('0');
+	await page.keyboard.press('End');
+	expect(await focused()).toBe('3');
+
+	// A click still paints the cell it is on.
+	await key(page, 'press', 'Down').click();
+	await cell(page, 'press', 3).click();
+	await expect(cell(page, 'press', 3)).toHaveAttribute('aria-label', /Cell 4 of 4: Rack 4/);
+	await expect(legend(page, 'press')).toHaveText(['Healthy3', 'Degraded0', 'Down1']);
+
+	await page.evaluate(() => (document.body.dir = 'ltr'));
+});
+
+test('while the item of a form is loading, its cells take no click', async ({ page }) => {
+	// The item is held back for a moment: the form is there, and says that it is loading.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+
+	await page.route(`**/items/${COLLECTION}/${id}*`, async (route) => {
+		await held;
+		await route.continue();
+	});
+
+	await page.goto(`/admin/content/${COLLECTION}/${id}`);
+
+	const empty = field(page, 'empty');
+	await expect(empty.locator('.sg-cell')).toHaveCount(4);
+	await expect(empty.locator('.sg-cell[role="button"]')).toHaveCount(0);
+	await expect(empty.locator('button.sg-key')).toHaveCount(0);
+
+	release();
+	await expect(empty.locator('.sg-cell[role="button"]')).toHaveCount(4);
+	await expect(empty.locator('button.sg-key')).toHaveCount(3);
 });

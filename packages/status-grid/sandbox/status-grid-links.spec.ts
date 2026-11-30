@@ -272,5 +272,5 @@ test('a drag from a cell with a link resizes it and follows nothing; a press whi
 test('an address which would run a script is refused, and the field says so', async ({ page }) => {
 	await open(page);
 
-	await expect(field(page, 'script')).toHaveText('Cell 1: a link cannot be a "javascript:" address.');
+	await expect(field(page, 'script').locator('.sg-error-detail')).toHaveText('Cell 1: a link cannot be a "javascript:" address.');
 });
