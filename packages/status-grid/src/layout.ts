@@ -277,7 +277,7 @@ export const DEFAULT_ANGLE: Record<Shape, { split: number; stripes: number }> = 
  * - A hexagon has the three angles of its sides and the one straight across them which lies flat; a flat hexagon
  *   has those of its sides and the one which stands upright. So both have flat, upright and two diagonals. The
  *   other two lines which mirror a hexagon, such as 60 and 120 degrees in one with a corner at its top, are left
- *   out: the owner wants four angles for a hexagon as for a square.
+ *   out, by decision: a hexagon has four angles, as a square has.
  * - A triangle has the three of its sides and the three which halve it.
  *
  * The order is the order of preference between two angles which are equally near: see `aligned`.
@@ -603,7 +603,8 @@ export function marks(shape: Shape, size: number, flipped = false, asked: number
 	const lines: string[] = [];
 
 	// A line across the cell whose middle is `off` the centre, across the direction of the stripes.
-	const lineAt = (off: number) => `M${round(-off * dy - far * dx)} ${round(off * dx - far * dy)}L${round(-off * dy + far * dx)} ${round(off * dx + far * dy)}`;
+	const lineAt = (off: number) =>
+		`M${round(-off * dy - far * dx)} ${round(off * dx - far * dy)}L${round(-off * dy + far * dx)} ${round(off * dx + far * dy)}`;
 
 	for (let line = -6; line <= 6; line++) lines.push(lineAt(first + line * period));
 

@@ -1,12 +1,26 @@
-import { describe, expect, it } from 'vitest';
-import { ANGLES, CHECKS, DEFAULT_ANGLE, MAX_CHOICES, SHAPES, aligned, checker, columnsThatFit, frame, marks, neighbour, outline, stripesOf, wheel } from '../src/layout';
-import type { Shape } from '../src/layout';
-import type { Tiling } from '../src/layout';
+import { describe, expect, test } from 'vitest';
+import {
+	ANGLES,
+	CHECKS,
+	DEFAULT_ANGLE,
+	MAX_CHOICES,
+	SHAPES,
+	aligned,
+	checker,
+	columnsThatFit,
+	frame,
+	marks,
+	neighbour,
+	outline,
+	stripesOf,
+	wheel,
+} from '../src/layout';
+import type { Shape, Tiling } from '../src/layout';
 
 const tiling = (over: Partial<Tiling> = {}): Tiling => ({ shape: 'square', staggered: false, size: 20, gap: 2, ...over });
 
 describe('frame', () => {
-	it('lays squares in rows, from left to right and from the top down', () => {
+	test('lays squares in rows, from left to right and from the top down', () => {
 		const drawn = frame(tiling(), 3, 5);
 
 		expect(drawn.places.map(({ x, y }) => [x, y])).toEqual([
@@ -19,14 +33,14 @@ describe('frame', () => {
 		expect(drawn).toMatchObject({ width: 64, height: 42, columns: 3, rows: 2 });
 	});
 
-	it('shifts every second row of staggered squares by half a step', () => {
+	test('shifts every second row of staggered squares by half a step', () => {
 		const drawn = frame(tiling({ staggered: true }), 2, 4);
 
 		expect(drawn.places.map(({ x }) => x)).toEqual([10, 32, 21, 43]);
 		expect(drawn.width).toBe(53);
 	});
 
-	it('packs staggered circles and hexagons with rows closer than their columns', () => {
+	test('packs staggered circles and hexagons with rows closer than their columns', () => {
 		const step = (22 * Math.sqrt(3)) / 2;
 
 		for (const shape of ['circle', 'hexagon'] as const) {
@@ -38,25 +52,25 @@ describe('frame', () => {
 		}
 	});
 
-	it('staggers hexagons and diamonds whether they are asked to or not', () => {
+	test('staggers hexagons and diamonds whether they are asked to or not', () => {
 		for (const shape of ['hexagon', 'diamond'] as const) {
 			const drawn = frame(tiling({ shape }), 2, 4);
 			expect(drawn.places[2]!.x).toBeGreaterThan(drawn.places[0]!.x);
 		}
 	});
 
-	it('keeps circles in columns unless they are staggered', () => {
+	test('keeps circles in columns unless they are staggered', () => {
 		const drawn = frame(tiling({ shape: 'circle' }), 2, 4);
 		expect(drawn.places[2]!.x).toBe(drawn.places[0]!.x);
 		expect(drawn.places[2]!.y - drawn.places[0]!.y).toBe(22);
 	});
 
-	it('turns every second triangle over, and starts each row with the other kind', () => {
+	test('turns every second triangle over, and starts each row with the other kind', () => {
 		const drawn = frame(tiling({ shape: 'triangle' }), 3, 6);
 		expect(drawn.places.map(({ flipped }) => flipped)).toEqual([false, true, false, true, false, true]);
 	});
 
-	it('keeps the gap between a triangle and the one beside it', () => {
+	test('keeps the gap between a triangle and the one beside it', () => {
 		const size = 30;
 		const gap = 3;
 		const [up, down] = frame(tiling({ shape: 'triangle', size, gap }), 2, 2).places;
@@ -72,12 +86,12 @@ describe('frame', () => {
 		expect(upEdgeAtCentre).toBeLessThan(down!.x);
 	});
 
-	it('draws nothing for no cells, and one row for a column count below one', () => {
+	test('draws nothing for no cells, and one row for a column count below one', () => {
 		expect(frame(tiling(), 4, 0)).toMatchObject({ width: 0, height: 0, rows: 0, places: [] });
 		expect(frame(tiling(), 0, 3)).toMatchObject({ columns: 1, rows: 3 });
 	});
 
-	it('packs flat hexagons with columns closer than their rows, every second column half a row lower', () => {
+	test('packs flat hexagons with columns closer than their rows, every second column half a row lower', () => {
 		// From one flat side to the one across a hexagon of 20 is 17.32; with the gap of 2 the rows are 19.32 apart.
 		const across = (20 * Math.sqrt(3)) / 2 + 2;
 		const drawn = frame(tiling({ shape: 'flat-hexagon' }), 3, 6);
@@ -99,7 +113,7 @@ describe('frame', () => {
 		expect(first!.y).toBeCloseTo((20 * Math.sqrt(3)) / 4, 1);
 	});
 
-	it('starts every shape at the top left corner of the drawing', () => {
+	test('starts every shape at the top left corner of the drawing', () => {
 		for (const shape of SHAPES) {
 			const drawn = frame(tiling({ shape }), 4, 12);
 			expect(Math.min(...drawn.places.map(({ x }) => x)), shape).toBe(10);
@@ -110,23 +124,23 @@ describe('frame', () => {
 });
 
 describe('columnsThatFit', () => {
-	it('counts the cells of a row which fit the width', () => {
+	test('counts the cells of a row which fit the width', () => {
 		expect(columnsThatFit(tiling(), 64)).toBe(3);
 		expect(columnsThatFit(tiling(), 63)).toBe(2);
 	});
 
-	it('leaves room for the shifted row', () => {
+	test('leaves room for the shifted row', () => {
 		expect(columnsThatFit(tiling({ staggered: true }), 64)).toBe(2);
 		expect(columnsThatFit(tiling({ staggered: true }), 75)).toBe(3);
 	});
 
-	it('is at least one, whatever the width', () => {
+	test('is at least one, whatever the width', () => {
 		expect(columnsThatFit(tiling(), 0)).toBe(1);
 		expect(columnsThatFit(tiling(), -5)).toBe(1);
 		expect(columnsThatFit(tiling(), Number.NaN)).toBe(1);
 	});
 
-	it('gives a row which is as wide as the drawing says', () => {
+	test('gives a row which is as wide as the drawing says', () => {
 		for (const shape of SHAPES) {
 			for (const available of [100, 333, 720]) {
 				const columns = columnsThatFit(tiling({ shape, staggered: true }), available);
@@ -138,7 +152,7 @@ describe('columnsThatFit', () => {
 });
 
 describe('outline', () => {
-	it('is a closed path for every shape', () => {
+	test('is a closed path for every shape', () => {
 		for (const shape of SHAPES) {
 			const d = outline(shape, 20);
 			expect(d.startsWith('M'), shape).toBe(true);
@@ -147,22 +161,22 @@ describe('outline', () => {
 		}
 	});
 
-	it('is a square of the size around the centre', () => {
+	test('is a square of the size around the centre', () => {
 		expect(outline('square', 20)).toBe('M-10 -10L10 -10L10 10L-10 10Z');
 	});
 
-	it('points a triangle up, and down when it is flipped', () => {
+	test('points a triangle up, and down when it is flipped', () => {
 		expect(outline('triangle', 30).startsWith('M0 -17.32')).toBe(true);
 		expect(outline('triangle', 30, true).startsWith('M0 17.32')).toBe(true);
 	});
 
-	it('gives a hexagon a corner at the top and the size between its flat sides', () => {
+	test('gives a hexagon a corner at the top and the size between its flat sides', () => {
 		const d = outline('hexagon', 20);
 		expect(d.startsWith('M0 -11.55')).toBe(true);
 		expect(d).toContain('L10 -5.77');
 	});
 
-	it('gives a flat hexagon a flat side at the top and the size between two corners', () => {
+	test('gives a flat hexagon a flat side at the top and the size between two corners', () => {
 		const d = outline('flat-hexagon', 20);
 		expect(d.startsWith('M10 0')).toBe(true);
 		expect(d).toContain('L5 8.66');
@@ -171,7 +185,7 @@ describe('outline', () => {
 });
 
 describe('marks', () => {
-	it('scales with the cell', () => {
+	test('scales with the cell', () => {
 		const small = marks('square', 10);
 		const large = marks('square', 40);
 
@@ -179,22 +193,25 @@ describe('marks', () => {
 		expect(large.stripeWidth).toBeCloseTo(small.stripeWidth * 4, 1);
 	});
 
-	it('keeps the dot inside a triangle and a diamond', () => {
+	test('keeps the dot inside a triangle and a diamond', () => {
 		expect(marks('triangle', 30).dot).toBeLessThan(30 / (2 * Math.sqrt(3)));
 		expect(marks('diamond', 30).dot).toBeLessThan(30 / (2 * Math.SQRT2));
 	});
 
 	// The slope of the first line of a path, as "rise over run" on the screen, where down is positive.
 	const slope = (d: string) => {
-		const [x1, y1, x2, y2] = d.match(/-?\d+(\.\d+)?/g)!.slice(0, 4).map(Number) as [number, number, number, number];
+		const [x1, y1, x2, y2] = d
+			.match(/-?\d+(\.\d+)?/g)!
+			.slice(0, 4)
+			.map(Number) as [number, number, number, number];
 		return (y2 - y1) / (x2 - x1);
 	};
 
-	it('splits a square and a circle from corner to corner', () => {
+	test('splits a square and a circle from corner to corner', () => {
 		for (const shape of ['square', 'rounded', 'circle'] as const) expect(slope(marks(shape, 20).split), shape).toBeCloseTo(-1, 2);
 	});
 
-	it('splits a hexagon through two of its corners, parallel to two of its sides', () => {
+	test('splits a hexagon through two of its corners, parallel to two of its sides', () => {
 		const split = marks('hexagon', 20).split;
 
 		// The corner to the upper right is 10 across and 5.77 up: the line through it and the centre.
@@ -202,17 +219,17 @@ describe('marks', () => {
 		expect(split.startsWith('M-34.64 20L34.64 -20L')).toBe(true);
 	});
 
-	it('splits a triangle and a diamond down the middle, with the second colour to the right', () => {
+	test('splits a triangle and a diamond down the middle, with the second colour to the right', () => {
 		for (const shape of ['triangle', 'diamond'] as const) {
 			expect(marks(shape, 20).split, shape).toBe('M0 40L0 -40L40 -40L40 40Z');
 		}
 	});
 
-	it('gives the second colour of a split the half below the line', () => {
+	test('gives the second colour of a split the half below the line', () => {
 		expect(marks('square', 20).split).toBe('M-28.28 28.28L28.28 -28.28L56.57 0L0 56.57Z');
 	});
 
-	it('runs the stripes parallel to a side of the shape', () => {
+	test('runs the stripes parallel to a side of the shape', () => {
 		expect(slope(marks('hexagon', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 6), 2);
 		expect(slope(marks('flat-hexagon', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
 		expect(slope(marks('triangle', 20).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
@@ -221,16 +238,16 @@ describe('marks', () => {
 		expect(slope(marks('square', 20).stripes)).toBeCloseTo(-1, 2);
 	});
 
-	it('draws the same for a shape which has one way to point, whichever way it is asked for', () => {
+	test('draws the same for a shape which has one way to point, whichever way it is asked for', () => {
 		expect(marks('hexagon', 30, true)).toEqual(marks('hexagon', 30));
 		expect(marks('square', 30, true, 45)).toEqual(marks('square', 30, false, 45));
 	});
 
-	it('never draws the line of a hollow cell thinner than a pixel', () => {
+	test('never draws the line of a hollow cell thinner than a pixel', () => {
 		expect(marks('square', 6).rim).toBe(1);
 	});
 
-	it('draws a fill without an angle at the angle of its shape', () => {
+	test('draws a fill without an angle at the angle of its shape', () => {
 		for (const shape of SHAPES) {
 			expect(marks(shape, 30, false, DEFAULT_ANGLE[shape].split).split, shape).toBe(marks(shape, 30).split);
 			expect(marks(shape, 30, false, DEFAULT_ANGLE[shape].stripes).stripes, shape).toBe(marks(shape, 30).stripes);
@@ -243,7 +260,7 @@ describe('marks', () => {
 		return [0, 2, 4, 6].map((at) => [numbers[at]!, numbers[at + 1]!] as const);
 	};
 
-	it('cuts a split at the angle it is given, as a protractor reads it', () => {
+	test('cuts a split at the angle it is given, as a protractor reads it', () => {
 		// Flat, rising to the right, upright, rising to the left: on a screen a line which rises has a falling y.
 		expect(slope(marks('square', 20, false, 0).split)).toBeCloseTo(0, 5);
 		expect(slope(marks('square', 20, false, 45).split)).toBeCloseTo(-1, 2);
@@ -254,7 +271,7 @@ describe('marks', () => {
 		expect(slope(marks('flat-hexagon', 20, false, 120).split)).toBeCloseTo(Math.tan(Math.PI / 3), 2);
 	});
 
-	it('gives the second colour of a split the lower half, or the right one of a line which stands upright', () => {
+	test('gives the second colour of a split the lower half, or the right one of a line which stands upright', () => {
 		for (const shape of SHAPES) {
 			// Every angle the shape has but the upright one.
 			for (const angle of [...ANGLES[shape].along, ...ANGLES[shape].across].filter((one) => one !== 90)) {
@@ -269,7 +286,7 @@ describe('marks', () => {
 		}
 	});
 
-	it('draws an angle the shape has not at the nearest one it has', () => {
+	test('draws an angle the shape has not at the nearest one it has', () => {
 		// A square has flat, upright and the two from corner to corner.
 		expect([0, 30, 45, 60, 90, 120, 135, 150].map((angle) => aligned('square', angle))).toEqual([0, 45, 45, 45, 90, 135, 135, 135]);
 		expect([10, 80, 100, 170, 179].map((angle) => aligned('rounded', angle))).toEqual([0, 90, 90, 0, 0]);
@@ -306,14 +323,13 @@ describe('marks', () => {
 		expect(marks('triangle', 30, true, 45)).toEqual(marks('triangle', 30, true, 60));
 	});
 
-	it('runs the stripes at the angle it is given', () => {
+	test('runs the stripes at the angle it is given', () => {
 		expect(slope(marks('square', 20, false, 0).stripes)).toBeCloseTo(0, 5);
 		expect(Math.abs(slope(marks('square', 20, false, 90).stripes))).toBeGreaterThan(1e6);
 		expect(slope(marks('square', 20, false, 135).stripes)).toBeCloseTo(1, 2);
 		expect(slope(marks('flat-hexagon', 20, false, 60).stripes)).toBeCloseTo(-Math.tan(Math.PI / 3), 2);
 		expect(slope(marks('hexagon', 20, false, 150).stripes)).toBeCloseTo(Math.tan(Math.PI / 6), 2);
 	});
-
 });
 
 describe('stripesOf', () => {
@@ -329,7 +345,7 @@ describe('stripesOf', () => {
 	// How far a number is from the nearest whole one.
 	const off = (value: number) => Math.abs(value - Math.round(value));
 
-	it('lays one pattern over cells which touch: the stripes of a cell go on in every other cell', () => {
+	test('lays one pattern over cells which touch: the stripes of a cell go on in every other cell', () => {
 		const alone: string[] = [];
 
 		for (const { shape, staggered } of KINDS) {
@@ -360,7 +376,7 @@ describe('stripesOf', () => {
 		expect(alone.sort()).toEqual(['circle, staggered at 135', 'circle, staggered at 45']);
 	});
 
-	it('has the middle of a gap on every side the stripes run along, so every stripe of a cell is whole', () => {
+	test('has the middle of a gap on every side the stripes run along, so every stripe of a cell is whole', () => {
 		// How far the two sides are from the centre, across the stripes which run along them.
 		const sides: [Shape, number[], number][] = [
 			['square', [0, 90], 20],
@@ -392,7 +408,7 @@ describe('stripesOf', () => {
 		}
 	});
 
-	it('lays the stripes of a cell out as their own mirror image', () => {
+	test('lays the stripes of a cell out as their own mirror image', () => {
 		// The middle of a stripe or the middle of a gap is at the centre: the stripes on one side of it are those on
 		// the other. Every shape but the triangle, which has no such centre across the stripes along its sides.
 		for (const { shape, staggered } of KINDS) {
@@ -412,7 +428,7 @@ describe('stripesOf', () => {
 		expect(Math.abs(stripesOf('hexagon', 40, false, 90).first)).toBeCloseTo(5, 9);
 	});
 
-	it('takes the period nearest to the one which suits the cell, of those which go into the steps of the grid', () => {
+	test('takes the period nearest to the one which suits the cell, of those which go into the steps of the grid', () => {
 		// Squares of 40 step by 40: three periods where the stripes lie flat or stand upright, and two from corner
 		// to corner, where the step across the stripes is 40 over the root of 2.
 		expect(stripesOf('square', 40, false, 0).period).toBeCloseTo(40 / 3, 9);
@@ -430,7 +446,7 @@ describe('stripesOf', () => {
 		expect(stripesOf('square', 40, false, 45, true).period).toBeCloseTo(40 / Math.SQRT2 / 2, 9);
 	});
 
-	it('gives a shape stripes of about one thickness at all its angles', () => {
+	test('gives a shape stripes of about one thickness at all its angles', () => {
 		for (const shape of SHAPES) {
 			const periods = anglesOf(shape).map((angle) => stripesOf(shape, 40, false, angle).period);
 			expect(Math.max(...periods) / Math.min(...periods), shape).toBeLessThan(1.2);
@@ -442,13 +458,23 @@ describe('stripesOf', () => {
 		expect(stripesOf('square', 36, false, 45).period / 2).toBeCloseTo(6.36, 2);
 	});
 
-	it('passes a stripe through the centre where the stripes run along no side', () => {
-		const through: [Shape, number][] = [['square', 45], ['square', 135], ['hexagon', 0], ['flat-hexagon', 90], ['diamond', 0], ['diamond', 90], ['circle', 0], ['circle', 45], ['triangle', 90]];
+	test('passes a stripe through the centre where the stripes run along no side', () => {
+		const through: [Shape, number][] = [
+			['square', 45],
+			['square', 135],
+			['hexagon', 0],
+			['flat-hexagon', 90],
+			['diamond', 0],
+			['diamond', 90],
+			['circle', 0],
+			['circle', 45],
+			['triangle', 90],
+		];
 
 		for (const [shape, angle] of through) expect(Math.abs(stripesOf(shape, 40, false, angle).first), `${shape} at ${angle}`).toBeLessThan(1e-6);
 	});
 
-	it('lays the stripes out for the cell alone where no period fits the grid', () => {
+	test('lays the stripes out for the cell alone where no period fits the grid', () => {
 		const alone = stripesOf('circle', 30, false, 45, true);
 
 		expect(alone.joined).toBe(false);
@@ -457,7 +483,7 @@ describe('stripesOf', () => {
 		expect(stripesOf('circle', 30, false, 45, false).joined).toBe(true);
 	});
 
-	it('is what the patterns draw: a stripe half a period thick, at the places it names', () => {
+	test('is what the patterns draw: a stripe half a period thick, at the places it names', () => {
 		for (const { shape, staggered } of KINDS) {
 			for (const flipped of [false, true]) {
 				const { first, period, dx, dy } = stripesOf(shape, 36, flipped, null, staggered);
@@ -469,8 +495,14 @@ describe('stripesOf', () => {
 					.map(([x1, y1, x2, y2]) => (-(x1 + x2) / 2) * dy + ((y1 + y2) / 2) * dx);
 
 				expect(drawn.stripeWidth, shape).toBeCloseTo(period / 2, 1);
-				expect(middles.some((middle) => Math.abs(middle - first) < 0.02), shape).toBe(true);
-				expect(middles.some((middle) => Math.abs(middle - first - period) < 0.02), shape).toBe(true);
+				expect(
+					middles.some((middle) => Math.abs(middle - first) < 0.02),
+					shape,
+				).toBe(true);
+				expect(
+					middles.some((middle) => Math.abs(middle - first - period) < 0.02),
+					shape,
+				).toBe(true);
 			}
 		}
 	});
@@ -479,7 +511,7 @@ describe('stripesOf', () => {
 describe('marks of one colour', () => {
 	const numbers = (d: string) => d.match(/-?\d+(\.\d+)?/g)!.map(Number);
 
-	it('gives the first colour of a split the half the second one leaves', () => {
+	test('gives the first colour of a split the half the second one leaves', () => {
 		// The same line, and the far corners on the other side of it: mirrored in the centre.
 		for (const shape of SHAPES) {
 			const both = marks(shape, 20);
@@ -495,18 +527,23 @@ describe('marks of one colour', () => {
 		expect(marks('square', 20, false, 90).first.split).toBe('M0 40L0 -40L-40 -40L-40 40Z');
 	});
 
-	it('has no other part for stripes: those of one colour are the stripes themselves', () => {
+	test('has no other part for stripes: those of one colour are the stripes themselves', () => {
 		// A square of 60 which lies flat has three stripes of 10, the middle one through the centre, and half a gap
 		// at the top and at the bottom.
 		const flat = marks('square', 60, false, 0);
-		const heights = (d: string) => d.split('M').filter(Boolean).map((line) => numbers(line)[1]!).sort((one, other) => one - other);
+		const heights = (d: string) =>
+			d
+				.split('M')
+				.filter(Boolean)
+				.map((line) => numbers(line)[1]!)
+				.sort((one, other) => one - other);
 
 		expect(flat.stripeWidth).toBe(10);
 		expect(heights(flat.stripes).filter((y) => Math.abs(y) <= 30)).toEqual([-20, 0, 20]);
 		expect(Object.keys(flat.first).sort()).toEqual(['checker', 'dot', 'split']);
 	});
 
-	it('gives the first colour of a checkerboard the fields the second one leaves', () => {
+	test('gives the first colour of a checkerboard the fields the second one leaves', () => {
 		const count = (d: string) => d.split('M').filter(Boolean).length;
 
 		expect(count(marks('square', 30).first.checker) + count(marks('square', 30).checker)).toBe(16);
@@ -525,7 +562,7 @@ describe('marks of one colour', () => {
 		}
 	});
 
-	it('leaves the dot out of the cell: the outline, and the circle of the dot within it', () => {
+	test('leaves the dot out of the cell: the outline, and the circle of the dot within it', () => {
 		const { first, dot } = marks('square', 40);
 
 		expect(first.dot.startsWith(outline('square', 40))).toBe(true);
@@ -536,20 +573,24 @@ describe('marks of one colour', () => {
 
 describe('checker', () => {
 	// How many fields a path draws, and how many corners each has.
-	const fields = (d: string) => d.split('M').filter(Boolean).map((field) => field.split('L').length);
+	const fields = (d: string) =>
+		d
+			.split('M')
+			.filter(Boolean)
+			.map((field) => field.split('L').length);
 
-	it('gives a square every second field of its rows and columns, and leaves the first one out', () => {
+	test('gives a square every second field of its rows and columns, and leaves the first one out', () => {
 		expect(checker('square', 30, false, 2)).toBe('M0 -15L15 -15L15 0L0 0ZM-15 0L0 0L0 15L-15 15Z');
 		expect(fields(checker('square', 30, false, 3))).toEqual([4, 4, 4, 4]);
 		expect(fields(checker('circle', 30, false, 4))).toHaveLength(8);
 	});
 
-	it('turns the board of a diamond on its corner, the first field at the top', () => {
+	test('turns the board of a diamond on its corner, the first field at the top', () => {
 		// The fields to the right and to the left of the middle, each from the centre to a corner.
 		expect(checker('diamond', 20, false, 2)).toBe('M5 -5L10 0L5 5L0 0ZM-5 -5L0 0L-5 5L-10 0Z');
 	});
 
-	it('cuts a hexagon into triangles along its sides, every second one in the second colour', () => {
+	test('cuts a hexagon into triangles along its sides, every second one in the second colour', () => {
 		for (const shape of ['hexagon', 'flat-hexagon'] as const) {
 			expect(fields(checker(shape, 30, false, 1)), shape).toEqual([3, 3, 3]);
 			expect(fields(checker(shape, 30, false, 2)), shape).toHaveLength(12);
@@ -557,7 +598,7 @@ describe('checker', () => {
 		}
 	});
 
-	it('cuts a triangle into smaller ones, those which point down in the second colour', () => {
+	test('cuts a triangle into smaller ones, those which point down in the second colour', () => {
 		// In a cell which points up, those are the ones which point the other way: one of four, three of nine.
 		expect(fields(checker('triangle', 30, false, 2))).toEqual([3]);
 		expect(fields(checker('triangle', 30, false, 3))).toEqual([3, 3, 3]);
@@ -568,7 +609,7 @@ describe('checker', () => {
 		expect(fields(checker('triangle', 30, true, 3, 'first'))).toHaveLength(3);
 	});
 
-	it('gives a square an even number of rows and columns, so the board of one cell goes on in the next', () => {
+	test('gives a square an even number of rows and columns, so the board of one cell goes on in the next', () => {
 		for (const shape of ['square', 'rounded', 'circle', 'diamond'] as const) expect(CHECKS[shape] % 2, shape).toBe(0);
 
 		// The first field of a row is in the first colour, and the last one in the second: across the side to the
@@ -578,7 +619,7 @@ describe('checker', () => {
 		expect(second.some((field) => field.startsWith('10 -20L20 -20L'))).toBe(true);
 	});
 
-	it('is what the patterns of a shape draw, with the fields the shape has along a side', () => {
+	test('is what the patterns of a shape draw, with the fields the shape has along a side', () => {
 		for (const shape of SHAPES) expect(marks(shape, 30).checker, shape).toBe(checker(shape, 30, false, CHECKS[shape]));
 	});
 });
@@ -590,7 +631,7 @@ describe('wheel', () => {
 		return counts;
 	};
 
-	it('puts two choices to the left and the right of the cell', () => {
+	test('puts two choices to the left and the right of the cell', () => {
 		const [left, right] = wheel(2, 20).spots;
 
 		expect(left!.x).toBeLessThan(0);
@@ -599,7 +640,7 @@ describe('wheel', () => {
 		expect(Math.abs(right!.y)).toBe(0);
 	});
 
-	it('puts three in a triangle with its point up', () => {
+	test('puts three in a triangle with its point up', () => {
 		const [top, right, left] = wheel(3, 20).spots;
 
 		expect(Math.abs(top!.x)).toBe(0);
@@ -610,7 +651,7 @@ describe('wheel', () => {
 		expect(right!.y).toBeGreaterThan(0);
 	});
 
-	it('puts four in a square', () => {
+	test('puts four in a square', () => {
 		const spots = wheel(4, 20).spots;
 		const far = Math.abs(spots[0]!.x);
 
@@ -626,11 +667,11 @@ describe('wheel', () => {
 		}
 	});
 
-	it('keeps up to eight choices on one ring', () => {
+	test('keeps up to eight choices on one ring', () => {
 		for (let count = 1; count <= 8; count++) expect(rings(count), String(count)).toEqual([count]);
 	});
 
-	it('spreads more over rings of the same number, the outer ones first where it does not divide', () => {
+	test('spreads more over rings of the same number, the outer ones first where it does not divide', () => {
 		expect(rings(9)).toEqual([4, 5]);
 		expect(rings(13)).toEqual([6, 7]);
 		expect(rings(16)).toEqual([8, 8]);
@@ -639,7 +680,7 @@ describe('wheel', () => {
 		expect(rings(25)).toEqual([6, 6, 6, 7]);
 	});
 
-	it('sets the choices of a ring between those of the ring inside it', () => {
+	test('sets the choices of a ring between those of the ring inside it', () => {
 		const spots = wheel(12, 20).spots;
 		const angle = ({ x, y }: { x: number; y: number }) => Math.round((Math.atan2(y, x) * 180) / Math.PI);
 
@@ -648,15 +689,18 @@ describe('wheel', () => {
 		expect(spots.slice(6).map(angle)).toEqual([-90, -30, 30, 90, 150, -150]);
 	});
 
-	it('leaves no ring with a lonely choice', () => {
+	test('leaves no ring with a lonely choice', () => {
 		for (let count = 9; count <= MAX_CHOICES; count++) {
 			const counts = rings(count);
 			expect(Math.max(...counts) - Math.min(...counts), String(count)).toBeLessThanOrEqual(1);
-			expect(counts.reduce((sum, here) => sum + here, 0), String(count)).toBe(count);
+			expect(
+				counts.reduce((sum, here) => sum + here, 0),
+				String(count),
+			).toBe(count);
 		}
 	});
 
-	it('keeps the choices apart from each other and from the button in the middle', () => {
+	test('keeps the choices apart from each other and from the button in the middle', () => {
 		for (const size of [6, 20, 44, 96]) {
 			for (const count of [2, 5, 8, 9, 20, MAX_CHOICES]) {
 				const { item, spots, reach } = wheel(count, size);
@@ -682,13 +726,15 @@ describe('wheel', () => {
 		if (shape === 'circle') return size / 2;
 		if (shape === 'rounded') return (size / 4) * Math.SQRT2 + size / 4;
 
-		const numbers = outline(shape, size).match(/-?\d+(\.\d+)?/g)!.map(Number);
+		const numbers = outline(shape, size)
+			.match(/-?\d+(\.\d+)?/g)!
+			.map(Number);
 		let far = 0;
 		for (let at = 0; at < numbers.length; at += 2) far = Math.max(far, Math.hypot(numbers[at]!, numbers[at + 1]!));
 		return far;
 	};
 
-	it('keeps the choices of every shape from overlapping, each other and the button in the middle', () => {
+	test('keeps the choices of every shape from overlapping, each other and the button in the middle', () => {
 		// Every shape, at the smallest, a middle and the largest size of a choice, with every number of choices.
 		for (const shape of SHAPES) {
 			for (const size of [6, 36, 96]) {
@@ -723,7 +769,7 @@ describe('wheel', () => {
 		}
 	});
 
-	it('draws a square smaller than a circle, since it reaches into its corners', () => {
+	test('draws a square smaller than a circle, since it reaches into its corners', () => {
 		expect(wheel(7, 64, 'circle').item).toBe(44);
 		expect(wheel(7, 64, 'hexagon').item).toBe(44);
 		expect(wheel(7, 64, 'square').item).toBeCloseTo(52 / Math.SQRT2, 1);
@@ -731,20 +777,20 @@ describe('wheel', () => {
 		expect(wheel(7, 20, 'square').item).toBe(26);
 	});
 
-	it('draws a choice no smaller than a finger can pick and no larger than a wheel needs', () => {
+	test('draws a choice no smaller than a finger can pick and no larger than a wheel needs', () => {
 		expect(wheel(3, 6).item).toBe(26);
 		expect(wheel(3, 30).item).toBe(30);
 		expect(wheel(3, 96).item).toBe(44);
 	});
 
-	it('shows no more choices than its limit, and nothing for none', () => {
+	test('shows no more choices than its limit, and nothing for none', () => {
 		expect(wheel(500, 20).spots).toHaveLength(MAX_CHOICES);
 		expect(wheel(0, 20)).toEqual({ item: 26, girth: 26, reach: 0, spots: [] });
 	});
 });
 
 describe('neighbour', () => {
-	it('moves along the order of the cells and by a row', () => {
+	test('moves along the order of the cells and by a row', () => {
 		expect(neighbour(4, 'ArrowLeft', 4, 12)).toBe(3);
 		expect(neighbour(3, 'ArrowRight', 4, 12)).toBe(4);
 		expect(neighbour(5, 'ArrowUp', 4, 12)).toBe(1);
@@ -753,7 +799,7 @@ describe('neighbour', () => {
 		expect(neighbour(5, 'End', 4, 12)).toBe(11);
 	});
 
-	it('stays where there is no cell that way', () => {
+	test('stays where there is no cell that way', () => {
 		expect(neighbour(0, 'ArrowLeft', 4, 10)).toBe(0);
 		expect(neighbour(9, 'ArrowRight', 4, 10)).toBe(9);
 		expect(neighbour(2, 'ArrowUp', 4, 10)).toBe(2);

@@ -57,7 +57,11 @@ test.beforeAll(async ({ api }) => {
 			grid('seven', {
 				shape: 'hexagon',
 				cellSize: 64,
-				states: ['#2ECDA7', '#FFA439', '#E35169', '#3399FF', '#6644FF', '#A259D9', '#27B5B0'].map((color, index) => ({ name: `s${index + 1}`, label: `State ${index + 1}`, color })),
+				states: ['#2ECDA7', '#FFA439', '#E35169', '#3399FF', '#6644FF', '#A259D9', '#27B5B0'].map((color, index) => ({
+					name: `s${index + 1}`,
+					label: `State ${index + 1}`,
+					color,
+				})),
 			}),
 			grid('many', { cellSize: 64, states: [] }),
 			grid('looks', {
@@ -82,17 +86,45 @@ test.beforeAll(async ({ api }) => {
 			flat: { cells: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] },
 			kept: { cells: ['ok', 'lost', 'ok'] },
 			quiet: { cells: ['ok', { use: 'warn', tip: 'Rack 2' }] },
-			ranged: { cells: ['held', { use: 'held', scale: 320 }, { use: 'held', scale: 95 }, { use: 'ok', scale: 95 }, { use: 'held', minScale: 320, maxScale: 320 }] },
+			ranged: {
+				cells: [
+					'held',
+					{ use: 'held', scale: 320 },
+					{ use: 'held', scale: 95 },
+					{ use: 'ok', scale: 95 },
+					{ use: 'held', minScale: 320, maxScale: 320 },
+				],
+			},
 			backed: {
-				cells: ['ok', { use: 'ok', scale: 50 }, { use: 'lit', scale: 50 }, { use: 'ok', scale: 50, background: '#112233' }, { use: 'ok', scale: 50, background: null }, { use: 'ok', scale: 0 }, { color: '#6644FF', scale: 50 }, { color: { type: 'hollow', colors: '#6644FF' } }, { color: '#6644FF80' }],
+				cells: [
+					'ok',
+					{ use: 'ok', scale: 50 },
+					{ use: 'lit', scale: 50 },
+					{ use: 'ok', scale: 50, background: '#112233' },
+					{ use: 'ok', scale: 50, background: null },
+					{ use: 'ok', scale: 0 },
+					{ color: '#6644FF', scale: 50 },
+					{ color: { type: 'hollow', colors: '#6644FF' } },
+					{ color: '#6644FF80' },
+				],
 			},
 			seven: { cells: ['s1', 's2', 's3'] },
 			many: {
-				shared: Object.fromEntries(Array.from({ length: 23 }, (_, index) => [`n${index + 1}`, { color: index % 2 === 0 ? '#2ECDA7' : '#6644FF', tip: `Number ${index + 1}` }])),
+				shared: Object.fromEntries(
+					Array.from({ length: 23 }, (_, index) => [`n${index + 1}`, { color: index % 2 === 0 ? '#2ECDA7' : '#6644FF', tip: `Number ${index + 1}` }]),
+				),
 				cells: ['n1', 'n2', 'n3'],
 			},
 			looks: {
-				cells: ['upright', 'flat', 'board', 'ring', { color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } }, { color: { type: 'split', colors: ['#2ECDA7', '#172940'] } }, { color: { type: 'checker', colors: '#6644FF' } }],
+				cells: [
+					'upright',
+					'flat',
+					'board',
+					'ring',
+					{ color: { type: 'split', colors: ['#2ECDA7', '#172940'], angle: 135 } },
+					{ color: { type: 'split', colors: ['#2ECDA7', '#172940'] } },
+					{ color: { type: 'checker', colors: '#6644FF' } },
+				],
 			},
 			fixed: { cells: ['ok', 'down'] },
 			broken: { cells: ['nope'] },
@@ -450,7 +482,12 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 	await page.keyboard.press('ControlOrMeta+s');
 	await expect
 		.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).sizes.cells)
-		.toEqual([{ use: 'down', scale: 42 }, { use: 'down', scale: 90 }, { use: 'down', lockScale: true }, { use: 'ok', lockState: true, scale: 90 }]);
+		.toEqual([
+			{ use: 'down', scale: 42 },
+			{ use: 'down', scale: 90 },
+			{ use: 'down', lockScale: true },
+			{ use: 'ok', lockState: true, scale: 90 },
+		]);
 });
 
 test('a cell shows its own tooltip at once, and only where it has a text', async ({ page, api }) => {
@@ -643,22 +680,45 @@ test('a split and stripes are turned by their angle, a checkerboard and a filled
 	await expect(tiles).toHaveCount(7);
 
 	// What the second colour of a look covers, by the box of its part of the drawing in its own measures: 40 wide.
-	const second = (index: number) => tiles.nth(index).locator('path').nth(1).evaluate((path) => path.getAttribute('d')!);
+	const second = (index: number) =>
+		tiles
+			.nth(index)
+			.locator('path')
+			.nth(1)
+			.evaluate((path) => path.getAttribute('d')!);
 
 	// Upright: the right half. Its part begins on the line down the middle.
 	expect(await second(0)).toBe('M0 80L0 -80L80 -80L80 80Z');
 	// Flat stripes: every line of them runs from left to right.
-	expect((await second(1)).split('M').filter(Boolean).every((line) => /^-80 (-?[\d.]+)L80 \1$/.test(line))).toBe(true);
+	expect(
+		(await second(1))
+			.split('M')
+			.filter(Boolean)
+			.every((line) => /^-80 (-?[\d.]+)L80 \1$/.test(line)),
+	).toBe(true);
 	// The board of a square has four rows and columns, eight of its fields in the second colour.
 	expect((await second(2)).split('M').filter(Boolean)).toHaveLength(8);
 
 	// The hollow cell is filled with its second colour, within a line of its first.
-	const ring = await tiles.nth(3).locator('path').first().evaluate((path) => ({ fill: getComputedStyle(path).fill, stroke: getComputedStyle(path).stroke, opacity: getComputedStyle(path).fillOpacity }));
+	const ring = await tiles
+		.nth(3)
+		.locator('path')
+		.first()
+		.evaluate((path) => ({ fill: getComputedStyle(path).fill, stroke: getComputedStyle(path).stroke, opacity: getComputedStyle(path).fillOpacity }));
 	expect(ring).toEqual({ fill: 'rgb(255, 164, 57)', stroke: 'rgb(102, 68, 255)', opacity: '1' });
 
 	// A checkerboard of one colour, which was not written as a list: the cell in a tint of the colour, and over it
 	// the eight fields of the first colour.
-	const single = await tiles.nth(6).locator('path').evaluateAll((paths) => paths.map((path) => ({ fill: getComputedStyle(path).fill, opacity: getComputedStyle(path).fillOpacity, fields: path.getAttribute('d')!.split('M').length - 1 })));
+	const single = await tiles
+		.nth(6)
+		.locator('path')
+		.evaluateAll((paths) =>
+			paths.map((path) => ({
+				fill: getComputedStyle(path).fill,
+				opacity: getComputedStyle(path).fillOpacity,
+				fields: path.getAttribute('d')!.split('M').length - 1,
+			})),
+		);
 	expect(single).toEqual([
 		{ fill: 'rgb(102, 68, 255)', opacity: '0.15', fields: 1 },
 		{ fill: 'rgb(102, 68, 255)', opacity: '1', fields: 8 },
@@ -787,7 +847,10 @@ test('a cell which is smaller than its place shows its background: that of the f
 	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).backed.cells[0]).toEqual({ use: 'ok', scale: 52 });
 });
 
-test('the scale of a cell is a number in the range of the field: drawn by its share, set on the steps, held by the limits of its state', async ({ page, api }) => {
+test('the scale of a cell is a number in the range of the field: drawn by its share, set on the steps, held by the limits of its state', async ({
+	page,
+	api,
+}) => {
 	await open(page);
 
 	const ranged = field(page, 'ranged');
@@ -897,10 +960,11 @@ test('a reserved state is listed and never offered as the brush, and a cell in i
 test('the cells stand in a box with the border of an input, and a notice stands without one', async ({ page }) => {
 	await open(page);
 
-	const border = (name: string) => field(page, name).evaluate((element) => {
-		const style = getComputedStyle(element);
-		return { style: style.borderTopStyle, width: parseFloat(style.borderTopWidth), padding: parseFloat(style.paddingLeft) };
-	});
+	const border = (name: string) =>
+		field(page, name).evaluate((element) => {
+			const style = getComputedStyle(element);
+			return { style: style.borderTopStyle, width: parseFloat(style.borderTopWidth), padding: parseFloat(style.paddingLeft) };
+		});
 
 	const boxed = await border('cells');
 	expect(boxed.style).toBe('solid');

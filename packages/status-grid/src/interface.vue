@@ -4,17 +4,14 @@ import StatusCells from './cells.vue';
 import { drawer, shapesOf } from './drawing';
 import type { DrawnCell } from './drawing';
 import { MAX_CHOICES, neighbour, reach, wheel as wheelOf } from './layout';
-import { PAGE, assigned, dragged, read, scaled, stepped } from './grid';
-import { readOptions } from './options';
+import { PAGE_STEPS, assigned, dragged, read, scaled, stepped } from './grid';
+import { canEdit, readOptions } from './options';
 
 /**
  * The Status Grid interface.
  *
- * One SVG drawing. Every look a cell can have (a fill, and for triangles the way it points) is drawn once, in
- * `<defs>`, and each cell is a `<use>` of one of them at its place, so a status grid of some thousand cells is some
- * thousand elements and no more. A cell which is drawn smaller than its place is two elements: the outline of the
- * place, which is what the pointer meets and what the keys focus, and the look, scaled around the centre. So is a
- * cell whose background shows through it.
+ * The cells are drawn by `cells.vue`, from what `drawing.ts` works out. This component is everything around them:
+ * the brush, the selection wheel, the press of a pointer, the keys, the tooltip and the legend.
  *
  * **States are painted.** One of the states is picked as the brush. A click then gives a cell that state, and so
  * do Enter and Space, and a drag gives it to every cell it passes, the first one included. Without a brush a click
@@ -27,7 +24,8 @@ import { readOptions } from './options';
  * right click opens elsewhere: it waits for a click of its own, and a click anywhere else, Escape, a scroll or
  * leaving the window closes it. The legend shows the brush and picks it too. An open wheel is gone at once with
  * the next press beside it, and a wheel which opens always opens anew, with its animation: a right click or a long
- * press on the cells beside an open wheel does not move that one, it opens another.
+ * press on the cells beside an open wheel does not move that one, it opens another. A status grid with more
+ * choices than the wheel shows has no wheel, and its legend alone picks the brush.
  *
  * **With a brush, a right click puts it away** and opens nothing, and so does Escape on a cell. The long press
  * still opens the wheel, to change one brush for another.
@@ -35,8 +33,8 @@ import { readOptions } from './options';
  * **Sizes are dragged,** where the option `resize` is on. Without a brush, a press on a cell which moves up or to
  * the right makes the cell larger, and one which moves down or to the left makes it smaller, ten times finer with
  * Shift; the plus and the minus key do it by a step, Page Up and Page Down by ten. The size of a cell is a number
- * in the range of the field, as the Meter of this repository has one, and is set on the steps of that range. With a brush the drag paints, so the two never meet: the
- * brush is put away to resize.
+ * in the range of the field, as the Meter of this repository has one, and is set on the steps of that range. With
+ * a brush the drag paints, so the two never meet: the brush is put away to resize.
  *
  * **The tooltip** of a cell is drawn here and is not the browser's, which would wait a second. It stands above the
  * cell the pointer is on, or the one the keys have focused, and says the text of the cell and, where the sizes of
@@ -50,37 +48,24 @@ import { readOptions } from './options';
  * become a drag. A press is a click once it ends on the cell it began on, without a long press or a drag in
  * between. The `click` event is left to what has no pointer, such as a screen reader which activates a cell.
  *
- * The form passes `value`, `disabled`, `nonEditable` and the field itself (`fieldData`) to every interface, and the
- * field's options as further props. The options are typed as `unknown`: they arrive as the schema stores them, and
- * `readOptions` makes sense of them. Attributes do not fall through. A field which is read-only takes no click, no
- * press and no key, whatever its options say.
+ * **A press ends when it can no longer be what it was:** when a move arrives with the button up, since its
+ * release was then told to nobody (it happened over a menu of the browser, on a scroll bar, in another window);
+ * when the menu of the browser is asked for with a mouse, which on a Mac is Control with a click; and when the
+ * field turns read-only under it.
  *
- * The styles have no comments of their own, since the build keeps a comment of a style block in the bundle:
+ * **The value may change under a drag,** written by a flow, a script or another person. What they wrote stays,
+ * and the drag is laid over it again: the cells it has painted, or the size it has given.
  *
- * - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer as
- *   theirs does where the field can be changed, and to the focus of the keys alone: a click must not light it. A notice stands without the box. The width the
- *   cells may take is that of the element inside the box (`root`), which has no padding of its own.
- * - A cell which is smaller than its place, or which has a background that shows through it, is the outline of
- *   the place with the look in it. That outline has no fill of its own: it takes the one of the cell (`fill` is
- *   inherited into what a `<use>` draws), which is see-through unless the cell has a background.
- * - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
- *   margin, leaves room for the focus ring of a cell at the edge.
- * - The focus ring is a path of its own in the outline of the cell, on a wider line in the colour of the page, so
- *   it shows on any colour of cell. A CSS outline would be a rectangle around a hexagon. The app draws such an
- *   outline around whatever the keys focus, by a rule which outweighs a class alone: the cells and the parts of
- *   the wheel, which show the focus in their own shape, turn it off with `:focus-visible` in the selector.
- * - The wheel and the tooltip are moved to the end of the page (`Teleport`), since the frame, a drawer or a group
- *   would cut them off. The wheel is laid over everything by a veil: a click outside the wheel closes it and ends
- *   on the veil, so it does nothing to what lies under it. The wheel takes the look of the app's menus from their
- *   tokens. The tooltip is in the colours of the page turned round, as the app's own tooltips are, and no pointer
- *   meets it. Its arrow is a triangle of borders which points at the cell: `--sg-arrow` moves it back over the
- *   cell where the tooltip was moved to stay in the window. The arrow reaches a pixel into the tooltip: set edge
- *   to edge, the two leave a faint line between them wherever the tooltip stands between two pixels.
- * - With a brush the pointer is a crosshair over the cells, and the brush's entry of the legend is framed. Where a
- *   drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal, and it
- *   stays that arrow wherever a drag which resizes takes it.
- * - While a drag over the cells paints or resizes, the frame takes touches for itself (`touch-action: none`): a
- *   finger which drags over it does not scroll the page. That is with a brush, and wherever sizes can be changed.
+ * The form passes `value`, `disabled`, `nonEditable`, `loading` and the field itself (`fieldData`) to every
+ * interface, and the field's options as further props
+ * (app/src/components/v-form/components/form-field-interface.vue:60-85 in Directus 11.17.4). The options are typed
+ * as `unknown`: they arrive as the schema stores them, and `readOptions` makes sense of them. Attributes do not
+ * fall through. A field which cannot be edited (`canEdit`) takes no click, no press and no key, whatever its
+ * options say, and only one which is read-only is drawn on the subdued background: `nonEditable` is what the form
+ * sets where it shows a value and does not edit it, as in the comparison of revisions, which is not dimmed.
+ *
+ * The value is read as it is, without the wrapping the form puts around it to watch it (`held`). So a value which
+ * were changed in place, and not replaced, would not be drawn anew. Neither this interface nor the form does that.
  */
 defineOptions({ inheritAttrs: false });
 
@@ -88,6 +73,7 @@ const props = defineProps<{
 	value?: unknown;
 	disabled?: boolean;
 	nonEditable?: boolean;
+	loading?: boolean;
 	fieldData?: { name?: unknown } | null;
 	shape?: unknown;
 	staggered?: unknown;
@@ -145,8 +131,8 @@ const failure = computed(() => (reading.value.ok ? null : reading.value.message)
 
 const fieldName = computed(() => (typeof props.fieldData?.name === 'string' && props.fieldData.name !== '' ? props.fieldData.name : 'Status Grid'));
 
-// A field which is read-only is a reading, whatever its options say.
-const unlocked = computed(() => !props.disabled && !props.nonEditable);
+// A field which the form does not let anyone edit is a reading, whatever its options say.
+const unlocked = computed(() => canEdit(props));
 
 // The width the cells may take. It is measured once the component is on the page, before the first paint, and the
 // cells are drawn only then (`ready`): a status grid which fills the width is never laid out as one column first.
@@ -295,7 +281,16 @@ function showTip(index: number, sizeOnly = false) {
 	}
 
 	const below = place.y - place.up < 48;
-	tip.value = { id: ++tips, index, sizeOnly, x: place.x, y: below ? place.y + place.down + TIP_GAP : place.y - place.up - TIP_GAP, below, nudge: 0, arrow: 0 };
+	tip.value = {
+		id: ++tips,
+		index,
+		sizeOnly,
+		x: place.x,
+		y: below ? place.y + place.down + TIP_GAP : place.y - place.up - TIP_GAP,
+		below,
+		nudge: 0,
+		arrow: 0,
+	};
 
 	void nextTick(() => {
 		const box = bubble.value?.getBoundingClientRect();
@@ -855,7 +850,15 @@ function onKey(event: KeyboardEvent) {
 
 	// The plus and the minus key resize by one step, the plus also where it is typed without Shift, and Page Up
 	// and Page Down by ten. They count from the step the cell is on.
-	const steps = ['+', '='].includes(event.key) ? 1 : ['-', '_'].includes(event.key) ? -1 : event.key === 'PageUp' ? PAGE : event.key === 'PageDown' ? -PAGE : 0;
+	const steps = ['+', '='].includes(event.key)
+		? 1
+		: ['-', '_'].includes(event.key)
+			? -1
+			: event.key === 'PageUp'
+				? PAGE_STEPS
+				: event.key === 'PageDown'
+					? -PAGE_STEPS
+					: 0;
 
 	if (sizes.value && steps !== 0 && !event.ctrlKey && !event.metaKey && !event.altKey) {
 		event.preventDefault();
@@ -959,25 +962,25 @@ function same(one: unknown, other: unknown): boolean {
 // they wrote stays, and the drag is laid over it again: the cells it has painted, or the size it has given. Left
 // alone, the next cell of the drag would write the old value back over theirs.
 watch(held, (value) => {
-		if (!press || !press.moved || same(value, press.working)) return;
+	if (!press || !press.moved || same(value, press.working)) return;
 
-		const current = grid.value;
-		if (!current) {
-			endPress();
-			hideTip();
-			return;
-		}
+	const current = grid.value;
+	if (!current) {
+		endPress();
+		hideTip();
+		return;
+	}
 
-		let next: unknown = value;
+	let next: unknown = value;
 
-		if (press.mode === 'paint' && press.ink !== null) {
-			for (const index of press.painted) next = assigned(next, current, index, press.ink) ?? next;
-		} else if (press.mode === 'size' && press.origin !== null) {
-			next = scaled(next, current, press.origin, press.scale, options.value.step) ?? next;
-		}
+	if (press.mode === 'paint' && press.ink !== null) {
+		for (const index of press.painted) next = assigned(next, current, index, press.ink) ?? next;
+	} else if (press.mode === 'size' && press.origin !== null) {
+		next = scaled(next, current, press.origin, press.scale, options.value.step) ?? next;
+	}
 
-		press.working = next;
-		if (next !== value) emit('input', next);
+	press.working = next;
+	if (next !== value) emit('input', next);
 });
 
 onBeforeUnmount(() => {
@@ -988,12 +991,45 @@ onBeforeUnmount(() => {
 	endVeilPress();
 	closeWheel(false);
 });
+
+// The styles have no comments of their own, since the build keeps a comment of a style block in the bundle. The
+// cells have theirs in `cells.vue`.
+//
+// - The cells and the legend stand in a box with the border of the app's inputs, which answers to the pointer as
+//   theirs does where the field can be changed, and to the focus of the keys alone: a click must not light it. A
+//   notice stands without the box. The width the cells may take is that of the element inside the box (`root`),
+//   which has no padding of its own.
+// - The frame scrolls sideways when a value asks for more cells in a row than fit. Its padding, taken back by a
+//   margin, leaves room for the focus ring of a cell at the edge.
+// - The app draws an outline around whatever the keys focus, by a rule which outweighs a class alone
+//   (app/src/styles/_base.scss:45 in Directus 11.17.4): the parts of the wheel, which show the focus in their own
+//   shape, turn it off with `:focus-visible` in the selector.
+// - The wheel and the tooltip are moved to the end of the page (`Teleport`), since the frame, a drawer or a group
+//   would cut them off. The wheel is laid over everything by a veil: a click outside the wheel closes it and ends
+//   on the veil, so it does nothing to what lies under it. The wheel takes the look of the app's menus from their
+//   tokens. The tooltip is in the colours of the page turned round, as the app's own tooltips are, and no pointer
+//   meets it. Its arrow is a triangle of borders which points at the cell: `--sg-arrow` moves it back over the
+//   cell where the tooltip was moved to stay in the window. The arrow reaches a pixel into the tooltip: set edge
+//   to edge, the two leave a faint line between them wherever the tooltip stands between two pixels.
+// - With a brush the pointer is a crosshair over the cells, and the brush's entry of the legend is framed. A drag
+//   which resizes keeps the arrow which points both ways along the diagonal, wherever it goes.
+// - While a drag over the cells paints or resizes, the frame takes touches for itself (`touch-action: none`): a
+//   finger which drags over it does not scroll the page. That is with a brush, and wherever sizes can be changed.
+// - Under forced colours the borders, the brush of the legend, the wheel and the tooltip are in the colours of the
+//   system. The swatches of the legend and the choices of the wheel keep the colours of their states, as the
+//   cells do, since those are what they say.
 </script>
 
 <template>
 	<div
 		class="status-grid"
-		:class="{ 'sg-boxed': boxed, 'sg-off': disabled, 'sg-editable': editable, 'sg-brush': brush !== null, 'sg-resizing': dragging === 'size' }"
+		:class="{
+			'sg-boxed': boxed,
+			'sg-off': disabled && !nonEditable,
+			'sg-editable': editable,
+			'sg-brush': brush !== null,
+			'sg-resizing': dragging === 'size',
+		}"
 	>
 		<div ref="root" class="sg-body">
 			<v-notice v-if="failure !== null" type="warning">{{ failure }}</v-notice>
@@ -1388,6 +1424,68 @@ button.sg-key.sg-picked {
 	.sg-wheel,
 	.sg-tip {
 		animation: none;
+	}
+}
+
+@media (forced-colors: active) {
+	.status-grid.sg-boxed {
+		border-color: CanvasText;
+	}
+
+	.status-grid.sg-boxed.sg-editable:hover,
+	.status-grid.sg-boxed.sg-editable:has(:focus-visible) {
+		border-color: Highlight;
+	}
+
+	.sg-swatch,
+	.sg-wheel svg {
+		forced-color-adjust: none;
+	}
+
+	button.sg-key:hover,
+	button.sg-key.sg-picked {
+		border-color: Highlight;
+	}
+
+	.sg-wheel,
+	.sg-wheel-label {
+		border: 1px solid CanvasText;
+	}
+
+	.sg-hub-disc {
+		fill: Canvas;
+	}
+
+	.sg-hub-cross,
+	.sg-current .sg-halo {
+		stroke: CanvasText;
+	}
+
+	.sg-on .sg-halo,
+	.sg-choice:focus-visible .sg-halo,
+	.sg-hub.sg-on .sg-hub-disc,
+	.sg-hub:focus-visible .sg-hub-disc {
+		stroke: Highlight;
+	}
+
+	.sg-tip {
+		color: Canvas;
+		background-color: CanvasText;
+	}
+
+	.sg-tip::after {
+		border-top-color: CanvasText;
+	}
+
+	.sg-tip.sg-below::after {
+		border-top-color: transparent;
+		border-bottom-color: CanvasText;
+	}
+}
+
+@media print {
+	.sg-swatch {
+		print-color-adjust: exact;
 	}
 }
 </style>

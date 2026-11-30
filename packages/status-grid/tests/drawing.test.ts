@@ -62,7 +62,13 @@ describe('the cells of a drawing', () => {
 
 	test('a cell at its full size with nothing behind it is its look; any other is the outline of its place with the look in it', () => {
 		const drawn = field()({
-			cells: ['ok', { use: 'ok', scale: 50 }, { use: 'ok', scale: 0 }, { use: 'ok', background: '#111111' }, { use: 'ok', scale: 50, background: '#111111' }],
+			cells: [
+				'ok',
+				{ use: 'ok', scale: 50 },
+				{ use: 'ok', scale: 0 },
+				{ use: 'ok', background: '#111111' },
+				{ use: 'ok', scale: 50, background: '#111111' },
+			],
 		});
 		const [whole, half, none, backed, both] = drawn.cells;
 
@@ -93,7 +99,9 @@ describe('the cells of a drawing', () => {
 	});
 
 	test('what can be done to a cell is what the value lets the brush and a drag do', () => {
-		const drawn = field()({ cells: ['ok', { use: 'ok', lockState: true }, { use: 'ok', lockScale: true }, { color: '#111111' }, { use: 'ok', minScale: 40, maxScale: 40 }] });
+		const drawn = field()({
+			cells: ['ok', { use: 'ok', lockState: true }, { use: 'ok', lockScale: true }, { color: '#111111' }, { use: 'ok', minScale: 40, maxScale: 40 }],
+		});
 
 		expect(drawn.cells.map((cell) => [cell.paintable, cell.resizable])).toEqual([
 			[true, true],
@@ -120,7 +128,11 @@ describe('what a cell says', () => {
 	test('its name for a screen reader where it is a button, and nothing where nobody is told', () => {
 		const input = { cells: ['ok', { use: 'down', tip: 'Rack 4', scale: 50 }, { color: '#111111' }] };
 
-		expect(field(LOOK, true)(input).cells.map((cell) => cell.label)).toEqual(['Cell 1 of 3: Healthy, 100%', 'Cell 2 of 3: Rack 4, 50%', 'Cell 3 of 3, 100%']);
+		expect(field(LOOK, true)(input).cells.map((cell) => cell.label)).toEqual([
+			'Cell 1 of 3: Healthy, 100%',
+			'Cell 2 of 3: Rack 4, 50%',
+			'Cell 3 of 3, 100%',
+		]);
 		expect(field(LOOK, false)(input).cells.map((cell) => cell.label)).toEqual(['', '', '']);
 		expect(field(LOOK, true)({ cells: ['ok'] }).cells[0]?.label).toBe('Cell 1 of 1: Healthy');
 	});

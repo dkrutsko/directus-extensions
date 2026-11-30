@@ -2,7 +2,7 @@
 // with anything, so every one is checked and falls back to its default. No Vue, DOM or Directus.
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Tiling, Shape } from './layout';
-import { DEFAULT_MAX, DEFAULT_MIN, DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, TURNABLE, isColor, stepOf } from './grid';
+import { DEFAULT_MAX, DEFAULT_MIN, DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, MAX_CELLS, MAX_COLUMNS, PATTERNS, TURNABLE, isColor, numberOf, stepOf } from './grid';
 import type { Pattern, Preset } from './grid';
 
 export const DEFAULT_SHAPE: Shape = 'square';
@@ -45,27 +45,17 @@ export interface Options {
 	tooltip: boolean;
 }
 
+// Every number of the options is read by one rule (`numberOf`): a number, or the text of a plain decimal one.
+
+/** A whole number between two others, or `null` where the option holds no number. */
 function whole(value: unknown, min: number, max: number): number | null {
-	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-	if (typeof number !== 'number' || !Number.isFinite(number)) return null;
-
-	return Math.min(max, Math.max(min, Math.round(number)));
-}
-
-const PLAIN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
-
-/**
- * Any number, as the form stores it or as a schema written by hand holds it: a number, or the text of a plain
- * decimal one. Text such as "0x10" or "Infinity" is none.
- */
-function numberOf(value: unknown): number | null {
-	const number = typeof value === 'string' && PLAIN.test(value.trim()) ? Number(value) : value;
-	return typeof number === 'number' && Number.isFinite(number) ? number : null;
+	const number = numberOf(value);
+	return number === null ? null : Math.min(max, Math.max(min, Math.round(number)));
 }
 
 function positive(value: unknown): number | null {
-	const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-	return typeof number === 'number' && Number.isFinite(number) && number > 0 ? number : null;
+	const number = numberOf(value);
+	return number !== null && number > 0 ? number : null;
 }
 
 /** Text which is joined to a number: kept as it was typed, with its spaces. A blank one counts as not set. */
@@ -103,8 +93,8 @@ export function readStates(value: unknown): Preset[] {
 
 		if (isColor(color)) {
 			// The dropdown of the form stores a number, a schema written by hand may hold it as text.
-			const degrees = typeof angle === 'string' && angle.trim() !== '' ? Number(angle) : angle;
-			const turned = TURNABLE.includes(kind) && typeof degrees === 'number' && Number.isFinite(degrees) ? { angle: degrees } : {};
+			const degrees = numberOf(angle);
+			const turned = TURNABLE.includes(kind) && degrees !== null ? { angle: degrees } : {};
 
 			if (kind === 'solid') cell['color'] = color;
 			else cell['color'] = { type: kind, colors: isColor(accent) ? [color, accent] : [color], ...turned };
@@ -123,6 +113,17 @@ export function readStates(value: unknown): Preset[] {
 	}
 
 	return presets;
+}
+
+/**
+ * Whether a field can be changed by hand, by what the form says about it: not while it is disabled, which is what
+ * read-only comes to, be it by the settings of the field, by a condition, by the permissions of the user or in a
+ * batch edit; not where it is shown and not edited, as in the comparison of revisions; and not while it is
+ * loading. Each of the three alone is enough. The form hands all three to every interface
+ * (app/src/components/v-form/components/form-field-interface.vue:64-66 in Directus 11.17.4).
+ */
+export function canEdit(state: { disabled?: unknown; nonEditable?: unknown; loading?: unknown }): boolean {
+	return !state.disabled && !state.nonEditable && !state.loading;
 }
 
 export function readOptions(raw: Record<string, unknown>): Options {

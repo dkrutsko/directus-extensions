@@ -10,9 +10,10 @@ export const TURNABLE: readonly Pattern[] = ['split', 'stripes'];
 export const MAX_CELLS = 10_000;
 export const MAX_COLUMNS = 1_000;
 export const MAX_SHARED = 500;
-export const MAX_TIP = 200;
+/** How long the text of a tooltip can be. A longer one is cut. */
+export const MAX_TEXT_LENGTH = 200;
 /** How many shared cells may each start from the next. */
-export const MAX_DEPTH = 32;
+export const MAX_SHARED_DEPTH = 32;
 
 /** The colour of a cell which names none: a quiet grey of the theme. */
 export const NEUTRAL = 'var(--theme--background-accent)';
@@ -108,12 +109,41 @@ export interface Preset {
 
 class Refusal extends Error {}
 
-const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const THEME = /^var\(--theme--[a-z0-9-]+\)$/;
+// A colour is a hex colour or one of the app's theme variables, and nothing else, so it can be handed to CSS as it
+// is. That leaves no room for a second declaration, a url() or a var() with a fallback. The Meter of this
+// repository has the same rule.
+const MAX_COLOR_LENGTH = 80;
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const THEME_COLOR = /^var\(--theme--[a-z0-9]+(?:--?[a-z0-9]+)*\)$/;
 
-/** A hex colour or a variable of the theme, and nothing else: the string goes into a style as it is. */
+/** Whether a colour may reach CSS as it is. */
 export function isColor(value: unknown): value is string {
-	return typeof value === 'string' && (HEX.test(value) || THEME.test(value));
+	return typeof value === 'string' && value.length <= MAX_COLOR_LENGTH && (HEX_COLOR.test(value) || THEME_COLOR.test(value));
+}
+
+// A number as the API writes it: digits with an optional sign, fraction and exponent. Not hexadecimal, not
+// "Infinity", not an empty text, each of which `Number()` would take.
+const NUMERIC = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/**
+ * The number a value stands for, or `null`: a number, or the text of a plain decimal one, as the form of another
+ * interface or a schema written by hand may have stored an option. Anything which is not finite does not count.
+ */
+export function numberOf(value: unknown): number | null {
+	const number = typeof value === 'number' ? value : typeof value === 'string' && NUMERIC.test(value.trim()) ? Number(value) : Number.NaN;
+
+	// Adding zero turns `-0` into `0`.
+	return Number.isFinite(number) ? number + 0 : null;
+}
+
+/** Whether an option holds nothing: `null`, no value at all, or text without a character in it. */
+export function isEmpty(value: unknown): boolean {
+	return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+}
+
+/** A number held between two others. */
+function within(value: number, least: number, most: number): number {
+	return Math.min(most, Math.max(least, value));
 }
 
 const SHEER = /^#(?:[0-9a-f]{4}|[0-9a-f]{8})$/i;
@@ -133,11 +163,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Text for a tooltip: control characters become spaces, and a long text is cut. */
+/**
+ * Text for a tooltip: control characters become spaces, the marks which turn the direction of the text around are
+ * taken out, since they would reach past the text into what follows it, and a long text is cut, between two
+ * characters and never in the middle of one.
+ */
 export function cleanText(value: string): string {
-	// eslint-disable-next-line no-control-regex
-	const text = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim();
-	return text.length > MAX_TIP ? `${text.slice(0, MAX_TIP - 3)}...` : text;
+	const text = value
+		.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+		.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+		.trim();
+
+	if (text.length <= MAX_TEXT_LENGTH) return text;
+
+	// Half of a character which takes two units is left where the cut falls between them: it is taken off.
+	return `${text.slice(0, MAX_TEXT_LENGTH - 3).replace(/[\ud800-\udbff]$/, '')}...`;
 }
 
 function readFill(value: unknown, where: string): Fill {
@@ -225,7 +265,6 @@ function readFields(raw: Record<string, unknown>, base: Omit<Cell, 'state'>, whe
  * least may come out above the most: the most then counts for both.
  */
 function settled<T extends Omit<Cell, 'state'>>(cell: T, min: number, max: number): T {
-	const within = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
 	const maxScale = within(cell.maxScale, min, max);
 	const minScale = Math.min(within(cell.minScale, min, max), maxScale);
 	const scale = within(cell.scale, minScale, maxScale);
@@ -236,7 +275,17 @@ function settled<T extends Omit<Cell, 'state'>>(cell: T, min: number, max: numbe
 	return { ...cell, minScale, maxScale, scale, share };
 }
 
-const BLANK: Omit<Cell, 'state'> = { fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null }, background: null, tip: null, lockState: false, lockScale: false, scale: DEFAULT_MAX, share: 1, minScale: DEFAULT_MIN, maxScale: DEFAULT_MAX };
+const BLANK: Omit<Cell, 'state'> = {
+	fill: { pattern: 'solid', color: NEUTRAL, accent: null, angle: null },
+	background: null,
+	tip: null,
+	lockState: false,
+	lockScale: false,
+	scale: DEFAULT_MAX,
+	share: 1,
+	minScale: DEFAULT_MIN,
+	maxScale: DEFAULT_MAX,
+};
 
 /**
  * Reads what a field holds into what is drawn.
@@ -279,12 +328,17 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 
 	// The range of the field, and what a cell is before it says anything: at the maximum, which is its full size,
 	// with the range for its limits and the background of the field.
-	const limit = (given: unknown, otherwise: number) => (typeof given === 'number' && Number.isFinite(given) ? given : otherwise);
-	const low = limit(defaults.min, DEFAULT_MIN);
-	const high = limit(defaults.max, DEFAULT_MAX);
+	const low = numberOf(defaults.min) ?? DEFAULT_MIN;
+	const high = numberOf(defaults.max) ?? DEFAULT_MAX;
 	const min = Math.min(low, high);
 	const max = Math.max(low, high);
-	const blank: Omit<Cell, 'state'> = { ...BLANK, background: isColor(defaults.background) ? defaults.background : null, scale: max, minScale: min, maxScale: max };
+	const blank: Omit<Cell, 'state'> = {
+		...BLANK,
+		background: isColor(defaults.background) ? defaults.background : null,
+		scale: max,
+		minScale: min,
+		maxScale: max,
+	};
 
 	let data: Record<string, unknown>;
 
@@ -292,11 +346,6 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		data = {};
 	} else {
 		if (!isRecord(value)) throw new Refusal('The value must be an object which holds "cells".');
-
-		// An earlier draft wrapped the status grid in `version` and `data`: say so, where a value still has it.
-		if (value['cells'] === undefined && isRecord(value['data']) && Array.isArray(value['data']['cells'])) {
-			throw new Refusal('The value wraps its cells in "data": move what "data" holds up, so that the value itself holds "cells".');
-		}
 
 		data = value;
 	}
@@ -328,7 +377,8 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 
 		const raw = written.get(name);
 		if (!raw) throw new Refusal(`${where}: there is no shared cell "${cleanText(name)}".`);
-		if (depth > MAX_DEPTH) throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_DEPTH}.`);
+		if (depth > MAX_SHARED_DEPTH)
+			throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_SHARED_DEPTH}.`);
 
 		const label = `The shared cell "${cleanText(name)}"`;
 		const from = raw['use'] === undefined || raw['use'] === null ? null : useOf(raw, label);
@@ -337,7 +387,8 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 		// The depth above stops a circle. The chain is counted as well, since a cell which was read before is not
 		// read again: without the count, a long chain would pass where its first link happens to be written first.
 		const chain = from === null ? 0 : (links.get(from) ?? 0) + 1;
-		if (chain > MAX_DEPTH) throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_DEPTH}.`);
+		if (chain > MAX_SHARED_DEPTH)
+			throw new Refusal(`${where}: the shared cells use each other in a circle, or in a chain of more than ${MAX_SHARED_DEPTH}.`);
 		links.set(name, chain);
 
 		let kept = from !== null && reserved.get(from) === true;
@@ -495,10 +546,12 @@ export function assigned(input: unknown, grid: StatusGrid, index: number, name: 
 /** How many pixels a drag covers, at a sensitivity of 1, to take a cell from nothing to its full size. */
 export const DRAG_LENGTH = 100;
 export const DEFAULT_SENSITIVITY = 1;
+/** The step where one is set which is none, and of a range of one number. */
+export const DEFAULT_STEP = 1;
 /** How much finer a drag is while Shift is held. */
 const FINE = 0.1;
 /** How many steps the Page Up and the Page Down key move. */
-export const PAGE = 10;
+export const PAGE_STEPS = 10;
 
 /** How many decimals a number is written with, at most 15: 0.25 has two, 1e-7 has seven. */
 function decimalsOf(number: number): number {
@@ -513,7 +566,8 @@ function decimalsOf(number: number): number {
 /**
  * The distance between two scales which can be set by hand, counted from the minimum of the field.
  *
- * - `given` where it is a number above 0. Where it is set and is none, the step is 1.
+ * - `given` where it is a number above 0, or the text of one. Where it is set and is none, the step is 1. Not
+ *   set is `null`, nothing at all, and text without a character in it.
  * - Where it is not set: the largest power of ten which gives the range at least a hundred steps, and at most 1.
  *   That is 0.01 from 0 to 1, 0.1 from 0 to 10, and 1 from a range of 100 on. A range of one number has 1.
  *
@@ -521,13 +575,13 @@ function decimalsOf(number: number): number {
  * their numbers alike. A value has no type of its own to make the step whole, as the Meter's field has.
  */
 export function stepOf(min: number, max: number, given?: unknown): number {
-	if (given !== undefined && given !== null && given !== '') {
-		const number = typeof given === 'string' ? Number(given) : given;
-		return typeof number === 'number' && Number.isFinite(number) && number > 0 ? number : 1;
+	if (!isEmpty(given)) {
+		const number = numberOf(given);
+		return number !== null && number > 0 ? number : DEFAULT_STEP;
 	}
 
 	const range = Math.abs(max - min);
-	if (!(range > 0) || !Number.isFinite(range)) return 1;
+	if (!(range > 0) || !Number.isFinite(range)) return DEFAULT_STEP;
 
 	return Number(`1e${Math.min(0, Math.max(-15, Math.floor(Math.log10(range / 100) + 1e-9)))}`);
 }
@@ -538,12 +592,19 @@ export function stepOf(min: number, max: number, given?: unknown): number {
  * makes it ten times finer. It stays within the limits of the cell. It is kept from one movement to the next as
  * it is, not as it was written, so a slow movement of less than a step at a time still adds up.
  */
-export function dragged(scale: number, movement: number, sensitivity: number, fine = false, least = DEFAULT_MIN, most = DEFAULT_MAX, span = most - least): number {
-	const within = (value: number) => Math.min(most, Math.max(least, value));
-	const from = Number.isFinite(scale) ? within(scale) : most;
+export function dragged(
+	scale: number,
+	movement: number,
+	sensitivity: number,
+	fine = false,
+	least = DEFAULT_MIN,
+	most = DEFAULT_MAX,
+	span = most - least,
+): number {
+	const from = Number.isFinite(scale) ? within(scale, least, most) : most;
 	const moved = from + (movement / DRAG_LENGTH) * sensitivity * (fine ? FINE : 1) * span;
 
-	return Number.isFinite(moved) ? within(moved) : from;
+	return Number.isFinite(moved) ? within(moved, least, most) : from;
 }
 
 /**
@@ -565,7 +626,7 @@ export function stepped(scale: number, count: number, min: number, step: number)
  * 0.30000000000000004.
  */
 function onStep(scale: number, min: number, step: number, least: number, most: number): number {
-	const asked = Math.min(most, Math.max(least, scale));
+	const asked = within(scale, least, most);
 	const snapped = min + Math.round((asked - min) / step) * step;
 
 	let nearest = snapped >= least && snapped <= most ? snapped : snapped < least ? least : most;
@@ -605,11 +666,11 @@ export function scaled(input: unknown, grid: StatusGrid, index: number, scale: n
 	const cleared = isRecord(raw) && raw['scale'] === null;
 
 	// The limits of the cell hold for what it has and for what it would have without a scale of its own.
-	const within = (value: number) => Math.min(cell.maxScale, Math.max(cell.minScale, value));
-	const inherited = within(typeof name === 'string' ? (grid.states.find((state) => state.name === name)?.scale ?? grid.max) : grid.max);
+	const limited = (value: number) => within(value, cell.minScale, cell.maxScale);
+	const inherited = limited(typeof name === 'string' ? (grid.states.find((state) => state.name === name)?.scale ?? grid.max) : grid.max);
 	const next = onStep(scale, grid.min, step, cell.minScale, cell.maxScale);
 
-	if (next === (cleared ? within(grid.max) : own === null ? inherited : within(own))) return null;
+	if (next === (cleared ? limited(grid.max) : own === null ? inherited : limited(own))) return null;
 	if (!isRecord(raw) && typeof raw !== 'string') return null;
 
 	if (next !== inherited) {

@@ -28,7 +28,7 @@ import type { DrawnCell, Tile } from './drawing';
  *   inherited into what a `<use>` draws), which is see-through unless the cell has a background.
  * - The focus ring is a path of its own in the outline of the cell, on a wider line in the colour of the page, so
  *   it shows on any colour of cell. A CSS outline would be a rectangle around a hexagon. The app draws such an
- *   outline around whatever the keys focus (app/src/styles/_base.scss:98 in Directus 11.17.4), by a rule which
+ *   outline around whatever the keys focus (app/src/styles/_base.scss:45 in Directus 11.17.4), by a rule which
  *   outweighs a class alone: the cells turn it off with `:focus-visible` in the selector.
  * - Where a drag would resize, the pointer over a cell is the arrow which points both ways along the diagonal.
  * - Under forced colours the cells keep the colours of their states, which are what they say

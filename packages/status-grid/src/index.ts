@@ -1,5 +1,6 @@
 import { defineInterface } from '@directus/extensions-sdk';
 import InterfaceComponent from './interface.vue';
+import preview from './preview';
 import { SHAPES, STAGGERABLE } from './layout';
 import type { Shape } from './layout';
 import { DEFAULT_MAX, DEFAULT_MIN, DEFAULT_SENSITIVITY, DEFAULT_SUFFIX, DRAG_LENGTH, MAX_CELLS, MAX_COLUMNS, PATTERNS } from './grid';
@@ -53,8 +54,10 @@ const ANGLES: { text: string; value: number }[] = [
  * a reading is a read-only field, which the field's own settings make it.
  *
  * The id and the option keys are stored in the schema of every project which uses the interface: never rename
- * them. Two keys are longer than they might be, `cellSize` and `cellCount`, because the form passes its own `width`,
- * `type` and `length` to every interface under those names.
+ * them. Two keys are longer than they might be, `cellSize` and `cellCount`, because the form passes its own
+ * `width`, `type` and `length` to every interface under those names, after the options, so they would win over an
+ * option of the same name (app/src/components/v-form/components/form-field-interface.vue:62-79 in Directus
+ * 11.17.4).
  */
 export default defineInterface({
 	id: 'status-grid',
@@ -86,7 +89,8 @@ export default defineInterface({
 				options: { label: 'Shift every second row' },
 				note: 'Squares are laid like bricks, circles are packed like a honeycomb.',
 				// Hexagons of both kinds, triangles and diamonds have one arrangement. The rule looks at the form's own
-				// `shape`, which is the default above while the key was never stored.
+				// `shape`, which is the default above while the key was never stored
+				// (app/src/utils/get-default-values-from-fields.ts:9 in Directus 11.17.4).
 				hidden: true,
 				conditions: [{ name: 'A shape which can stand both ways', rule: { shape: { _in: [...STAGGERABLE] } }, hidden: false }],
 			},
@@ -173,8 +177,10 @@ export default defineInterface({
 								note: 'For the legend and the tooltip.',
 							},
 						},
-						// The two colours stand side by side, then the pattern beside its angle. What follows the angle names its
-						// side: the angle is hidden for most patterns, and a plain half would move up beside the pattern.
+						// The two colours stand side by side, then the pattern beside its angle. What follows the angle names
+						// its side: the angle is hidden for most patterns, and a plain half would move up beside the pattern.
+						// The colour picker takes a hex colour and a variable of the theme alike
+						// (app/src/interfaces/select-color/select-color.vue:85-92 in Directus 11.17.4).
 						{
 							field: 'color',
 							name: 'Primary Color',
@@ -263,9 +269,11 @@ export default defineInterface({
 				},
 			},
 		},
-		// What follows stands in pairs, and every one names its side. The form lays plain halves left and right in
-		// turn over the fields it shows, so a hidden one (the texts of the size without a tooltip, the sensitivity
-		// without resizing) would shift every pair after it.
+		// What follows stands in pairs, and every one names its side. The form puts a plain half to the right when
+		// the field it shows before it is a plain half too (app/src/components/v-form/utils/update-field-widths.ts:5-16
+		// in Directus 11.17.4), so a hidden one (the texts of the size without a tooltip, the sensitivity without
+		// resizing) would shift every pair after it. `half-left` and `half-right` are laid where they say
+		// (app/src/styles/mixins/_form-grid.scss:30-41).
 		{
 			field: 'legend',
 			name: 'Legend',
@@ -402,4 +410,5 @@ export default defineInterface({
 			},
 		},
 	],
+	preview,
 });
