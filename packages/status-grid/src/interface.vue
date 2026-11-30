@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useStores } from '@directus/extensions-sdk';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useId, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useId, watch } from 'vue';
 import StatusCells from './cells.vue';
 import LinkDrawer from './drawer.vue';
 import { drawer, shapesOf } from './drawing';
@@ -442,6 +442,15 @@ const dialLabel = computed(() => {
 	return on === HUB ? 'No brush' : (shown.choices[on]?.label ?? '');
 });
 
+// A form may be in a drawer or a dialog, which keeps the clicks and the focus of the page to itself for as long as it
+// is open: a click on anything outside it is undone before it arrives, and the focus is put back
+// (app/src/components/v-dialog.vue:85-106 in Directus 11.17.4). The wheel is outside it, at the end of the page. So
+// the drawer is asked to let go while the wheel is open, by what it hands down for just that
+// (app/src/composables/use-focus-trap-manager.ts:9), as the app's own editor of formatted text asks it for its
+// dialogs (app/src/interfaces/input-rich-text-html/input-rich-text-html.vue:374-407). A form which is in no drawer is
+// handed nothing, and asks nobody.
+const trap = inject<{ pauseFocusTrap?: () => void; unpauseFocusTrap?: () => void } | null>('focusTrapManager', null);
+
 /** Opens the wheel around a point of the window, moved as far as it takes to stay in the window with its label. */
 function openWheel(x: number, y: number, back: number | null) {
 	if (!drawing.value || !wheels.value) return;
@@ -450,6 +459,7 @@ function openWheel(x: number, y: number, back: number | null) {
 	const within = (value: number, low: number, high: number) => (low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value)));
 
 	hideTip();
+	trap?.pauseFocusTrap?.();
 
 	open.value = {
 		id: ++opened,
@@ -485,6 +495,9 @@ function closeWheel(refocus = true) {
 	window.removeEventListener('scroll', shutWheel, true);
 	window.removeEventListener('resize', shutWheel);
 	window.removeEventListener('blur', shutWheel);
+
+	// The drawer the form may be in keeps the focus to itself again. That moves no focus by itself.
+	trap?.unpauseFocusTrap?.();
 
 	if (refocus) void nextTick(() => focusCell(was.back ?? tabStop.value));
 }
