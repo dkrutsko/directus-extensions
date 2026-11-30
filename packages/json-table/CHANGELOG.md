@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The drawer of a link slides in the first time too.** The first link which was opened in a form showed its drawer at once, without the animation which every later one had: the drawer was put on the page already open, and the app's transition plays only for one which opens while it is there. It is now put there closed and opened a moment later.
+
 ## 1.0.4
 
 ### Changed
