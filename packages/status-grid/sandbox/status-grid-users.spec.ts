@@ -16,6 +16,9 @@ const UNSEEN = 'sandbox_status_grid_unseen';
 const GUEST = { email: 'status-grid-guest@example.com', password: 'sandbox-guest' };
 const POLICY = 'Status Grid guest';
 
+// What the fixture leaves out of the errors of a test's page, for the page of the guest.
+const NOISE = /favicon|ResizeObserver loop|auth\/refresh/;
+
 const STATES = [
 	{ name: 'ok', label: 'Healthy', color: '#2ECDA7' },
 	{ name: 'warn', label: 'Degraded', color: '#FFA439' },
@@ -122,10 +125,16 @@ async function asGuest(browser: Browser) {
 	const page = await context.newPage();
 	const errors: string[] = [];
 
+	// Read as the fixture reads them: with the address an error came from, which is where a request that failed
+	// is named, and not in its text.
+	const keep = (error: string) => {
+		if (!NOISE.test(error)) errors.push(error);
+	};
+
 	page.on('console', (message) => {
-		if (message.type() === 'error' && !/favicon|ResizeObserver loop|auth\/refresh/.test(message.text())) errors.push(message.text());
+		if (message.type() === 'error') keep(`console: ${message.text()} ${message.location().url ?? ''}`);
 	});
-	page.on('pageerror', (error) => errors.push(String(error)));
+	page.on('pageerror', (error) => keep(`page: ${String(error)}`));
 
 	await openItem(page, COLLECTION, id);
 	await page.waitForLoadState('networkidle');

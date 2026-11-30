@@ -244,7 +244,9 @@ const summary = computed(() => {
 	if (!drawn) return fieldName.value;
 
 	const parts = drawn.legend.filter((entry) => entry.count > 0).map((entry) => `${entry.count} ${entry.label}`);
-	return `${fieldName.value}: ${drawn.cells.length} cells${parts.length > 0 ? `. ${parts.join(', ')}` : ''}`;
+	const cells = drawn.cells.length === 1 ? '1 cell' : `${drawn.cells.length} cells`;
+
+	return `${fieldName.value}: ${cells}${parts.length > 0 ? `. ${parts.join(', ')}` : ''}`;
 });
 
 // The box is drawn around cells, not around a notice.
@@ -429,12 +431,28 @@ function act(index: number) {
 	if (next !== null) emit('input', next);
 }
 
-// The selection wheel: where its middle is in the window, the place the pointer or the keys are on, and the cell
-// the keyboard's focus goes back to.
+// The selection wheel: where its middle is in the window, the place the pointer is over, the place the keys have
+// moved to, and the cell the keyboard's focus goes back to.
 // `id` counts the wheels which were opened: a new one is a new element, so its animation plays again. `hidden`: a
 // press beside the wheel has begun, which takes the wheel away at once while the veil waits for the press to end.
-const open = ref<{ id: number; x: number; y: number; on: number | null; back: number | null; hidden: boolean } | null>(null);
+// `pressed`: a press has begun on the wheel since it opened.
+interface Wheel {
+	id: number;
+	x: number;
+	y: number;
+	over: number | null;
+	keyed: number | null;
+	back: number | null;
+	hidden: boolean;
+	pressed: boolean;
+}
+
+const open = ref<Wheel | null>(null);
 let opened = 0;
+
+// The place of the wheel which is lit, and which its label names: the one under the pointer, or else the one the
+// keys have moved to. A pointer which leaves the wheel gives the light back to the keys.
+const lit = computed(() => open.value?.over ?? open.value?.keyed ?? null);
 
 // Where the choices stand in the wheel, and how far it reaches.
 const laid = computed(() => wheelOf(drawing.value?.choices.length ?? 0, options.value.tiling.size, options.value.tiling.shape));
@@ -468,7 +486,7 @@ const dialLabel = computed(() => {
 	const shown = dial.value;
 	if (!shown || !open.value) return '';
 
-	const on = open.value.on ?? (shown.current === -1 ? null : shown.current);
+	const on = lit.value ?? (shown.current === -1 ? null : shown.current);
 	if (on === null) return '';
 
 	return on === HUB ? 'No brush' : (shown.choices[on]?.label ?? '');
@@ -497,9 +515,11 @@ function openWheel(x: number, y: number, back: number | null) {
 		id: ++opened,
 		x: within(x, span + 8, window.innerWidth - span - 8),
 		y: within(y, span + 8, window.innerHeight - span - 40),
-		on: null,
+		over: null,
+		keyed: null,
 		back,
 		hidden: false,
+		pressed: false,
 	};
 
 	window.addEventListener('scroll', shutWheel, true);
@@ -563,6 +583,20 @@ function onWheel(target: EventTarget | null): boolean {
 // are on, and Escape would close the drawer the form may be in. So a press on the wheel moves no focus at all.
 function onWheelDown(event: MouseEvent) {
 	event.preventDefault();
+}
+
+function onWheelPress() {
+	if (open.value) open.value.pressed = true;
+}
+
+// A click on a place of the wheel picks it, where the press of that click began on the wheel. A finger sends its
+// click when it is lifted, to what is under it then: after a long press that is the middle of the wheel which the
+// press has just opened, and the click would close it and put the brush away. A mouse sends no click there, since
+// its button went down on a cell. A click without a pointer, as a screen reader sends it, has no press to wait for.
+function onPick(event: MouseEvent, place: number) {
+	if (event.detail !== 0 && !open.value?.pressed) return;
+
+	pick(place);
 }
 
 // A right click beside the open wheel closes it. On the cells it then does what it does there without a wheel: it
@@ -645,20 +679,32 @@ function onVeilCancel() {
 	closeWheel(false);
 }
 
+// The keys move the focus, and the light with it: a pointer which rests on the wheel does not hold the light back.
 function turnTo(place: number) {
 	if (!open.value) return;
 
-	open.value.on = place;
+	open.value.keyed = place;
+	open.value.over = null;
 	veil.value?.querySelector<SVGElement>(`[data-choice="${place}"]`)?.focus({ preventScroll: true });
+}
+
+/** The place of the wheel an element is, or is part of. `null`: none. */
+function choiceOf(target: EventTarget | null): number | null {
+	const element = target instanceof Element ? target.closest('[data-choice]') : null;
+	const place = element ? Number(element.getAttribute('data-choice')) : NaN;
+
+	return Number.isInteger(place) ? place : null;
 }
 
 function onWheelKey(event: KeyboardEvent) {
 	const shown = dial.value;
 	if (!open.value || !shown) return;
 
-	// The keys go round the choices and through the middle: the button there is one more place.
+	// The keys go round the choices and through the middle: the button there is one more place. They count from the
+	// place the pointer is over, which is the one that is lit, or else from the one which has the focus: that is
+	// where the keys have moved to, also after a pointer has come and gone.
 	const last = shown.choices.length - 1;
-	const on = open.value.on ?? (shown.current === -1 ? HUB : shown.current);
+	const on = open.value.over ?? choiceOf(event.target) ?? (shown.current === -1 ? HUB : shown.current);
 
 	switch (event.key) {
 		case 'Escape':
@@ -1028,8 +1074,10 @@ function onKey(event: KeyboardEvent) {
 	if (index === null || !drawn || !live.value) return;
 
 	// Enter and Space paint with the brush. Without one they follow the link of the cell, and on a cell without
-	// one they open the wheel, where a brush is picked. Alt with the Down key opens the wheel on any cell.
-	if (event.key === 'Enter' || event.key === ' ') {
+	// one they open the wheel, where a brush is picked. Alt with the Down key opens the wheel on any cell. With
+	// Control or the Command key they are not the grid's: that is how a drawer is applied and a form is saved, and
+	// neither should paint a cell on its way.
+	if ((event.key === 'Enter' || event.key === ' ') && !event.ctrlKey && !event.metaKey) {
 		event.preventDefault();
 
 		// A key which is held down is told again and again: a link is followed once, not once for each time.
@@ -1338,6 +1386,7 @@ onBeforeUnmount(() => {
 							:key="open.id"
 							class="sg-wheel"
 							:style="{ left: `${open.x}px`, top: `${open.y}px` }"
+							@pointerdown="onWheelPress"
 							@mousedown="onWheelDown"
 						>
 							<svg
@@ -1349,14 +1398,14 @@ onBeforeUnmount(() => {
 							>
 								<g
 									class="sg-hub"
-									:class="{ 'sg-idle': brush === null, 'sg-on': open.on === HUB }"
+									:class="{ 'sg-idle': brush === null, 'sg-on': lit === HUB }"
 									:data-choice="HUB"
 									role="menuitem"
 									aria-label="No brush"
 									tabindex="-1"
-									@click="pick(HUB)"
-									@pointerenter="open.on = HUB"
-									@pointerleave="open.on = null"
+									@click="onPick($event, HUB)"
+									@pointerenter="open.over = HUB"
+									@pointerleave="open.over = null"
 								>
 									<circle class="sg-hub-disc" :r="dial.hub" />
 									<path class="sg-hub-cross" :d="dial.cross" />
@@ -1366,16 +1415,16 @@ onBeforeUnmount(() => {
 									v-for="(choice, place) in dial.choices"
 									:key="choice.name"
 									class="sg-choice"
-									:class="{ 'sg-current': choice.current, 'sg-on': open.on === place }"
+									:class="{ 'sg-current': choice.current, 'sg-on': lit === place }"
 									:transform="`translate(${choice.x} ${choice.y})`"
 									:data-choice="place"
 									role="menuitemradio"
 									:aria-checked="choice.current"
 									:aria-label="choice.label"
 									tabindex="-1"
-									@click="pick(place)"
-									@pointerenter="open.on = place"
-									@pointerleave="open.on = null"
+									@click="onPick($event, place)"
+									@pointerenter="open.over = place"
+									@pointerleave="open.over = null"
 								>
 									<path class="sg-halo" :d="shapes.upright" :transform="`scale(${dial.halo})`" />
 									<use :href="choice.href" :transform="`scale(${dial.scale})`" />

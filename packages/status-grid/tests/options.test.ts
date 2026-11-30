@@ -1,6 +1,18 @@
 import { describe, expect, test } from 'vitest';
+import { drawer, shapesOf } from '../src/drawing';
+import type { Look } from '../src/drawing';
 import { read } from '../src/grid';
 import { canEdit, readOptions, readStates } from '../src/options';
+
+const LOOK: Look = {
+	tiling: { shape: 'square', staggered: false, size: 20, gap: 2 },
+	columns: null,
+	resize: false,
+	prefix: '',
+	suffix: '%',
+	rtl: false,
+	readable: () => true,
+};
 
 describe('readOptions', () => {
 	test('has a default for everything', () => {
@@ -154,11 +166,9 @@ describe('the numbers of the options', () => {
 		expect(readOptions({ max: 1, step: '  ' }).step).toBe(0.01);
 		expect(readStates([{ name: 'a', color: '#111111', pattern: 'split', angle: '0x5a' }])[0]?.cell).toEqual({
 			color: { type: 'split', colors: ['#111111'] },
-			tip: 'a',
 		});
 		expect(readStates([{ name: 'a', color: '#111111', pattern: 'split', angle: '90' }])[0]?.cell).toEqual({
 			color: { type: 'split', colors: ['#111111'], angle: 90 },
-			tip: 'a',
 		});
 	});
 });
@@ -187,21 +197,20 @@ describe('readStates', () => {
 			]),
 		).toEqual([
 			{ name: 'ok', cell: { color: '#2ECDA7', tip: 'Healthy' } },
-			{ name: 'mix', cell: { color: { type: 'split', colors: ['#111', '#222'] }, tip: 'mix' } },
-			{ name: 'off', cell: { color: { type: 'hollow', colors: ['var(--theme--foreground-subdued)'] }, tip: 'off' } },
+			{ name: 'mix', cell: { color: { type: 'split', colors: ['#111', '#222'] } } },
+			{ name: 'off', cell: { color: { type: 'hollow', colors: ['var(--theme--foreground-subdued)'] } } },
 		]);
 	});
 
 	test('draws a pattern with one colour where the second one is missing', () => {
 		for (const pattern of ['split', 'dot', 'stripes', 'checker', 'hollow']) {
-			expect(readStates([{ name: 'a', color: '#111', pattern }])[0]?.cell, pattern).toEqual({ color: { type: pattern, colors: ['#111'] }, tip: 'a' });
+			expect(readStates([{ name: 'a', color: '#111', pattern }])[0]?.cell, pattern).toEqual({ color: { type: pattern, colors: ['#111'] } });
 			expect(readStates([{ name: 'a', color: '#111', accent: 'red', pattern }])[0]?.cell, pattern).toEqual({
 				color: { type: pattern, colors: ['#111'] },
-				tip: 'a',
 			});
 		}
 
-		expect(readStates([{ name: 'a', color: '#111', accent: '#222', pattern: 'solid' }])[0]?.cell).toEqual({ color: '#111', tip: 'a' });
+		expect(readStates([{ name: 'a', color: '#111', accent: '#222', pattern: 'solid' }])[0]?.cell).toEqual({ color: '#111' });
 		expect(readStates([{ name: 'a', color: '#111', pattern: 'stripes', angle: 90 }])[0]?.cell['color']).toEqual({
 			type: 'stripes',
 			colors: ['#111'],
@@ -210,17 +219,16 @@ describe('readStates', () => {
 	});
 
 	test('gives a state the background of its row', () => {
-		expect(readStates([{ name: 'a', color: '#111', background: '#EEEEEE' }])[0]?.cell).toEqual({ color: '#111', background: '#EEEEEE', tip: 'a' });
+		expect(readStates([{ name: 'a', color: '#111', background: '#EEEEEE' }])[0]?.cell).toEqual({ color: '#111', background: '#EEEEEE' });
 		expect(readStates([{ name: 'a', background: 'var(--theme--background-normal)' }])[0]?.cell).toEqual({
 			background: 'var(--theme--background-normal)',
-			tip: 'a',
 		});
-		expect(readStates([{ name: 'a', color: '#111', background: 'grey' }])[0]?.cell).toEqual({ color: '#111', tip: 'a' });
+		expect(readStates([{ name: 'a', color: '#111', background: 'grey' }])[0]?.cell).toEqual({ color: '#111' });
 	});
 
 	test('leaves out a colour which is none, a row without a name and a second row of a name', () => {
 		expect(readStates([{ name: 'a', color: 'red' }, { label: 'No name' }, { name: ' ' }, { name: 'a', color: '#111' }, null, 'x'])).toEqual([
-			{ name: 'a', cell: { tip: 'a' } },
+			{ name: 'a', cell: {} },
 		]);
 	});
 
@@ -249,11 +257,10 @@ describe('readStates', () => {
 			color: '#111',
 			minScale: 50,
 			maxScale: 75,
-			tip: 'a',
 		});
-		expect(readStates([{ name: 'a', minScale: '0.2' }])[0]?.cell).toEqual({ minScale: 0.2, tip: 'a' });
-		expect(readStates([{ name: 'a', minScale: 'low', maxScale: null }])[0]?.cell).toEqual({ tip: 'a' });
-		expect(readStates([{ name: 'a', minScale: 0, maxScale: 100 }])[0]?.cell).toEqual({ minScale: 0, maxScale: 100, tip: 'a' });
+		expect(readStates([{ name: 'a', minScale: '0.2' }])[0]?.cell).toEqual({ minScale: 0.2 });
+		expect(readStates([{ name: 'a', minScale: 'low', maxScale: null }])[0]?.cell).toEqual({});
+		expect(readStates([{ name: 'a', minScale: 0, maxScale: 100 }])[0]?.cell).toEqual({ minScale: 0, maxScale: 100 });
 	});
 
 	test('reserves a state whose row is ticked', () => {
@@ -264,21 +271,20 @@ describe('readStates', () => {
 				{ name: 'c', reserved: false },
 			]),
 		).toEqual([
-			{ name: 'a', cell: { tip: 'a', reserved: true } },
-			{ name: 'b', cell: { tip: 'b' } },
-			{ name: 'c', cell: { tip: 'c' } },
+			{ name: 'a', cell: { reserved: true } },
+			{ name: 'b', cell: {} },
+			{ name: 'c', cell: {} },
 		]);
 	});
 
 	test('gives a state the scale, the locks and the link of its row: everything a shared cell of a value can say', () => {
 		const [state] = readStates([{ name: 'held', color: '#2ECDA7', scale: '60', lockState: true, lockScale: true, link: ' https://status.example.com/ ' }]);
 
-		expect(state?.cell).toEqual({ color: '#2ECDA7', scale: 60, lockState: true, lockScale: true, link: 'https://status.example.com/', tip: 'held' });
+		expect(state?.cell).toEqual({ color: '#2ECDA7', scale: 60, lockState: true, lockScale: true, link: 'https://status.example.com/' });
 
 		// What is not set says nothing: a lock which is off does not take away one a value sets.
 		expect(readStates([{ name: 'free', color: '#2ECDA7', scale: '', lockState: false, lockScale: null, link: '' }])[0]?.cell).toEqual({
 			color: '#2ECDA7',
-			tip: 'free',
 		});
 	});
 
@@ -296,7 +302,7 @@ describe('readStates', () => {
 
 	test('leaves out a link which is none, so that a row which is half typed refuses no value', () => {
 		for (const link of ['javascript:alert(1)', 'https://', 7, {}]) {
-			expect(readStates([{ name: 'a', link }])[0]?.cell, JSON.stringify(link)).toEqual({ tip: 'a' });
+			expect(readStates([{ name: 'a', link }])[0]?.cell, JSON.stringify(link)).toEqual({});
 		}
 	});
 
@@ -310,9 +316,55 @@ describe('readStates', () => {
 		expect(states.map((state) => state.cell)).toEqual([{ use: 'down', tip: 'Urgent' }, { color: '#E35169', tip: 'Down' }, { use: 'down' }]);
 
 		// A row which names itself, or no row at all, starts from nothing: it would refuse every value otherwise.
-		expect(readStates([{ name: 'a', use: 'a' }])[0]?.cell).toEqual({ tip: 'a' });
-		expect(readStates([{ name: 'a', use: 'nope' }])[0]?.cell).toEqual({ tip: 'a' });
-		expect(readStates([{ name: 'a', use: 7 }])[0]?.cell).toEqual({ tip: 'a' });
+		expect(readStates([{ name: 'a', use: 'a' }])[0]?.cell).toEqual({});
+		expect(readStates([{ name: 'a', use: 'nope' }])[0]?.cell).toEqual({});
+		expect(readStates([{ name: 'a', use: 7 }])[0]?.cell).toEqual({});
+	});
+
+	test('a row without a label is called by its own name, also where it starts from another, and by the label of that one where it has one', () => {
+		const labels = (rows: unknown[]) => {
+			const reading = read({ cells: [] }, readStates(rows));
+			const drawn = reading.ok && reading.grid ? drawer('f')(reading.grid, LOOK, shapesOf(LOOK.tiling), 400, true) : null;
+
+			return Object.fromEntries((drawn?.legend ?? []).map((entry) => [entry.name, entry.label]));
+		};
+
+		expect(
+			labels([
+				{ name: 'ok', color: '#2ECDA7' },
+				{ name: 'spare', use: 'ok' },
+			]),
+		).toEqual({ ok: 'ok', spare: 'spare' });
+		expect(
+			labels([
+				{ name: 'ok', color: '#2ECDA7', label: 'Healthy' },
+				{ name: 'spare', use: 'ok' },
+			]),
+		).toEqual({ ok: 'Healthy', spare: 'Healthy' });
+		expect(
+			labels([
+				{ name: 'ok', color: '#2ECDA7', label: 'Healthy' },
+				{ name: 'spare', use: 'ok', label: 'Spare' },
+			]),
+		).toEqual({ ok: 'Healthy', spare: 'Spare' });
+		expect(
+			labels([
+				{ name: 'ok', color: '#2ECDA7' },
+				{ name: 'spare', use: 'ok', label: '  ' },
+			]),
+		).toEqual({ ok: 'ok', spare: 'spare' });
+
+		// The rows say what a value says which writes the same states itself.
+		const written = read({ shared: { ok: { color: '#2ECDA7' }, spare: { use: 'ok' } }, cells: ['spare'] });
+		const viaRows = read(
+			{ cells: ['spare'] },
+			readStates([
+				{ name: 'ok', color: '#2ECDA7' },
+				{ name: 'spare', use: 'ok' },
+			]),
+		);
+
+		expect(viaRows).toEqual(written);
 	});
 
 	test('takes a name without the spaces around it, so that a space typed by mistake does not make another state', () => {
@@ -326,9 +378,9 @@ describe('readStates', () => {
 		// The second row has the name of the first, and is left out as any second row of a name is. A space within
 		// a name is part of it.
 		expect(states).toEqual([
-			{ name: 'ok', cell: { color: '#2ECDA7', tip: 'ok' } },
+			{ name: 'ok', cell: { color: '#2ECDA7' } },
 			{ name: 'urgent', cell: { use: 'ok', tip: 'Urgent' } },
-			{ name: 'two words', cell: { color: '#222222', tip: 'two words' } },
+			{ name: 'two words', cell: { color: '#222222' } },
 		]);
 		expect(read({ cells: ['ok', 'urgent', 'two words'] }, states).ok).toBe(true);
 	});
@@ -340,8 +392,8 @@ describe('readStates', () => {
 			{ name: 'c', use: 'a' },
 		]);
 
-		// Both rows of the circle stand alone, each with a label, and the row which led into it still starts from one.
-		expect(pair.map((state) => state.cell)).toEqual([{ color: '#111111', tip: 'a' }, { tip: 'Bee' }, { use: 'a' }]);
+		// Both rows of the circle stand alone, and the row which led into it still starts from one.
+		expect(pair.map((state) => state.cell)).toEqual([{ color: '#111111' }, { tip: 'Bee' }, { use: 'a' }]);
 
 		const ring = readStates([
 			{ name: 'a', use: 'b' },
@@ -351,7 +403,7 @@ describe('readStates', () => {
 			{ name: 'e', use: 'd' },
 		]);
 
-		expect(ring.map((state) => state.cell)).toEqual([{ tip: 'a' }, { tip: 'b' }, { tip: 'c' }, { color: '#222222', tip: 'd' }, { use: 'd' }]);
+		expect(ring.map((state) => state.cell)).toEqual([{}, {}, {}, { color: '#222222' }, { use: 'd' }]);
 
 		// With the rows as they are read, an empty field and a value are both drawn.
 		for (const presets of [pair, ring]) {

@@ -172,19 +172,18 @@ export function readStates(value: unknown): Preset[] {
 		const from = nameOf(use);
 		if (from !== null && from !== name && named.has(from)) cell['use'] = from;
 
-		// A row which starts from another has that one's label unless it has its own, and its own name otherwise.
+		// A row without a label has that of the row it starts from. Where neither has one, each is called by its own
+		// name, as a state of a value is: the name is not written here as a label, or a row which starts from another
+		// would be called by the other's name.
 		if (typeof label === 'string' && label.trim() !== '') cell['tip'] = label;
-		else if (cell['use'] === undefined) cell['tip'] = name;
 
 		if (reserved === true) cell['reserved'] = true;
 		presets.push({ name, cell });
 	}
 
-	// A row which no longer starts from another has its own name for a label, as every row has which starts from none.
 	const byName = new Map(presets.map((preset) => [preset.name, preset]));
 	const alone = (preset: Preset) => {
 		delete preset.cell['use'];
-		if (preset.cell['tip'] === undefined) preset.cell['tip'] = preset.name;
 	};
 	const from = (preset: Preset) => (typeof preset.cell['use'] === 'string' ? byName.get(preset.cell['use']) : undefined);
 

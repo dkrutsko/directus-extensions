@@ -76,6 +76,16 @@ test.beforeAll(async ({ api }) => {
 			grid('flat', { shape: 'flat-hexagon', cellSize: 30, columns: 3 }),
 			grid('kept', { states: [...STATES, { name: 'lost', label: 'Lost', color: '#888888', reserved: true }] }),
 			grid('fixed', {}, { readonly: true }),
+			grid(
+				'based',
+				{
+					states: [
+						{ name: 'ok', color: '#2ECDA7' },
+						{ name: 'spare', use: 'ok' },
+					],
+				},
+				{ readonly: true },
+			),
 			grid('broken', {}),
 		],
 	});
@@ -127,6 +137,7 @@ test.beforeAll(async ({ api }) => {
 				],
 			},
 			fixed: { cells: ['ok', 'down'] },
+			based: { cells: ['spare'] },
 			broken: { cells: ['nope'] },
 		})
 	).id;
@@ -223,6 +234,56 @@ test('the keys move between the cells, open the wheel where there is no brush, a
 	await page.keyboard.press('ControlOrMeta+s');
 
 	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).cells.cells).toEqual(['down', 'ok', 'ok', 'down']);
+});
+
+test('the keys of the wheel pick the state they are on, also after the pointer has come and gone', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { columns: 2, cells: ['ok', 'ok', 'ok', 'ok'] } });
+	await open(page);
+
+	const hub = wheel(page).getByRole('menuitem', { name: 'No brush' });
+	const state = (name: string) => wheel(page).getByRole('menuitemradio', { name });
+	const label = page.locator('.sg-wheel-label');
+
+	// With Control or the Command key, Enter is not the grid's: no wheel opens.
+	await cell(page, 'cells', 0).focus();
+	await page.keyboard.press('ControlOrMeta+Enter');
+	await expect(wheel(page)).toBeHidden();
+
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(hub).toBeFocused();
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await expect(state('Degraded')).toBeFocused();
+	await expect(state('Degraded')).toHaveClass(/sg-on/);
+	await expect(label).toHaveText('Degraded');
+
+	// The pointer crosses the middle: it is lit while the pointer is on it, and the light goes back to the keys.
+	await hub.hover();
+	await expect(hub).toHaveClass(/sg-on/);
+	await expect(label).toHaveText('No brush');
+
+	const box = (await wheel(page).boundingBox())!;
+	await page.mouse.move(box.x + 3, box.y + 3);
+	await expect(hub).not.toHaveClass(/sg-on/);
+	await expect(state('Degraded')).toHaveClass(/sg-on/);
+	await expect(label).toHaveText('Degraded');
+
+	await page.keyboard.press('Enter');
+	await expect(wheel(page)).toBeHidden();
+	await expect(key(page, 'cells', 'Degraded')).toHaveClass(/sg-picked/);
+
+	// While the pointer rests on a state, the keys count from there, and take the light with them.
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(state('Degraded')).toBeFocused();
+	await state('Healthy').hover();
+	await expect(label).toHaveText('Healthy');
+	await page.keyboard.press('ArrowRight');
+	await expect(state('Degraded')).toBeFocused();
+	await expect(label).toHaveText('Degraded');
+	await page.keyboard.press('ArrowRight');
+	await expect(state('Down')).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(key(page, 'cells', 'Down')).toHaveClass(/sg-picked/);
 });
 
 test('an empty field draws the cells of its options, and the first cell which is painted stores them', async ({ page, api }) => {
@@ -1009,6 +1070,11 @@ test('in a read-only field without links nothing can be done: it is a picture; a
 	await expect(wheel(page)).toBeHidden();
 	await expect(fixed.locator('.sg-legend li')).toHaveText(['Healthy1', 'Degraded0', 'Down1']);
 	await expect(fixed.locator('.sg-cell[tabindex]')).toHaveCount(0);
+
+	// One cell is "1 cell". And a state without a label is called by its name, also where it is based on another.
+	const based = field(page, 'based');
+	await expect(based.getByRole('img', { name: 'Based: 1 cell. 1 spare' })).toBeVisible();
+	await expect(based.locator('.sg-legend li')).toHaveText(['ok0', 'spare1']);
 
 	await expect(field(page, 'broken').locator('.sg-error-title')).toHaveText('Unable to display this status grid');
 	await expect(field(page, 'broken').locator('.sg-error-detail')).toHaveText('Cell 1: there is no shared cell "nope".');

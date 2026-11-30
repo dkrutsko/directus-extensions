@@ -165,6 +165,33 @@ test('in a drawer the wheel takes the keys, Escape closes the wheel alone, and t
 	await expect(drawers(page)).toHaveCount(1);
 });
 
+test('in a drawer Enter with Control or the Command key applies the drawer, and paints nothing on the way', async ({ page, api }) => {
+	const board = (await api.get(`/items/${RACKS}/${rack}`)).board;
+	const before = (await api.get(`/items/${BOARDS}/${board}`)).cells;
+
+	await open(page);
+
+	// A change which is wanted: the second cell is painted. Then the focus is on the first, with the brush.
+	await field(page).locator('button.sg-key', { hasText: 'Down' }).click();
+	await cell(page, 1).click();
+	await expect(legend(page)).toHaveText(['Healthy3', 'Degraded0', 'Down1']);
+	await cell(page, 0).focus();
+
+	await page.keyboard.press('ControlOrMeta+Enter');
+	await expect(drawers(page)).toHaveCount(0);
+	await page.keyboard.press('ControlOrMeta+s');
+
+	// What is saved is the one cell which was painted. The cell which had the focus is as it was.
+	const states = async () =>
+		(await api.get(`/items/${BOARDS}/${board}`)).cells.cells.map((entry: string | { use: string }) => (typeof entry === 'string' ? entry : entry.use));
+
+	try {
+		await expect.poll(states).toEqual(['ok', 'down', 'ok', 'ok']);
+	} finally {
+		await api.patch(`/items/${BOARDS}/${board}`, { cells: before });
+	}
+});
+
 test('in a drawer a cell shows its tooltip, and a link to an item opens a second drawer over the first', async ({ page }) => {
 	await open(page);
 
