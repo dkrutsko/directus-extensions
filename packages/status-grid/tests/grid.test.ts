@@ -32,8 +32,8 @@ const PRESETS: Preset[] = [
 
 const value = (cells: unknown[], rest: Record<string, unknown> = {}) => ({ ...rest, cells });
 
-function drawn(input: unknown, presets = PRESETS, count = 0): StatusGrid {
-	const reading = read(input, presets, count);
+function drawn(input: unknown, presets = PRESETS, count = 0, defaults = {}): StatusGrid {
+	const reading = read(input, presets, count, defaults);
 	if (!reading.ok) throw new Error(reading.message);
 	if (!reading.grid) throw new Error('nothing to draw');
 	return reading.grid;
@@ -600,6 +600,13 @@ describe('read', () => {
 
 	test('lists a choice once, however often the value names it', () => {
 		expect(drawn(value([], { choices: ['warn', 'ok', 'warn', 'ok', 'ok'] })).choices).toEqual(['warn', 'ok']);
+
+		// The list has no limit of its own: a very long one is the names it holds, once each, in their order.
+		const shared = Object.fromEntries(Array.from({ length: 400 }, (_, index) => [`n${index}`, { color: '#2ECDA7' }]));
+		const long = Array.from({ length: 100000 }, (_, index) => `n${399 - (index % 400)}`);
+
+		expect(drawn(value([], { shared, choices: long }), []).choices).toEqual(long.slice(0, 400));
+		expect(refusal(value([], { shared, choices: [...long, 'nope'] }), [])).toBe('"choices": there is no shared cell "nope".');
 	});
 
 	test('refuses a value of any depth with a message, and throws nothing', () => {
@@ -1203,6 +1210,60 @@ describe('stepped', () => {
 		expect(stepped(50, 1, 50, 25)).toBe(75);
 		expect(stepped(60, 1, 50, 25)).toBe(75);
 		expect(stepped(60, -1, 50, 25)).toBe(50);
+	});
+
+	test('a scale which a sum has left dust in is on its step all the same', () => {
+		expect(stepped(0.1 + 0.2, 1, 0, 0.1)).toBeCloseTo(0.4, 9);
+		expect(stepped(0.1 + 0.2, -1, 0, 0.1)).toBeCloseTo(0.2, 9);
+	});
+
+	test('far from 0 a scale is on the step it is written for, and between two steps where it is not', () => {
+		expect(stepped(1000000.03, 1, 1000000, 0.01)).toBeCloseTo(1000000.04, 6);
+		expect(stepped(1000000.03, -1, 1000000, 0.01)).toBeCloseTo(1000000.02, 6);
+		expect(stepped(1000000.035, 1, 1000000, 0.01)).toBeCloseTo(1000000.04, 6);
+		expect(stepped(1000000.035, -1, 1000000, 0.01)).toBeCloseTo(1000000.03, 6);
+	});
+
+	test('every step of a range is reached by one key from the step before it, up and down again, however large the minimum', () => {
+		const ranges: [number, number, number][] = [
+			[0, 1, 0.01],
+			[1000000, 1000005, 0.01],
+			[-1000000, -999995, 0.01],
+			[1000000000, 1000000005, 0.01],
+			[123456.789, 123457.789, 0.001],
+			[1 / 3, 10 + 1 / 3, 0.25],
+		];
+
+		for (const [min, max, step] of ranges) {
+			const sizeOf = (input: unknown) => drawn(input, [], 0, { min, max }).cells[0]?.scale;
+			const key = (input: unknown, count: number) => {
+				const grid = drawn(input, [], 0, { min, max });
+				return scaled(input, grid, 0, stepped(grid.cells[0]?.scale ?? min, count, min, step), step);
+			};
+
+			let input: unknown = value([{ color: '#2ECDA7', scale: min }]);
+			const seen = [min];
+
+			for (let next = key(input, 1); next !== null; next = key(input, 1)) {
+				input = next;
+				seen.push(sizeOf(input) ?? NaN);
+			}
+
+			// The plus key stops at the maximum and nowhere before it, and has taken every step on its way.
+			expect(seen[seen.length - 1], `${min} to ${max}`).toBe(max);
+			expect(seen.length - 1, `${min} to ${max}`).toBe(Math.ceil((max - min) / step - 1e-6));
+
+			// The minus key goes back over the same numbers.
+			for (let at = seen.length - 2; at >= 0; at--) {
+				const next = key(input, -1);
+				expect(next, `${min} to ${max}, down from ${seen[at + 1]}`).not.toBeNull();
+
+				input = next;
+				expect(sizeOf(input), `${min} to ${max}`).toBe(seen[at]);
+			}
+
+			expect(key(input, -1)).toBeNull();
+		}
 	});
 });
 

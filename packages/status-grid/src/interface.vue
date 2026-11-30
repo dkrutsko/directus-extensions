@@ -1177,8 +1177,10 @@ function onFocusOut() {
 	ring.value = false;
 }
 
-// A field which turns read-only, or whose states change under the open wheel, loses the wheel.
-watch([wheels, () => grid.value?.choices.length], () => closeWheel(false));
+// A field which turns read-only, or whose states change under the open wheel, loses the wheel. So does one which
+// has no cells left to draw: the wheel is drawn with the cells and goes from the page with them, and left open it
+// would keep the drawer of the form from holding the focus, and come back by itself with the next cells.
+watch([wheels, () => grid.value?.choices.length, () => boxed.value && drawing.value !== null], () => closeWheel(false));
 
 // And a press loses what it was doing: a drag must not go on painting or resizing a field which has just turned
 // read-only, or whose option was turned off.

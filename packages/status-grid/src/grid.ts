@@ -621,9 +621,13 @@ function parse(input: unknown, presets: Preset[], count: number, defaults: Defau
 	if (data['choices'] !== undefined && data['choices'] !== null) {
 		if (!Array.isArray(data['choices'])) throw new Refusal('"choices" must be a list of names of shared cells.');
 
+		// The list has no limit of its own, so a name is looked up, not searched for: a list of a hundred thousand
+		// names is read as fast as it is walked.
+		const known = new Set(names);
+
 		choices = data['choices'].map((name: unknown) => {
 			if (typeof name !== 'string') throw new Refusal('"choices" must be a list of names of shared cells.');
-			if (!names.includes(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(name)}".`);
+			if (!known.has(name)) throw new Refusal(`"choices": there is no shared cell "${cleanText(name)}".`);
 			return name;
 		});
 	}
@@ -813,10 +817,24 @@ export function dragged(
 /**
  * The scale `count` steps up from `scale`, or down for a negative count, before it is held to any limit. A key
  * counts from the step the scale is on, and a scale between two steps goes to the next one, not past it.
+ *
+ * A scale is on a step where it is the number which is written for that step (`onStep`), or within a billionth of
+ * a step of it. The first is what counts far from 0: at a minimum of a million and a step of a hundredth, a number
+ * is off its step by more than a billionth of the step just by being held as a number, and counted as between two
+ * steps it went to the step it was on, so the key did nothing.
  */
 export function stepped(scale: number, count: number, min: number, step: number): number {
 	const at = (scale - min) / step;
-	const from = count > 0 ? Math.floor(at + 1e-9) : Math.ceil(at - 1e-9);
+	const near = Math.round(at);
+	const written = Number((min + near * step).toFixed(Math.max(decimalsOf(step), decimalsOf(min))));
+
+	let from = near;
+
+	// Between two steps: from the one behind it for a count up, and from the one ahead of it for a count down.
+	if (written !== scale && Math.abs(at - near) > 1e-9) {
+		if (count > 0) from = scale > written ? near : near - 1;
+		else from = scale > written ? near + 1 : near;
+	}
 
 	return min + (from + count) * step;
 }
