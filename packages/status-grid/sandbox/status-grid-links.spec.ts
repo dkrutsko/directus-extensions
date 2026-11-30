@@ -113,6 +113,47 @@ async function watch(page: Page) {
 	return () => page.evaluate(() => (window as unknown as { opened: unknown[][] }).opened);
 }
 
+/**
+ * Counts the drawers which slide in from here on. The app marks a drawer with a class while it does, and one which
+ * is put on the page already open never has it: it is simply there.
+ */
+async function countSlides(page: Page) {
+	await page.evaluate(() => {
+		const seen = new WeakSet<Element>();
+		const counter = window as unknown as { slides: number };
+		counter.slides = 0;
+
+		const look = (node: Node) => {
+			if (!(node instanceof Element) || seen.has(node) || !node.classList.contains('dialog-enter-active')) return;
+			seen.add(node);
+			counter.slides++;
+		};
+
+		new MutationObserver((records) => {
+			for (const record of records) {
+				look(record.target);
+				record.addedNodes.forEach(look);
+			}
+		}).observe(document.getElementById('dialog-outlet')!, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+	});
+
+	return () => page.evaluate(() => (window as unknown as { slides: number }).slides);
+}
+
+test('the drawer of an item slides in the first time it opens, as it does every time after', async ({ page }) => {
+	await open(page);
+	const slides = await countSlides(page);
+
+	for (const time of [1, 2, 3]) {
+		await cell(page, 'links', 1).click();
+		await expect(drawerOf(page).locator('.field[data-field="title"] input')).toHaveValue('Disk 4, rack B');
+		expect(await slides(), `the drawer slid in, time ${time}`).toBe(time);
+
+		await page.keyboard.press('Escape');
+		await expect(drawerOf(page)).toHaveCount(0);
+	}
+});
+
 test('a click without a brush follows the link of a cell: an item opens in a drawer which cannot be edited', async ({ page }) => {
 	await open(page);
 

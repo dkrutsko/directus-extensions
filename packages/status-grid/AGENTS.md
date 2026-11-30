@@ -103,7 +103,7 @@ npm run validate   # directus-extension validate
 5. **Reading never throws,** whatever the value holds: a field must not take its form down.
 6. **A cell which is drawn as before is the same object, and a look keeps its id and its place.** Without the first, every change of the value draws every cell anew; without the second, one painted cell can.
 7. **It is an app-only extension,** so the Marketplace can install it under the default `MARKETPLACE_TRUST`. Don't add API entries casually.
-8. **Bundle hygiene.** No dependencies to bundle, and none should be added. `dist/index.js` is 64,961 bytes (21,034 gzipped): report size changes. No comments in the `<style>` blocks, since the build keeps them, and no colour of their own; `tests/bundle.test.ts` checks both, and that the bundle imports only `vue` and the extensions SDK.
+8. **Bundle hygiene.** No dependencies to bundle, and none should be added. `dist/index.js` is 64,977 bytes (21,044 gzipped): report size changes. No comments in the `<style>` blocks, since the build keeps them, and no colour of their own; `tests/bundle.test.ts` checks both, and that the bundle imports only `vue` and the extensions SDK.
 
 ## Code style
 
@@ -122,13 +122,13 @@ A new or changed option gets a field in a group, or is added to one; set no opti
 
 ## Testing in a browser
 
-The browser tests run against the sandbox Directus of the repository (root `AGENTS.md`, `sandbox/README.md`), in Chromium. **The titles of the tests are the list of what is covered:** `npx playwright test status-grid/ --list` in `sandbox/` prints them (49 tests, 1 of them the demo's).
+The browser tests run against the sandbox Directus of the repository (root `AGENTS.md`, `sandbox/README.md`), in Chromium. **The titles of the tests are the list of what is covered:** `npx playwright test status-grid/ --list` in `sandbox/` prints them (50 tests, 1 of them the demo's).
 
 | File | What it holds |
 |---|---|
 | `status-grid.spec.ts` | The interface in the form: the cells and the legend, a click and a drag with the brush and without, the keys, an empty field, the wheel (a long press, a right click, how it closes, that its choices do not overlap), resizing by a drag and by the keys, the tooltip and its size, a press which does not move, angles and patterns, backgrounds, the range and the limits of a scale, flat hexagons, a reserved state, the box, a field which is not painted, a read-only field and a value which is refused. |
 | `status-grid-guards.spec.ts` | The options form in Data Model (which options show, their names, their sides, a row of States) and the picture in the picker; the dark theme and forced colours; a field which a condition makes read-only; more choices than the wheel shows; a choice named twice; a value which holds a list where a colour belongs; a click with Control; a press whose release is never told; a press beside the wheel which a scroll closes; an arrow with Control, and the tooltip when the window changes its size; a state set up in full by its row, and a value which changes one thing of it; Escape which takes a drag back; a drag whose field turns read-only under it; a value which changes under a drag; a page turned right to left; a form whose item is loading. |
-| `status-grid-links.spec.ts` | The links of the cells: an item in a drawer which cannot be edited, an address in a new tab and one of an app, what a click and the keys do with a brush and without, a link which is not offered, the tooltip, a read-only field, a drag from a linked cell, and an address which is refused. |
+| `status-grid-links.spec.ts` | The links of the cells: the drawer of an item slides in the first time as every time after; an item in a drawer which cannot be edited, an address in a new tab and one of an app, what a click and the keys do with a brush and without, a link which is not offered, the tooltip, a read-only field, a drag from a linked cell, and an address which is refused. |
 | `demo.spec.ts` | The demo builds, and every field draws a status grid. |
 
 Easy to trip over:
