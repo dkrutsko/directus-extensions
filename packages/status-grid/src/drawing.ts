@@ -76,6 +76,7 @@ export interface DrawnCell {
 	maxScale: number;
 	/** The colour of the place, where any of it shows. */
 	background: string | null;
+	/** What its tooltip says of it: its text, or else the name of its state. `null`: a cell without either. */
 	tip: string | null;
 	/** Where a click on the cell leads, where that is offered. `null`: nowhere. */
 	link: Link | null;
@@ -252,10 +253,13 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 			const link = cell.link !== null && opens(cell.link, readable) ? cell.link : null;
 			const goes = typeof link === 'string' ? destination(link, protocol) || null : null;
 
+			// What the cell says: its text, or else the name of its state, as the legend calls a state which has no
+			// text. The tooltip and a screen reader are told the same.
+			const text = cell.tip ?? (cell.state === null ? null : nameOf(cell.state) || null);
+
 			let label = '';
 
 			if (editable) {
-				const text = cell.tip ?? (cell.state === null ? null : nameOf(cell.state));
 				const leads = link === null ? '' : goes === null ? ', link' : `, link to ${goes}`;
 				label = `Cell ${index + 1} of ${total}${text === null ? '' : `: ${text}`}${size === null ? '' : `, ${size}`}${leads}`;
 			}
@@ -273,7 +277,7 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 				minScale: cell.minScale,
 				maxScale: cell.maxScale,
 				background,
-				tip: cell.tip,
+				tip: text,
 				link,
 				goes,
 				size,

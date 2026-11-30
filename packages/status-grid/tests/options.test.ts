@@ -315,6 +315,24 @@ describe('readStates', () => {
 		expect(readStates([{ name: 'a', use: 7 }])[0]?.cell).toEqual({ tip: 'a' });
 	});
 
+	test('takes a name without the spaces around it, so that a space typed by mistake does not make another state', () => {
+		const states = readStates([
+			{ name: ' ok ', color: '#2ECDA7' },
+			{ name: 'ok', color: '#111111' },
+			{ name: 'urgent\t', use: ' ok', label: 'Urgent' },
+			{ name: 'two words', color: '#222222' },
+		]);
+
+		// The second row has the name of the first, and is left out as any second row of a name is. A space within
+		// a name is part of it.
+		expect(states).toEqual([
+			{ name: 'ok', cell: { color: '#2ECDA7', tip: 'ok' } },
+			{ name: 'urgent', cell: { use: 'ok', tip: 'Urgent' } },
+			{ name: 'two words', cell: { color: '#222222', tip: 'two words' } },
+		]);
+		expect(read({ cells: ['ok', 'urgent', 'two words'] }, states).ok).toBe(true);
+	});
+
 	test('rows which start from each other in a circle start from nothing, so that they refuse no value', () => {
 		const pair = readStates([
 			{ name: 'a', use: 'b', color: '#111111' },

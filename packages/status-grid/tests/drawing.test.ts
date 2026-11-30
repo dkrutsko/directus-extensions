@@ -158,6 +158,29 @@ describe('what a cell says', () => {
 		expect(field(LOOK, true)({ cells: ['ok'] }).cells[0]?.label).toBe('Cell 1 of 1: Healthy');
 	});
 
+	test('its tooltip is its text, or else the name of its state, as the legend and a screen reader have it', () => {
+		const drawn = field()({
+			shared: { spare: { color: '#3399FF' } },
+			cells: ['spare', { use: 'spare', tip: 'Bay 4' }, { use: 'ok', tip: null }, 'ok', { color: '#111111' }, { color: '#111111', tip: 'Written out' }],
+		});
+
+		// A state which the value brings without a text says its name. A cell which takes the text of its state away
+		// says the name too, and a cell without a state has nothing to say.
+		expect(drawn.cells.map((cell) => cell.tip)).toEqual(['spare', 'Bay 4', 'ok', 'Healthy', null, 'Written out']);
+		expect(drawn.cells.map((cell) => cell.label)).toEqual([
+			'Cell 1 of 6: spare',
+			'Cell 2 of 6: Bay 4',
+			'Cell 3 of 6: ok',
+			'Cell 4 of 6: Healthy',
+			'Cell 5 of 6',
+			'Cell 6 of 6: Written out',
+		]);
+		expect(drawn.legend.find((entry) => entry.name === 'spare')?.label).toBe('spare');
+
+		// Where the cells are no buttons nobody is told, and the tooltip still has its text.
+		expect(field(LOOK, false)({ shared: { spare: { color: '#3399FF' } }, cells: ['spare'] }).cells[0]).toMatchObject({ tip: 'spare', label: '' });
+	});
+
 	test('the name of its state where the state has no text, cleaned and cut as a tooltip is', () => {
 		const long = 'x'.repeat(100_000);
 		const turned = '\u202eDown\nsince\u2066 Tuesday';
@@ -222,8 +245,11 @@ describe('the link of a cell', () => {
 			{ use: 'ok', link: `https://${'a'.repeat(300)}.example.com/` },
 		];
 
-		expect(field()({ cells }).cells.map((cell) => cell.goes)).toEqual(['reports', 'a'.repeat(60)]);
-		expect(field({ ...LOOK, protocol: 'http:' })({ cells }).cells.map((cell) => cell.goes)).toEqual(['http:reports/4', 'a'.repeat(60)]);
+		// A long host keeps its end, which is the domain the link leads to.
+		const host = `...${'a'.repeat(45)}.example.com`;
+
+		expect(field()({ cells }).cells.map((cell) => cell.goes)).toEqual(['reports', host]);
+		expect(field({ ...LOOK, protocol: 'http:' })({ cells }).cells.map((cell) => cell.goes)).toEqual(['http:reports/4', host]);
 	});
 
 	test('an item of a system collection is offered only by an id which is a key', () => {

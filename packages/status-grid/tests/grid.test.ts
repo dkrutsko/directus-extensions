@@ -776,21 +776,39 @@ describe('destination', () => {
 		for (const [address, text] of leads) expect(destination(address), address).toBe(text);
 	});
 
-	test('a long path is cut, and what is no address leads nowhere', () => {
-		expect(destination(`/admin/${'a'.repeat(100)}`)).toHaveLength(60);
+	test('a long path is cut at its end, with three dots, and what is no address leads nowhere', () => {
+		expect(destination(`/admin/${'a'.repeat(100)}`)).toBe(`/admin/${'a'.repeat(50)}...`);
+		expect(destination(`/admin/${'a'.repeat(53)}`)).toBe(`/admin/${'a'.repeat(53)}`);
 		expect(destination('https://')).toBe('');
-	});
-
-	test('a long host and a long scheme are cut as well', () => {
-		expect(destination(`https://${'a'.repeat(1900)}.example.com/`)).toBe('a'.repeat(60));
-		expect(destination(`${'s'.repeat(1900)}://channel`)).toBe('s'.repeat(60));
-		expect(destination(`${'s'.repeat(1900)}:channel`)).toBe('s'.repeat(60));
-		expect(destination(`slack://${'a'.repeat(1900)}`)).toHaveLength(60);
 
 		// Cut between two characters: a path of flags does not end in half of one.
 		const cut = destination(`/${'\u{1F6A9}'.repeat(100)}`);
 		expect(cut.length).toBeLessThanOrEqual(60);
-		expect([...cut.slice(1)].every((character) => character === '\u{1F6A9}')).toBe(true);
+		expect(cut.endsWith('...')).toBe(true);
+		expect([...cut.slice(1, -3)].every((character) => character === '\u{1F6A9}')).toBe(true);
+	});
+
+	test('a long host is cut at its start: its end, which is the domain a click goes to, is always shown', () => {
+		// The start of this host reads like another site. Cut at its end, the tooltip would name that one.
+		const said = destination('https://accounts.example.com.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.evil.test/login');
+
+		expect(said).toHaveLength(60);
+		expect(said.startsWith('...')).toBe(true);
+		expect(said.endsWith('.evil.test')).toBe(true);
+
+		expect(destination(`https://${'a'.repeat(1900)}.example.com/`)).toBe(`...${'a'.repeat(45)}.example.com`);
+		expect(destination(`https://${'a'.repeat(48)}.example.com/`)).toBe(`${'a'.repeat(48)}.example.com`);
+		expect(destination(`https://${'a'.repeat(1900)}.example.com:8055/`).endsWith('.example.com:8055')).toBe(true);
+	});
+
+	test('a long scheme is cut at its end, and the host after it at its start', () => {
+		expect(destination(`${'s'.repeat(1900)}:channel`)).toBe(`${'s'.repeat(27)}...`);
+		expect(destination(`${'s'.repeat(1900)}://channel`)).toBe(`${'s'.repeat(27)}...//channel`);
+
+		const app = destination(`slack://${'a'.repeat(1900)}.example.com`);
+		expect(app).toHaveLength(60);
+		expect(app.startsWith('slack://...')).toBe(true);
+		expect(app.endsWith('.example.com')).toBe(true);
 	});
 
 	test('an address which names a scheme and no host is read as the browser reads it on the page', () => {
@@ -1353,6 +1371,28 @@ describe('scaled and a limit with more decimals than can be counted', () => {
 
 		// The most of the cell is what it has without a scale of its own, so there the scale is taken out.
 		expect(scaled(input, drawn(input), 0, 100)).toEqual(value([{ use: 'ok', minScale: third, maxScale: 200 / 3 }]));
+	});
+});
+
+describe('scaled and a limit which a sum has left dust in', () => {
+	test('writes a step as plainly as without the limit', () => {
+		// A third of the range, as a script works it out and writes it: fifteen decimals and more.
+		const input = value([{ use: 'ok', scale: 50, minScale: 100 / 3 }]);
+		const grid = drawn(input);
+		const scaleOf = (asked: number) => (scaled(input, grid, 0, asked, 0.1) as { cells: { scale: number }[] }).cells[0]!.scale;
+
+		expect(scaleOf(45.3)).toBe(45.3);
+		expect(scaleOf(70.1)).toBe(70.1);
+
+		// The plus key, step by step: no step has dust.
+		let scale = 45;
+		for (const expected of [45.1, 45.2, 45.3, 45.4, 45.5]) {
+			scale = scaleOf(stepped(scale, 1, 0, 0.1));
+			expect(scale).toBe(expected);
+		}
+
+		// The limit itself is still written as it is.
+		expect(scaleOf(0)).toBe(100 / 3);
 	});
 });
 

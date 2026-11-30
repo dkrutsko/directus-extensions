@@ -173,16 +173,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Text as it may be shown, at any length: without control characters and the marks which turn its direction around. */
+function plain(value: string): string {
+	return value
+		.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+		.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+		.trim();
+}
+
 /**
  * Text for a tooltip: control characters become spaces, the marks which turn the direction of the text around are
  * taken out, since they would reach past the text into what follows it, and a long text is cut, between two
  * characters and never in the middle of one.
  */
 export function cleanText(value: string): string {
-	const text = value
-		.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-		.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
-		.trim();
+	const text = plain(value);
 
 	if (text.length <= MAX_TEXT_LENGTH) return text;
 
@@ -272,21 +277,41 @@ export function opens(link: Link, readable: (collection: string) => boolean): bo
 	return readable(link.collection);
 }
 
-/** How long what the tooltip says of an address can be. */
+/** How long what the tooltip says of an address can be, and how long the scheme of an app may be in it. */
 const MAX_DESTINATION = 60;
+const MAX_SCHEME = 30;
 
-/** A text for the tooltip, cut where it is long: between two characters, never in the middle of one. */
-function brief(text: string): string {
-	return cleanText(text)
-		.slice(0, MAX_DESTINATION)
-		.replace(/[\ud800-\udbff]$/, '');
+/** What stands where a text was cut, as at the end of a tooltip which is too long. */
+const CUT = '...';
+
+/**
+ * The start of a text, where the text is long: for a path and for a scheme, which say most at their start. It is
+ * cut between two characters, never in the middle of one.
+ */
+function startOf(text: string, most: number): string {
+	const clean = plain(text);
+	if (clean.length <= most) return clean;
+
+	return `${clean.slice(0, most - CUT.length).replace(/[\ud800-\udbff]$/, '')}${CUT}`;
+}
+
+/**
+ * The end of a host, where the host is long. **A host is cut at its start, never at its end:** who owns it is said
+ * by its last parts, so the start of `accounts.example.com.padding.elsewhere.test` reads like a site the link does
+ * not lead to. A value is written by one person and clicked by another, and the tooltip is the one place which
+ * says where a cell leads.
+ */
+function endOf(host: string, most: number): string {
+	const clean = plain(host);
+
+	return clean.length <= most ? clean : `${CUT}${clean.slice(CUT.length - most)}`;
 }
 
 /**
  * Where an address leads, in a few words, for the tooltip: the host of a page, the path of a page of the Data
  * Studio itself, and the scheme of anything else, with its host where it has one. Nobody sees the address of a
  * cell before clicking it otherwise. Whatever it says is short, since a host and a scheme can be as long as an
- * address can.
+ * address can, and says with three dots where it was cut: a path and a scheme at their end, a host at its start.
  *
  * `protocol` is that of the page the cell is on, `http:` or `https:`. A browser reads an address which names that
  * scheme and no host after two slashes (`https:reports/4`) as one of the page it is on, and with the other scheme
@@ -299,9 +324,13 @@ export function destination(address: string, protocol = 'https:'): string {
 	try {
 		const url = new URL(address, base);
 
-		if (url.protocol === 'http:' || url.protocol === 'https:') return brief(url.href.startsWith(base) ? address : url.host);
+		if (url.protocol === 'http:' || url.protocol === 'https:') {
+			return url.href.startsWith(base) ? startOf(address, MAX_DESTINATION) : endOf(url.host, MAX_DESTINATION);
+		}
 
-		return brief(url.host === '' ? url.protocol : `${url.protocol}//${url.host}`);
+		const scheme = startOf(url.protocol, MAX_SCHEME);
+
+		return url.host === '' ? scheme : `${scheme}//${endOf(url.host, MAX_DESTINATION - scheme.length - 2)}`;
 	} catch {
 		return '';
 	}
@@ -784,8 +813,9 @@ export function stepped(scale: number, count: number, min: number, step: number)
  * The scale which is written for one which is asked for: the nearest of those which can be set. They are the
  * steps, counted from the minimum of the field, which lie within the limits of the cell, and those two limits
  * themselves, also where the steps miss them. Half way between two it is the upper one. A step has no more
- * decimals than the step, the minimum and the limits have between them, so a step of 0.1 gives 0.3 and not
- * 0.30000000000000004; a limit is the number it is.
+ * decimals than the step and the minimum have between them, so a step of 0.1 gives 0.3 and not
+ * 0.30000000000000004; a limit is the number it is, and its decimals are its own: counted in, a limit which a sum
+ * has left dust in (a third of the range) would leave the same dust in every step.
  */
 function onStep(scale: number, min: number, step: number, least: number, most: number): number {
 	const asked = within(scale, least, most);
@@ -799,7 +829,7 @@ function onStep(scale: number, min: number, step: number, least: number, most: n
 	// beside itself, and so outside the limits it is one of.
 	if (nearest === least || nearest === most) return nearest;
 
-	return within(Number(nearest.toFixed(Math.max(decimalsOf(step), decimalsOf(min), decimalsOf(least), decimalsOf(most)))), least, most);
+	return within(Number(nearest.toFixed(Math.max(decimalsOf(step), decimalsOf(min)))), least, most);
 }
 
 /**

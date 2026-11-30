@@ -70,6 +70,11 @@ test.beforeAll(async ({ api }) => {
 			grid('broad', { cellSize: 40, gap: 6 }),
 			// A cell whose scale is on no step of the field.
 			grid('offstep', { cellSize: 40, gap: 6, resize: true }),
+			// Cells which are resized and never painted, a field without its legend, and a state the value brings
+			// without a text.
+			grid('dragged', { cellSize: 40, gap: 6, resize: true, paint: false }),
+			grid('hushed', { cellSize: 40, gap: 6, legend: false }),
+			grid('named', { cellSize: 40, gap: 6 }),
 		],
 	});
 
@@ -88,6 +93,9 @@ test.beforeAll(async ({ api }) => {
 			tall: { columns: 2, cells: Array.from({ length: 60 }, () => 'ok') },
 			broad: { columns: 60, cells: Array.from({ length: 60 }, () => 'ok') },
 			offstep: { cells: [{ use: 'ok', scale: 33.3 }, 'ok'] },
+			dragged: { cells: ['ok', 'ok', 'ok'] },
+			hushed: { cells: ['ok', 'ok', 'down'] },
+			named: { shared: { spare: { color: '#3399FF' } }, cells: ['spare', { use: 'ok', tip: null }, 'ok'] },
 		})
 	).id;
 });
@@ -222,6 +230,44 @@ test('the settings of a field show the options which count, by the names of the 
 	const paint = await option('paint').boundingBox();
 	expect(background!.y).toBeCloseTo(paint!.y, 0);
 	expect(background!.x).toBeLessThan(paint!.x);
+});
+
+test('in the settings of a field the note of a half-width option takes two lines at the most, in a row of States too', async ({ page }) => {
+	// A field whose every option shows: squares can be staggered, and cells which are resized have a sensitivity and a step.
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/gated`);
+	await page.locator('.v-drawer .v-tab', { hasText: 'Interface' }).click();
+	await expect(page.locator('.v-drawer .field[data-field="step"]')).toBeVisible();
+
+	// The note of each option: how wide its field is in the form, and how many lines the note takes.
+	const notes = (drawer: ReturnType<Page['locator']>) =>
+		drawer.locator('.field[data-field]').evaluateAll((fields) =>
+			fields.flatMap((field) => {
+				const note = field.querySelector(':scope > .type-note');
+				if (note === null || note.getBoundingClientRect().height === 0) return [];
+
+				const lines = note.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(note).lineHeight);
+				return [{ field: field.getAttribute('data-field'), half: /\bhalf\b/.test(field.className), lines: Math.round(lines * 10) / 10 }];
+			}),
+		);
+
+	const form = (await notes(page.locator('.v-drawer').first())).filter((note) => note.half);
+	expect(form.length).toBeGreaterThanOrEqual(15);
+	expect(
+		form.filter((note) => note.lines > 2.1),
+		'notes of more than two lines',
+	).toEqual([]);
+
+	// A row of States opens in a drawer of its own. The state with stripes shows the angle as well.
+	await page.locator('.v-drawer .field[data-field="states"] .v-list-item', { hasText: 'warn' }).click();
+	await expect(page.locator('.v-drawer').last().locator('.field[data-field="linkId"]')).toBeVisible();
+	await expect(page.locator('.v-drawer').last().locator('.field[data-field="angle"]')).toBeVisible();
+
+	const row = (await notes(page.locator('.v-drawer').last())).filter((note) => note.half);
+	expect(row.length).toBeGreaterThanOrEqual(13);
+	expect(
+		row.filter((note) => note.lines > 2.1),
+		'notes of a row of more than two lines',
+	).toEqual([]);
 });
 
 test('a row of the states shows the angle for a pattern which has a direction, and spells a color as the app does', async ({ page }) => {
@@ -464,6 +510,115 @@ test('Escape which puts the brush away before a drag has begun ends the press: t
 	await page.mouse.move(third.x, third.y, { steps: 8 });
 	await page.mouse.up();
 	await expect(legend(page, 'press')).toHaveText(['Healthy4', 'Degraded0', 'Down0']);
+});
+
+test('a press which ends beside the cells takes its tooltip away, and so does a drag which a right click ends', async ({ page }) => {
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+
+	// The pointer comes down a pixel inside the first cell, drifts out of the cells to the left, by less than it may
+	// stray and still hold still, and is let go there.
+	await middle(page, 'press', 1);
+	const box = await cell(page, 'press', 0).boundingBox();
+	await page.mouse.move(box!.x + 1, box!.y + box!.height / 2);
+	await expect(tip).toHaveText('Healthy');
+	await page.mouse.down();
+	await page.mouse.move(box!.x - 5, box!.y + box!.height / 2, { steps: 3 });
+	await page.mouse.up();
+	await expect(tip).toHaveCount(0);
+
+	// Let go on the cell it began on, having strayed as little, it keeps the tooltip.
+	await page.mouse.move(box!.x + 12, box!.y + box!.height / 2);
+	await expect(tip).toHaveText('Healthy');
+	await page.mouse.down();
+	await page.mouse.move(box!.x + 16, box!.y + box!.height / 2, { steps: 3 });
+	await page.mouse.up();
+	await expect(tip).toHaveText('Healthy');
+
+	// A drag which resizes shows the size alone. The other button ends the drag, and the size goes with it: in a
+	// field which is not painted there is no wheel to open in its place.
+	const from = await middle(page, 'dragged', 1);
+	await page.mouse.down();
+	await page.mouse.move(from.x - 12, from.y + 12, { steps: 6 });
+	await expect(tip).toHaveText(/^\d+%$/);
+	await page.mouse.down({ button: 'right' });
+	await expect(tip).toHaveCount(0);
+	await page.mouse.up({ button: 'right' });
+	await page.mouse.up();
+	await page.keyboard.press('Escape');
+});
+
+test('a key which is held down opens the wheel once and picks once', async ({ page }) => {
+	await open(page);
+
+	// Held on a cell without a brush, Enter opens the wheel. The key is told again and again while it is down: the
+	// wheel stays, with nothing picked.
+	await cell(page, 'press', 0).focus();
+	await page.keyboard.down('Enter');
+	await page.keyboard.down('Enter');
+	await page.keyboard.down('Enter');
+	await page.keyboard.up('Enter');
+	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+
+	// Held in the wheel, Space picks once, and what is told after that reaches the cell and paints nothing.
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await expect(wheel(page).getByRole('menuitemradio', { name: 'Down' })).toBeFocused();
+	await page.keyboard.down('Space');
+	await expect(wheel(page)).toBeHidden();
+	await expect(cell(page, 'press', 0)).toBeFocused();
+	await page.keyboard.down('Space');
+	await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(field(page, 'press').locator('button.sg-key.sg-picked')).toHaveText('Down0');
+	await expect(legend(page, 'press')).toHaveText(['Healthy4', 'Degraded0', 'Down0']);
+
+	// Pressed anew, it paints.
+	await page.keyboard.press('Space');
+	await expect(legend(page, 'press')).toHaveText(['Healthy3', 'Degraded0', 'Down1']);
+});
+
+test('with the legend off only the brush is listed, while there is one', async ({ page }) => {
+	await open(page);
+
+	const hushed = field(page, 'hushed');
+	await expect(hushed.locator('.sg-cell')).toHaveCount(3);
+	await expect(hushed.locator('.sg-legend')).toHaveCount(0);
+
+	// The wheel picks a brush, and the legend is that one entry: a brush nobody sees would make every click a surprise.
+	await middle(page, 'hushed', 1);
+	await cell(page, 'hushed', 0).click({ button: 'right' });
+	await wheel(page).getByRole('menuitemradio', { name: 'Down' }).click();
+	await expect(legend(page, 'hushed')).toHaveText(['Down1']);
+	await expect(hushed.locator('button.sg-key.sg-picked')).toHaveCount(1);
+
+	await cell(page, 'hushed', 0).click();
+	await expect(legend(page, 'hushed')).toHaveText(['Down2']);
+
+	// Its entry puts it away, and the legend is gone again.
+	await hushed.locator('button.sg-key').click();
+	await expect(hushed.locator('.sg-legend')).toHaveCount(0);
+	await expect(hushed).not.toHaveClass(/sg-brush/);
+});
+
+test('a state which a value brings without a text says its name: in the legend, to a screen reader and in its tooltip', async ({ page }) => {
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+	await expect(legend(page, 'named')).toHaveText(['Healthy2', 'Degraded0', 'Down0', 'spare1']);
+	await expect(cell(page, 'named', 0)).toHaveAttribute('aria-label', 'Cell 1 of 3: spare');
+
+	await middle(page, 'named', 2);
+	await cell(page, 'named', 0).hover();
+	await expect(tip).toHaveText('spare');
+
+	// A cell which takes the text of its state away says the name of the state, and one which leaves it has it.
+	await cell(page, 'named', 1).hover();
+	await expect(tip).toHaveText('ok');
+	await cell(page, 'named', 2).hover();
+	await expect(tip).toHaveText('Healthy');
 });
 
 test('a press beside the wheel which a scroll closes opens no new wheel', async ({ page }) => {

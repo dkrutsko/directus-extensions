@@ -83,7 +83,9 @@ function oneOf<T extends string>(value: unknown, list: readonly T[], fallback: T
 
 /**
  * The rows of the States option, each a state by name, as shared cells of the value's format. A row without a name
- * is left out, and so is a second row of a name. A colour which is no colour is left out of its row, and with it
+ * is left out, and so is a second row of a name. A name is taken without the spaces around it: typed by mistake
+ * into the form, a space would make a state which no value names, and every value which names the state as it
+ * reads would be refused. A colour which is no colour is left out of its row, and with it
  * the pattern: the form should still draw while its settings are half typed. A pattern takes the second colour
  * where there is one, and is drawn with a tint of the first where there is none. The angle of a row counts for a
  * split and for stripes, its background and the limits of its scale for every pattern. A row which is ticked as
@@ -110,11 +112,11 @@ export function readStates(value: unknown): Preset[] {
 
 	// The names of all rows, so that a row can start from one which stands after it.
 	const rows = (value as unknown[]).filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
-	const named = new Set(rows.map((row) => row['name']).filter((name): name is string => typeof name === 'string' && name.trim() !== ''));
+	const nameOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value.trim() : null);
+	const named = new Set(rows.map((row) => nameOf(row['name'])).filter((name) => name !== null));
 
 	for (const row of rows) {
 		const {
-			name,
 			label,
 			color,
 			pattern,
@@ -132,7 +134,8 @@ export function readStates(value: unknown): Preset[] {
 			linkId,
 			use,
 		} = row;
-		if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) continue;
+		const name = nameOf(row['name']);
+		if (name === null || seen.has(name)) continue;
 		seen.add(name);
 
 		const cell: Record<string, unknown> = {};
@@ -166,7 +169,8 @@ export function readStates(value: unknown): Preset[] {
 		if (leads !== null) cell['link'] = leads;
 
 		// Another row, by its name. A row cannot start from itself.
-		if (typeof use === 'string' && use !== name && named.has(use)) cell['use'] = use;
+		const from = nameOf(use);
+		if (from !== null && from !== name && named.has(from)) cell['use'] = from;
 
 		// A row which starts from another has that one's label unless it has its own, and its own name otherwise.
 		if (typeof label === 'string' && label.trim() !== '') cell['tip'] = label;

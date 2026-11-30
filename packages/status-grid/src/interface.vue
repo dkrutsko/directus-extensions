@@ -674,7 +674,9 @@ function onWheelKey(event: KeyboardEvent) {
 			break;
 		case 'Enter':
 		case ' ':
-			pick(on);
+			// A key which is held down is told again and again. The key which opened the wheel from a cell is such a
+			// one: taken for a new press, it would pick the middle and close the wheel it has just opened.
+			if (!event.repeat) pick(on);
 			break;
 		default:
 			return;
@@ -951,12 +953,17 @@ function onUp(event: PointerEvent) {
 		else if (!ended.seized) follow(ended.origin);
 	}
 
-	// After a drag the tooltip is that of the cell the pointer was let go on, if it is on one.
-	if (ended.seized) {
-		const over = event.pointerType === 'touch' ? null : cellAt(event.clientX, event.clientY);
+	// After a drag the tooltip is that of the cell the pointer was let go on, if it is on one. A press which held
+	// still keeps the tooltip it had, unless it was let go beside the cells: a pointer may leave them by less than it
+	// may stray, and nothing else would take the tooltip away then, since the cells were told that it left while
+	// the press was still on.
+	const over = event.pointerType === 'touch' ? null : cellAt(event.clientX, event.clientY);
 
+	if (ended.seized) {
 		hideTip();
 		if (over !== null) showTip(over);
+	} else if (over === null) {
+		hideTip();
 	}
 }
 
@@ -989,8 +996,14 @@ function onClick(event: MouseEvent) {
 // wherever a wheel can open.
 function onMenu(event: MouseEvent) {
 	// A mouse asks for the menu with its other button, or on a Mac with Control and the first one. That second way
-	// has begun a press: it is a right click and no press, and the menu of the browser would swallow its end.
-	if (press?.mouse) endPress();
+	// has begun a press: it is a right click and no press, and the menu of the browser would swallow its end. A drag
+	// which the other button ends takes its tooltip with it, which is the size alone while a cell is resized.
+	if (press?.mouse) {
+		const dragged = press.seized;
+
+		endPress();
+		if (dragged) hideTip();
+	}
 
 	// Without a brush to put away and without a wheel to open, the menu is the browser's.
 	if (!picks.value || (brush.value === null && !wheels.value)) return;
