@@ -250,10 +250,10 @@ test('the settings of a field show the options which count, by the names of the 
 	expect(resize!.y).toBeCloseTo(sensitivity!.y, 0);
 	expect(resize!.x).toBeLessThan(sensitivity!.x);
 
-	// Without a tooltip the texts around a size are still there: a screen reader is told the size with them.
+	// Without a tooltip there is no text around a size to set, and what follows keeps its side.
 	await settings('quiet');
-	await expect(option('prefix')).toBeVisible();
-	await expect(option('suffix')).toBeVisible();
+	await expect(option('prefix')).toBeHidden();
+	await expect(option('suffix')).toBeHidden();
 
 	const background = await option('background').boundingBox();
 	const paint = await option('paint').boundingBox();
