@@ -30,6 +30,10 @@ const grid = (field: string, options: object, meta: object = {}) => ({
 	meta: { interface: 'status-grid', special: ['cast-json'], options: { states: STATES, ...options }, ...meta },
 });
 
+// A text of the full length a tooltip can have.
+const WORDY =
+	'A rack in the far corner of the hall which was moved twice this year and is waiting for its new power supply since the first week of March, and for a second look by whoever is on call that day';
+
 let id: number;
 
 test.beforeAll(async ({ api }) => {
@@ -78,6 +82,8 @@ test.beforeAll(async ({ api }) => {
 			}),
 			grid('empty', { cellSize: 40, cellCount: 4 }),
 			// More rows than the window is high, and more cells in a row than the form is wide.
+			// A cell whose tooltip is several lines high, with the tall field under it for the room to scroll.
+			grid('wordy', { cellSize: 40, gap: 6 }),
 			grid('tall', { cellSize: 40, gap: 6 }),
 			grid('broad', { cellSize: 40, gap: 6 }),
 			// A cell whose scale is on no step of the field.
@@ -114,6 +120,7 @@ test.beforeAll(async ({ api }) => {
 			hushed: { cells: ['ok', 'ok', 'down'] },
 			named: { shared: { spare: { color: '#3399FF' } }, cells: ['spare', { use: 'ok', tip: null }, 'ok'] },
 			none: { cells: [] },
+			wordy: { cells: [{ use: 'ok', tip: WORDY, link: 'https://status.example.com/racks/4' }, 'ok'] },
 		})
 	).id;
 });
@@ -243,10 +250,10 @@ test('the settings of a field show the options which count, by the names of the 
 	expect(resize!.y).toBeCloseTo(sensitivity!.y, 0);
 	expect(resize!.x).toBeLessThan(sensitivity!.x);
 
-	// Without a tooltip there is no text around a size, and what follows keeps its side.
+	// Without a tooltip the texts around a size are still there: a screen reader is told the size with them.
 	await settings('quiet');
-	await expect(option('prefix')).toBeHidden();
-	await expect(option('suffix')).toBeHidden();
+	await expect(option('prefix')).toBeVisible();
+	await expect(option('suffix')).toBeVisible();
 
 	const background = await option('background').boundingBox();
 	const paint = await option('paint').boundingBox();
@@ -1065,7 +1072,10 @@ test('a field with nothing to draw says "No cells": without a value and a number
  * nothing but the disc is there.
  */
 async function bare(page: Page) {
-	return page.locator('.sg-wheel').evaluate((disc) => {
+	return page.locator('.sg-wheel').evaluate(async (disc) => {
+		// The wheel opens at a part of its size and grows: it is measured once it has stopped.
+		await Promise.all(disc.getAnimations().map((animation) => animation.finished));
+
 		const box = disc.getBoundingClientRect();
 		const radius = box.width / 2;
 
@@ -1105,16 +1115,22 @@ test('a press on the wheel between its choices leaves the keys with the wheel, a
 	await cell(page, 'press', 0).click({ button: 'right' });
 	await expect(wheel(page)).toBeVisible();
 
-	const box = (await page.locator('.sg-wheel').boundingBox())!;
-	const corner = { x: box.x + 4, y: box.y + 4 };
-	expect(Math.hypot(box.width / 2 - 4, box.height / 2 - 4), 'the corner is past the rim').toBeGreaterThan(box.width / 2);
+	// The wheel is measured once it has opened in full: while it grows, its square is a smaller one.
+	const corner = await page.locator('.sg-wheel').evaluate(async (disc) => {
+		await Promise.all(disc.getAnimations().map((animation) => animation.finished));
+
+		const box = disc.getBoundingClientRect();
+		const under = document.elementFromPoint(box.left + 4, box.top + 4);
+		return { x: box.left + 4, y: box.top + 4, beside: under !== null && under.closest('.sg-wheel') === null && under.closest('.sg-veil') !== null };
+	});
+	expect(corner.beside, 'the corner of the square is past the rim of the wheel, on the veil').toBe(true);
 
 	await page.mouse.click(corner.x, corner.y);
 	await expect(wheel(page)).toBeHidden();
 	await expect(page.locator('.sg-veil')).toHaveCount(0);
 });
 
-test('the tooltip stands below a cell near the top of the window, and is moved in from the side of the window with its arrow still on the cell', async ({
+test('the tooltip stands below a cell near the top of the window and where it is too high to stand above, and is moved in from the side of the window', async ({
 	page,
 }) => {
 	await open(page);
@@ -1138,6 +1154,10 @@ test('the tooltip stands below a cell near the top of the window, and is moved i
 			}
 		}
 	});
+	// The form is told of a scroll a frame later, and a scroll takes a tooltip away: it is waited for.
+	const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+	await settled();
+
 	const high = await middleOf('tall', 20);
 	expect(high.top, 'the cell is near the top of the window').toBeLessThan(48);
 
@@ -1152,6 +1172,24 @@ test('the tooltip stands below a cell near the top of the window, and is moved i
 	const low = await middleOf('tall', 30);
 	const above = (await tip.boundingBox())!;
 	expect(above.y + above.height).toBeLessThanOrEqual(low.top);
+
+	// A tooltip of several lines has no room above a cell which a short one would fit over: it stands below as
+	// well, whole in the window. The cell is right under the bar of the app.
+	await cell(page, 'wordy', 0).evaluate((target) => target.scrollIntoView({ block: 'start' }));
+	await settled();
+	await page.mouse.move(700, 600);
+
+	const wordy = await middleOf('wordy', 0);
+	expect(wordy.top, 'a short tooltip would stand above this cell').toBeGreaterThanOrEqual(48);
+
+	await page.mouse.move(wordy.x, wordy.y);
+	await expect(tip).toContainText('A rack in the far corner');
+	await expect(tip).toHaveClass(/sg-below/);
+
+	const tall = (await tip.boundingBox())!;
+	expect(tall.height, 'the tooltip is higher than the room above the cell').toBeGreaterThan(wordy.top - 16);
+	expect(tall.y).toBeGreaterThanOrEqual(wordy.bottom);
+	expect(tall.y + tall.height).toBeLessThanOrEqual(page.viewportSize()!.height);
 
 	// In a narrow window the form begins at the left edge of the window. The first cell of a row is then nearer to
 	// that edge than half its tooltip is wide, where the tooltip is a long one: it is moved in, and its arrow moved

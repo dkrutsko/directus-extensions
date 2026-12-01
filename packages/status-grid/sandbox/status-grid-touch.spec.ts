@@ -220,9 +220,15 @@ test('a long press of a finger at the bottom of the window, where the wheel open
 		await expect(wheel(page)).toBeHidden();
 		await expect(picked(page, 'sizes')).toHaveText('Degraded0');
 
-		// A tap beside an open wheel still closes it, and picks nothing.
+		// A device asks for the menu of the browser by the same long press, where the finger is, which is on the
+		// veil here. That is no right click beside the wheel: the wheel stays, and the brush with it.
 		await finger.down(at);
 		await expect(wheel(page)).toBeVisible();
+		await page.locator('.sg-veil').dispatchEvent('contextmenu', { clientX: at.x, clientY: at.y, button: 0, bubbles: true, cancelable: true });
+		await expect(wheel(page)).toBeVisible();
+		await expect(picked(page, 'sizes')).toHaveText('Degraded0');
+
+		// A tap beside an open wheel still closes it, and picks nothing.
 		await finger.up();
 		await page.waitForTimeout(500);
 		await finger.tap({ x: 20, y: 20 });

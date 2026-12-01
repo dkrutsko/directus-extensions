@@ -301,6 +301,21 @@ describe('the link of a cell', () => {
 	});
 });
 
+describe('a state whose name holds nothing to read', () => {
+	test('is called "Unnamed" where it has no text of its own: in the legend, in the wheel, on its cells and in the summary', () => {
+		const drawn = field()(
+			{ shared: { ' ': { color: '#6644FF' }, '\n': { color: '#3399FF', tip: 'Spare' } }, cells: [' ', '\n', { color: '#111111' }] },
+			[],
+		);
+
+		expect(drawn.legend.map((entry) => entry.label)).toEqual(['Unnamed', 'Spare']);
+		expect(drawn.choices.map((entry) => entry.label)).toEqual(['Unnamed', 'Spare']);
+		expect(drawn.cells.map((cell) => cell.tip)).toEqual(['Unnamed', 'Spare', null]);
+		expect(drawn.cells[0]?.label).toBe('Cell 1 of 3: Unnamed');
+		expect(summaryOf('Disks', drawn)).toBe('Disks: 3 cells. 1 Unnamed, 1 Spare');
+	});
+});
+
 describe('once', () => {
 	test('a collection is asked about once in a draw, however many cells link to it, and again in the next draw', () => {
 		const asked: string[] = [];

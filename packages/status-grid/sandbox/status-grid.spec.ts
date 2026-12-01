@@ -337,7 +337,7 @@ test('the Tab key goes from what is before a field to its first cell and stops o
 	expect(stops.filter((stop) => stop.field === 'fixed' || stop.field === 'based')).toEqual([]);
 });
 
-test('in the wheel Home and End jump to the first and the last state, and Tab, a window which loses the focus and a right click beside it close it', async ({
+test('in the wheel the arrows go round both ways, Home and End jump to the first and the last state, and Tab, a window which loses the focus and a right click beside it close it', async ({
 	page,
 	api,
 }) => {
@@ -353,6 +353,23 @@ test('in the wheel Home and End jump to the first and the last state, and Tab, a
 	await page.keyboard.press('End');
 	await expect(state('Down')).toBeFocused();
 	await page.keyboard.press('Home');
+	await expect(state('Healthy')).toBeFocused();
+
+	// The arrows go round both ways and through the middle: back from the first state to the button, on back to
+	// the last state, and forward from the last one to the button again. Up is Left, and Down is Right.
+	const hub = wheel(page).getByRole('menuitem', { name: 'No brush' });
+
+	await page.keyboard.press('ArrowLeft');
+	await expect(hub).toBeFocused();
+	await page.keyboard.press('ArrowUp');
+	await expect(state('Down')).toBeFocused();
+	await page.keyboard.press('ArrowLeft');
+	await expect(state('Degraded')).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(state('Down')).toBeFocused();
+	await page.keyboard.press('ArrowRight');
+	await expect(hub).toBeFocused();
+	await page.keyboard.press('ArrowDown');
 	await expect(state('Healthy')).toBeFocused();
 
 	// Tab closes the wheel and picks nothing: the focus is back on the cell, and has not gone on from there.

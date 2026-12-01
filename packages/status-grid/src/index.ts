@@ -379,7 +379,8 @@ export default defineInterface({
 		},
 		// The texts around the size of a cell in its tooltip, by the keys and the names the Meter of this repository
 		// has for those around its value, which are the names of the stock Formatted Value display. Kept as typed, so
-		// the space of " GB" is the user's to type.
+		// the space of " GB" is the user's to type: the input of the app does not trim. They show also where the
+		// tooltip is off, since a screen reader is told the size of a cell with them all the same.
 		{
 			field: 'prefix',
 			name: '$t:displays.formatted-value.prefix',
@@ -387,9 +388,7 @@ export default defineInterface({
 			meta: {
 				width: 'half-left',
 				interface: 'system-input-translated-string',
-				options: { trim: false },
 				note: 'Before the size of a cell in its tooltip. As typed: "Load: " needs its space.',
-				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
 		{
@@ -399,9 +398,8 @@ export default defineInterface({
 			meta: {
 				width: 'half-right',
 				interface: 'system-input-translated-string',
-				options: { placeholder: DEFAULT_SUFFIX, trim: false },
+				options: { placeholder: DEFAULT_SUFFIX },
 				note: 'After the size. A percent sign unless a text is set or the range is not 0 to 100.',
-				conditions: [{ name: 'No tooltip', rule: { tooltip: { _eq: false } }, hidden: true }],
 			},
 		},
 		{

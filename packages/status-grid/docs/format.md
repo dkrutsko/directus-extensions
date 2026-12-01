@@ -253,7 +253,7 @@ A value may be written while the form is open and someone drags over the cells. 
 | A colour | 80 characters |
 | What the tooltip says of an address | 60 characters. A longer one is cut and says so with three dots: a path and a scheme at their end, a host at its start. |
 
-In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. The name of a shared cell is treated the same, and cut the same, wherever it is shown: it is the label of a state which has no `tip`. A value over one of the first four limits is rejected, and so are an address and a colour which are too long. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
+In a `tip`, a line break and every other control character is drawn as a space, and the marks which turn the direction of the text around are taken out. The name of a shared cell is treated the same, and cut the same, wherever it is shown: it is the label of a state which has no `tip`. A name with nothing in it to read, as one of spaces alone, is shown as "Unnamed". A value over one of the first four limits is rejected, and so are an address and a colour which are too long. How a status grid of some thousand cells feels in a form is in the [README](https://github.com/dkrutsko/directus-extensions/blob/main/packages/status-grid/README.md#limitations).
 
 ## When a value is rejected
 

@@ -147,6 +147,9 @@ function alike(one: DrawnCell, other: DrawnCell): boolean {
 	return true;
 }
 
+/** What a state is called whose name holds nothing to read, and which has no text of its own. */
+export const UNNAMED = 'Unnamed';
+
 /**
  * A question about a collection which is asked once for each collection, however many cells link to it: the
  * answer is a walk through the collections of the app, and ten thousand cells would walk it ten thousand times.
@@ -267,13 +270,15 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 		const measured = resize || grid.cells.some((cell) => cell !== null && cell.share !== 1);
 
 		// The name of a state is the text of a cell and of an entry of the legend which have no other. A value
-		// writes it, so it is cleaned and cut as a `tip` is: once for each name, not for each cell.
+		// writes it, so it is cleaned and cut as a `tip` is: once for each name, not for each cell. A name with
+		// nothing in it to read, as one of spaces alone, would leave a button of the legend and a choice of the
+		// wheel without a name, so such a state is called what it is.
 		const names = new Map<string, string>();
 		const nameOf = (name: string): string => {
 			let text = names.get(name);
 
 			if (text === undefined) {
-				text = cleanText(name);
+				text = cleanText(name) || UNNAMED;
 				names.set(name, text);
 			}
 
@@ -303,7 +308,7 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 
 			// What the cell says: its text, or else the name of its state, as the legend calls a state which has no
 			// text. The tooltip and a screen reader are told the same.
-			const text = cell.tip ?? (cell.state === null ? null : nameOf(cell.state) || null);
+			const text = cell.tip ?? (cell.state === null ? null : nameOf(cell.state));
 
 			let label = '';
 

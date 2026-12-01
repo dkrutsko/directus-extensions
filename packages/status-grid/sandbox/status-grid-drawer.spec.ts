@@ -101,7 +101,10 @@ async function trapped(page: Page) {
  * nothing but the disc is there.
  */
 async function bare(page: Page) {
-	return page.locator('.sg-wheel').evaluate((disc) => {
+	return page.locator('.sg-wheel').evaluate(async (disc) => {
+		// The wheel opens at a part of its size and grows: it is measured once it has stopped.
+		await Promise.all(disc.getAnimations().map((animation) => animation.finished));
+
 		const box = disc.getBoundingClientRect();
 		const radius = box.width / 2;
 

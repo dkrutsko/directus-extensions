@@ -373,6 +373,15 @@ function showTip(index: number, sizeOnly = false) {
 		const box = bubble.value?.getBoundingClientRect();
 		if (!box || !tip.value) return;
 
+		// Above its cell it must fit the window, which is known once it is known how high it is: a text of several
+		// lines over a cell near the top would be cut. It goes below then, where that leaves it more room.
+		const under = place.y + place.down + TIP_GAP;
+
+		if (!tip.value.below && tip.value.y - box.height < 8 && window.innerHeight - under > tip.value.y) {
+			tip.value.below = true;
+			tip.value.y = under;
+		}
+
 		const nudge = Math.max(0, 8 - box.left) - Math.max(0, box.right - (window.innerWidth - 8));
 		if (nudge === 0) return;
 
@@ -426,7 +435,7 @@ function act(index: number) {
 // moved to, and the cell the keyboard's focus goes back to.
 // `id` counts the wheels which were opened: a new one is a new element, so its animation plays again. `hidden`: a
 // press beside the wheel has begun, which takes the wheel away at once while the veil waits for the press to end.
-// `pressed`: a press has begun on the wheel since it opened.
+// `pressed`: a press has begun on the wheel since it opened. `beside`: one has begun beside it, with any button.
 interface Wheel {
 	id: number;
 	x: number;
@@ -436,6 +445,7 @@ interface Wheel {
 	back: number | null;
 	hidden: boolean;
 	pressed: boolean;
+	beside: boolean;
 }
 
 const open = ref<Wheel | null>(null);
@@ -511,6 +521,7 @@ function openWheel(x: number, y: number, back: number | null) {
 		back,
 		hidden: false,
 		pressed: false,
+		beside: false,
 	};
 
 	window.addEventListener('scroll', shutWheel, true);
@@ -592,8 +603,11 @@ function onPick(event: MouseEvent, place: number) {
 
 // A right click beside the open wheel closes it. On the cells it then does what it does there without a wheel: it
 // puts the brush away, or without one opens a new wheel where the click was. One on the wheel itself does nothing.
+// The menu is asked for beside the wheel by a press beside it. A finger asks for it as well, by the long press which
+// opened the wheel: that request arrives late and lands on the veil where the wheel was moved away from the finger
+// to stay in the window. It has no press beside the wheel, and is left alone like the click of that finger.
 function onVeilMenu(event: MouseEvent) {
-	if (onWheel(event.target)) return;
+	if (onWheel(event.target) || !open.value?.beside) return;
 
 	const inside = onCells(event.clientX, event.clientY);
 	const reopens = inside && brush.value === null;
@@ -620,7 +634,10 @@ function endVeilPress() {
 }
 
 function onVeilDown(event: PointerEvent) {
-	if (!open.value || event.button !== 0 || onWheel(event.target)) return;
+	if (!open.value || onWheel(event.target)) return;
+
+	open.value.beside = true;
+	if (event.button !== 0) return;
 
 	endVeilPress();
 	open.value.hidden = true;
@@ -1179,7 +1196,11 @@ function onFocusOut() {
 // A field which turns read-only, or whose states change under the open wheel, loses the wheel. So does one which
 // has no cells left to draw: the wheel is drawn with the cells and goes from the page with them, and left open it
 // would keep the drawer of the form from holding the focus, and come back by itself with the next cells.
-watch([wheels, () => grid.value?.choices.length, () => boxed.value && drawing.value !== null], () => closeWheel(false));
+watch([wheels, () => grid.value?.choices.length, () => boxed.value && drawing.value !== null], () => {
+	// A press which is held beside the wheel is over with it: the veil is gone, and nobody would be told of its end.
+	endVeilPress();
+	closeWheel(false);
+});
 
 // And a press loses what it was doing: a drag must not go on painting or resizing a field which has just turned
 // read-only, or whose option was turned off.
