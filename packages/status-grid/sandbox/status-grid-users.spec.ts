@@ -1,7 +1,7 @@
 // Browser tests of the Status Grid interface in the sandbox Directus (see ../../../sandbox/README.md): a user who is
 // not the administrator. Every other spec is signed in as one who may read and change everything, so only here is a
 // link held back for want of a permission, and a field read-only because the user may not change it.
-import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
+import { expect, openItem, test, type Api } from '../../../sandbox/support/fixtures.ts';
 import { BASE_URL } from '../../../sandbox/support/sandbox.ts';
 
 // The page of a test, as the fixture's own helper takes it, and the browser it belongs to.
@@ -41,8 +41,6 @@ const titled = (collection: string) => ({
 		{ field: 'title', type: 'string', schema: {}, meta: { interface: 'input' } },
 	],
 });
-
-type Api = Parameters<Parameters<typeof test.beforeAll>[0]>[0]['api'];
 
 /** Removes the user and the policy of an earlier run, so a run can follow one which broke off. */
 async function dropGuest(api: Api) {

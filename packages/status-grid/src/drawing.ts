@@ -148,6 +148,50 @@ function alike(one: DrawnCell, other: DrawnCell): boolean {
 }
 
 /**
+ * A question about a collection which is asked once for each collection, however many cells link to it: the
+ * answer is a walk through the collections of the app, and ten thousand cells would walk it ten thousand times.
+ * It is made anew for every draw, so an answer is never older than what is drawn with it.
+ */
+export function once(ask: (collection: string) => boolean): (collection: string) => boolean {
+	const answers = new Map<string, boolean>();
+
+	return (collection) => {
+		let answer = answers.get(collection);
+
+		if (answer === undefined) {
+			answer = ask(collection);
+			answers.set(collection, answer);
+		}
+
+		return answer;
+	};
+}
+
+/**
+ * What a screen reader is told of a status grid which is only a reading, and so one picture: the name of its
+ * field, how many cells there are, and how many are in each state which has any.
+ */
+export function summaryOf(name: string, drawing: Pick<Drawing, 'cells' | 'legend'>): string {
+	const cells = drawing.cells.length === 1 ? '1 cell' : `${drawing.cells.length} cells`;
+	const parts = drawing.legend.filter((entry) => entry.count > 0).map((entry) => `${entry.count} ${entry.label}`);
+
+	return `${name}: ${cells}${parts.length > 0 ? `. ${parts.join(', ')}` : ''}`;
+}
+
+/**
+ * What the tooltip of a cell says: its text, its size and where its address leads, as far as it has them, or the
+ * size alone while a drag resizes it. `null`: nothing.
+ */
+export function tipOf(cell: Pick<DrawnCell, 'tip' | 'size' | 'goes'>, sizeOnly: boolean): string | null {
+	if (sizeOnly) return cell.size;
+
+	// An address says where it leads, behind an arrow which points out of the page.
+	const goes = cell.goes === null ? null : `\u2197 ${cell.goes}`;
+
+	return [cell.tip, cell.size, goes].filter((part) => part !== null).join(' \u00b7 ') || null;
+}
+
+/**
  * Makes the function which draws the status grids of one field, again and again as its value changes.
  *
  * It keeps what it has drawn, so that what has not changed is the very object it was before, and whoever draws
@@ -173,7 +217,8 @@ export function drawer(uid: string): (grid: StatusGrid, look: Look, shapes: Shap
 	let cellsBefore = new Map<number, DrawnCell>();
 
 	return (grid, look, shapes, available, editable) => {
-		const { tiling, resize, prefix, suffix, readable, rtl, protocol } = look;
+		const { tiling, resize, prefix, suffix, rtl, protocol } = look;
+		const readable = once(look.readable);
 		const columns = grid.columns ?? look.columns ?? columnsThatFit(tiling, available);
 		const placed = frame(tiling, columns, grid.cells.length, rtl);
 

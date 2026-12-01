@@ -3,7 +3,7 @@ import { useStores } from '@directus/extensions-sdk';
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, toRaw, useId, watch } from 'vue';
 import StatusCells from './cells.vue';
 import LinkDrawer from './drawer.vue';
-import { drawer, shapesOf } from './drawing';
+import { drawer, once, shapesOf, summaryOf, tipOf } from './drawing';
 import type { DrawnCell } from './drawing';
 import { MAX_CHOICES, neighbour, reach, wheel as wheelOf } from './layout';
 import { PAGE_STEPS, assigned, dragged, opens, read, restored, scaled, stepped } from './grid';
@@ -217,7 +217,11 @@ const permissionsStore = usePermissionsStore() as PermissionsStore;
 const readable = (collection: string): boolean => collectionsStore.getCollection(collection) !== null && permissionsStore.hasPermission(collection, 'read');
 
 // Whether a cell has a link which is offered. Such a field takes a click also where nothing can be changed.
-const follows = computed(() => grid.value?.cells.some((cell) => cell !== null && cell.link !== null && opens(cell.link, readable)) ?? false);
+const follows = computed(() => {
+	const asked = once(readable);
+
+	return grid.value?.cells.some((cell) => cell !== null && cell.link !== null && opens(cell.link, asked)) ?? false;
+});
 
 // Whether anything can be done to a cell, by a change or by a link: the cells are then buttons, and one of them is
 // in the order of the Tab key.
@@ -239,15 +243,7 @@ const drawing = computed(() => {
 });
 
 // What a screen reader is told about a status grid which is only a reading: how many cells, and how many in each state.
-const summary = computed(() => {
-	const drawn = drawing.value;
-	if (!drawn) return fieldName.value;
-
-	const parts = drawn.legend.filter((entry) => entry.count > 0).map((entry) => `${entry.count} ${entry.label}`);
-	const cells = drawn.cells.length === 1 ? '1 cell' : `${drawn.cells.length} cells`;
-
-	return `${fieldName.value}: ${cells}${parts.length > 0 ? `. ${parts.join(', ')}` : ''}`;
-});
+const summary = computed(() => (drawing.value ? summaryOf(fieldName.value, drawing.value) : fieldName.value));
 
 // The box is drawn around cells, not around a notice.
 const boxed = computed(() => failure.value === null && (grid.value?.cells.length ?? 0) > 0);
@@ -346,13 +342,8 @@ let tips = 0;
 // it says.
 const tipText = computed(() => {
 	const cell = tip.value ? drawing.value?.byIndex.get(tip.value.index) : undefined;
-	if (!tip.value || !cell) return null;
-	if (tip.value.sizeOnly) return cell.size;
 
-	// An address says where it leads, behind an arrow which points out of the page.
-	const goes = cell.goes === null ? null : `\u2197 ${cell.goes}`;
-
-	return [cell.tip, cell.size, goes].filter((part) => part !== null).join(' \u00b7 ') || null;
+	return tip.value && cell ? tipOf(cell, tip.value.sizeOnly) : null;
 });
 
 function showTip(index: number, sizeOnly = false) {
@@ -663,8 +654,13 @@ function onVeilUp(event: PointerEvent) {
 	veilPress.fallback = window.setTimeout(onVeilDone, 350);
 }
 
+// A click on the veil ends the press on it which it belongs to. A click without such a press is that of a finger
+// which was lifted after a long press: it lands on the veil where the wheel was moved away from the finger to stay
+// in the window, and must not close the wheel which that press has just opened. A click without a pointer, as a
+// screen reader sends it, has no press, and closes the wheel.
 function onVeilClick(event: MouseEvent) {
-	if (!onWheel(event.target)) onVeilDone();
+	if (onWheel(event.target)) return;
+	if (veilPress !== null || event.detail === 0) onVeilDone();
 }
 
 function onVeilDone() {
@@ -1159,6 +1155,9 @@ function onKey(event: KeyboardEvent) {
 	void nextTick(() => stepTo(next));
 }
 
+// The focus is listened for on the frame and not on the drawing in it: an element of a drawing which listens for
+// the focus is one the Tab key stops on in Chromium, with the app's ring around the whole drawing and no key which
+// does anything there, before the cell and also where nothing can be done to a cell.
 function onFocusIn(event: FocusEvent) {
 	const index = indexOf(event.target);
 	if (index === null) return;
@@ -1281,8 +1280,10 @@ onBeforeUnmount(() => {
 //   shape, turn it off with `:focus-visible` in the selector.
 // - The wheel and the tooltip are moved to the end of the page (`Teleport`), since the frame, a drawer or a group
 //   would cut them off. The wheel is laid over everything by a veil: a click outside the wheel closes it and ends
-//   on the veil, so it does nothing to what lies under it. The wheel takes the look of the app's menus from their
-//   tokens. The tooltip is in the colours of the page turned round, as the app's own tooltips are, and no pointer
+//   on the veil, so it does nothing to what lies under it. The wheel is its round disc and no more: the drawing in
+//   it is a square, whose corners reach past the disc, so the drawing takes no pointer and only its choices and
+//   the button in the middle do, and a click on a corner is one beside the wheel. The wheel takes the look of the
+//   app's menus from their tokens. The tooltip is in the colours of the page turned round, as the app's own tooltips are, and no pointer
 //   meets it. Its arrow is a triangle of borders which points at the cell: `--sg-arrow` moves it back over the
 //   cell where the tooltip was moved to stay in the window. The arrow reaches a pixel into the tooltip: set edge
 //   to edge, the two leave a faint line between them wherever the tooltip stands between two pixels.
@@ -1324,6 +1325,8 @@ onBeforeUnmount(() => {
 					@pointermove="onHover"
 					@pointerleave="onLeave"
 					@contextmenu="onMenu"
+					@focusin="onFocusIn"
+					@focusout="onFocusOut"
 				>
 					<StatusCells
 						:uid="uid"
@@ -1342,8 +1345,6 @@ onBeforeUnmount(() => {
 						:label="live ? fieldName : summary"
 						@click="onClick"
 						@keydown="onKey"
-						@focusin="onFocusIn"
-						@focusout="onFocusOut"
 					/>
 				</div>
 
@@ -1591,11 +1592,13 @@ button.sg-key.sg-picked {
 .sg-wheel svg {
 	display: block;
 	overflow: visible;
+	pointer-events: none;
 }
 
 .sg-choice,
 .sg-hub {
 	cursor: pointer;
+	pointer-events: auto;
 }
 
 .sg-choice,

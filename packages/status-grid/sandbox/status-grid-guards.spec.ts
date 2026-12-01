@@ -490,7 +490,7 @@ test('with more choices than the wheel shows, the legend picks the brush, whatev
 	await key(page, 'crowd', 'Number 61').click();
 	await cell(page, 'crowd', 0).click();
 	await expect(key(page, 'crowd', 'Number 61')).toHaveText('Number 611');
-	await expect(crowd.locator('button.sg-key', { hasText: /^Number 1\d$/ }).first()).toBeVisible();
+	await expect(crowd.locator('button.sg-key', { hasText: /^Number 1\d$/ }).first()).toHaveText('Number 10');
 
 	// With a brush, a right click puts it away as it does anywhere.
 	await cell(page, 'crowd', 1).click({ button: 'right' });
@@ -758,7 +758,7 @@ async function shareOf(page: Page, name: string, index: number): Promise<number 
 test('a state takes its scale, its locks and its link from its row, and a value changes one thing of it and keeps the rest', async ({ page }) => {
 	await open(page);
 
-	const opened = await page.evaluate(() => {
+	await page.evaluate(() => {
 		const asked: unknown[] = [];
 		(window as unknown as { asked: unknown[] }).asked = asked;
 		window.open = (address?: string | URL) => {
@@ -766,7 +766,6 @@ test('a state takes its scale, its locks and its link from its row, and a value 
 			return null;
 		};
 	});
-	void opened;
 
 	// The row gives the cell half its size and a link. The second state starts from the first, with a colour and
 	// a label of its own, and the value changes that label alone.
@@ -994,7 +993,7 @@ test('in a page which is read from right to left the rows run from the right, an
 	await open(page);
 
 	const lefts = () =>
-		field(page, 'press').evaluate((root) => [...root.querySelectorAll('.sg-cell')].map((cell) => Math.round(cell.getBoundingClientRect().left)));
+		field(page, 'press').evaluate((root) => Array.from(root.querySelectorAll('.sg-cell'), (cell) => Math.round(cell.getBoundingClientRect().left)));
 	const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-index') ?? null);
 
 	const before = await lefts();
@@ -1061,30 +1060,119 @@ test('a field with nothing to draw says "No cells": without a value and a number
 	}
 });
 
-test('a press on the wheel between its choices leaves the keys with the wheel', async ({ page }) => {
+/**
+ * A point on the disc of the open wheel which is on none of its choices: near its rim, at the first angle where
+ * nothing but the disc is there.
+ */
+async function bare(page: Page) {
+	return page.locator('.sg-wheel').evaluate((disc) => {
+		const box = disc.getBoundingClientRect();
+		const radius = box.width / 2;
+
+		for (let turn = 0; turn < 72; turn++) {
+			const x = box.left + radius + Math.cos((turn * Math.PI) / 36) * (radius - 4);
+			const y = box.top + radius + Math.sin((turn * Math.PI) / 36) * (radius - 4);
+			if (document.elementFromPoint(x, y) === disc) return { x, y };
+		}
+
+		throw new Error('every point near the rim of the wheel is on a choice');
+	});
+}
+
+test('a press on the wheel between its choices leaves the keys with the wheel, and one on a corner of its square is beside it', async ({ page }) => {
 	await open(page);
 
 	await cell(page, 'press', 0).click({ button: 'right' });
 	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
 
-	// A corner of the wheel's square is on the wheel and on none of its choices.
-	const box = (await wheel(page).boundingBox())!;
-	const corner = { x: box.x + 3, y: box.y + 3 };
-	const hit = await page.evaluate(({ x, y }) => {
-		const under = document.elementFromPoint(x, y);
-		return { wheel: under?.closest('.sg-wheel') != null, choice: under?.closest('[data-choice]') != null };
-	}, corner);
-	expect(hit).toEqual({ wheel: true, choice: false });
+	// On the disc and on none of its choices.
+	const spot = await bare(page);
 
-	await page.mouse.click(corner.x, corner.y);
+	await page.mouse.click(spot.x, spot.y);
 	await expect(wheel(page)).toBeVisible();
 	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
 
 	// The arrows still go round, and Escape still closes the wheel and hands the focus back to the cells.
 	await page.keyboard.press('ArrowRight');
 	await expect(wheel(page).getByRole('menuitemradio', { name: 'Healthy' })).toBeFocused();
-	await page.mouse.click(corner.x, corner.y);
+	await page.mouse.click(spot.x, spot.y);
 	await page.keyboard.press('Escape');
 	await expect(wheel(page)).toBeHidden();
 	await expect(cell(page, 'press', 0)).toBeFocused();
+
+	// The wheel is round: a corner of the square around it is past its rim, and a click there is a click beside the
+	// wheel, which closes it.
+	await cell(page, 'press', 0).click({ button: 'right' });
+	await expect(wheel(page)).toBeVisible();
+
+	const box = (await page.locator('.sg-wheel').boundingBox())!;
+	const corner = { x: box.x + 4, y: box.y + 4 };
+	expect(Math.hypot(box.width / 2 - 4, box.height / 2 - 4), 'the corner is past the rim').toBeGreaterThan(box.width / 2);
+
+	await page.mouse.click(corner.x, corner.y);
+	await expect(wheel(page)).toBeHidden();
+	await expect(page.locator('.sg-veil')).toHaveCount(0);
+});
+
+test('the tooltip stands below a cell near the top of the window, and is moved in from the side of the window with its arrow still on the cell', async ({
+	page,
+}) => {
+	await open(page);
+
+	const tip = page.locator('.sg-tip');
+	const middleOf = async (name: string, index: number) => {
+		const box = (await cell(page, name, index).boundingBox())!;
+		return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.y, bottom: box.y + box.height };
+	};
+
+	// A cell at the very top of the window lies under the bar of the app, where no pointer of a test can get to it:
+	// the cell is told of the pointer itself.
+	await cell(page, 'tall', 20).evaluate((target) => {
+		target.scrollIntoView({ block: 'start' });
+
+		// And a little further, by what scrolls the form: the cell is then cut by the top of the window.
+		for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+			if (parent.scrollTop > 0) {
+				parent.scrollTop += 24;
+				break;
+			}
+		}
+	});
+	const high = await middleOf('tall', 20);
+	expect(high.top, 'the cell is near the top of the window').toBeLessThan(48);
+
+	await cell(page, 'tall', 20).dispatchEvent('pointermove', { pointerType: 'mouse', clientX: high.x, clientY: high.y, bubbles: true });
+	await expect(tip).toHaveText('Healthy');
+	await expect(tip).toHaveClass(/sg-below/);
+	expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(high.bottom);
+
+	// One further down has its tooltip above it, as everywhere.
+	await middle(page, 'tall', 30);
+	await expect(tip).not.toHaveClass(/sg-below/);
+	const low = await middleOf('tall', 30);
+	const above = (await tip.boundingBox())!;
+	expect(above.y + above.height).toBeLessThanOrEqual(low.top);
+
+	// In a narrow window the form begins at the left edge of the window. The first cell of a row is then nearer to
+	// that edge than half its tooltip is wide, where the tooltip is a long one: it is moved in, and its arrow moved
+	// back as far, so it still points at the middle of the cell.
+	await page.setViewportSize({ width: 800, height: 700 });
+	await page.mouse.move(700, 400);
+	await expect(tip).toHaveCount(0);
+
+	// The pointer is put on the cell, which may scroll the form and so take the tooltip away, and then once more.
+	const at = await middle(page, 'rows', 0);
+	await page.mouse.move(700, 400);
+	await page.mouse.move(at.x, at.y);
+	await expect(tip).toContainText('Held');
+
+	await expect(async () => {
+		const bubble = (await tip.boundingBox())!;
+		const arrow = Number.parseFloat(await tip.evaluate((element) => getComputedStyle(element).getPropertyValue('--sg-arrow')));
+
+		expect(bubble.width / 2, 'the tooltip is wider than the cell is far from the edge').toBeGreaterThan(at.x - 8);
+		expect(bubble.x).toBeGreaterThanOrEqual(8 - 0.5);
+		expect(arrow).toBeLessThan(0);
+		expect(Math.abs(bubble.x + bubble.width / 2 + arrow - at.x)).toBeLessThanOrEqual(1);
+	}).toPass();
 });

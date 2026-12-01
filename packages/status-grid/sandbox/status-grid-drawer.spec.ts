@@ -88,11 +88,30 @@ async function trapped(page: Page) {
 	await cell(page, 0).focus();
 
 	return page.evaluate(() => {
-		const outside = [...document.querySelectorAll<HTMLElement>('a[href]')].find((link) => !link.closest('#dialog-outlet'));
+		const outside = Array.from(document.querySelectorAll<HTMLElement>('a[href]')).find((link) => !link.closest('#dialog-outlet'));
 		if (!outside) throw new Error('the page has no link outside the drawer');
 
 		outside.focus();
 		return document.querySelector('#dialog-outlet')?.contains(document.activeElement) ?? false;
+	});
+}
+
+/**
+ * A point on the disc of the open wheel which is on none of its choices: near its rim, at the first angle where
+ * nothing but the disc is there.
+ */
+async function bare(page: Page) {
+	return page.locator('.sg-wheel').evaluate((disc) => {
+		const box = disc.getBoundingClientRect();
+		const radius = box.width / 2;
+
+		for (let turn = 0; turn < 72; turn++) {
+			const x = box.left + radius + Math.cos((turn * Math.PI) / 36) * (radius - 4);
+			const y = box.top + radius + Math.sin((turn * Math.PI) / 36) * (radius - 4);
+			if (document.elementFromPoint(x, y) === disc) return { x, y };
+		}
+
+		throw new Error('every point near the rim of the wheel is on a choice');
 	});
 }
 
@@ -138,8 +157,8 @@ test('in a drawer the wheel takes the keys, Escape closes the wheel alone, and t
 	await expect(wheel(page).getByRole('menuitemradio', { name: 'Degraded' })).toBeFocused();
 
 	// A press on the wheel beside its choices takes the focus nowhere: Escape is still the wheel's, not the drawer's.
-	const box = (await wheel(page).boundingBox())!;
-	await page.mouse.click(box.x + 3, box.y + 3);
+	const spot = await bare(page);
+	await page.mouse.click(spot.x, spot.y);
 	await expect(wheel(page).getByRole('menuitemradio', { name: 'Degraded' })).toBeFocused();
 
 	await page.keyboard.press('Escape');

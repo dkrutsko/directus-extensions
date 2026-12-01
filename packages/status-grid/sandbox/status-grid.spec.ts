@@ -143,6 +143,10 @@ test.beforeAll(async ({ api }) => {
 	).id;
 });
 
+test.afterAll(async ({ api }) => {
+	await api.drop(COLLECTION);
+});
+
 // Opens the item and waits until the form has come to rest: a wheel and a tooltip go when the page scrolls, as it
 // does while a form which has just opened is still laid out.
 async function open(page: Page) {
@@ -284,6 +288,98 @@ test('the keys of the wheel pick the state they are on, also after the pointer h
 	await expect(state('Down')).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(key(page, 'cells', 'Down')).toHaveClass(/sg-picked/);
+});
+
+test('the Tab key goes from what is before a field to its first cell and stops on nothing between, and a reading is no stop at all', async ({ page, api }) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { columns: 2, cells: ['ok', 'ok', 'ok', 'ok'] } });
+	await open(page);
+
+	// What has the focus: the cell by its number, the field it is in, or what else it is.
+	const focused = () =>
+		page.evaluate(() => {
+			const element = document.activeElement;
+			const grid = element?.closest('.status-grid') ?? null;
+
+			return {
+				tag: element?.tagName.toLowerCase() ?? null,
+				cell: element?.getAttribute('data-index') ?? null,
+				field: grid?.closest('.field')?.getAttribute('data-field') ?? null,
+			};
+		});
+
+	// Back from the first cell with Shift and Tab: the focus leaves the status grid in one step, and does not stop
+	// on the drawing the cells are in. Tab again, and it is on the cell, with its ring and its tooltip.
+	await cell(page, 'cells', 0).focus();
+	await page.keyboard.press('Shift+Tab');
+	expect(await focused()).toMatchObject({ field: null });
+	expect((await focused()).tag).not.toBe('svg');
+
+	await page.keyboard.press('Tab');
+	expect(await focused()).toEqual({ tag: 'use', cell: '0', field: 'cells' });
+	await expect(field(page, 'cells').locator('.sg-ring')).toBeVisible();
+	await expect(page.locator('.sg-tip')).toHaveText('Healthy');
+
+	// On through the legend and out of the field: the cells are one stop, whatever their number.
+	await page.keyboard.press('Tab');
+	expect(await focused()).toMatchObject({ tag: 'button', field: 'cells' });
+
+	// A field which is a reading has nothing the Tab key stops on: from the last button of the field before it, the
+	// keys pass its picture and the pictures after it.
+	await field(page, 'kept').locator('button.sg-key').last().focus();
+	const stops: Awaited<ReturnType<typeof focused>>[] = [];
+
+	for (let count = 0; count < 8; count++) {
+		await page.keyboard.press('Tab');
+		stops.push(await focused());
+	}
+
+	expect(stops.filter((stop) => stop.tag === 'svg' || stop.tag === 'use')).toEqual([]);
+	expect(stops.filter((stop) => stop.field === 'fixed' || stop.field === 'based')).toEqual([]);
+});
+
+test('in the wheel Home and End jump to the first and the last state, and Tab, a window which loses the focus and a right click beside it close it', async ({
+	page,
+	api,
+}) => {
+	await api.patch(`/items/${COLLECTION}/${id}`, { cells: { columns: 2, cells: ['ok', 'ok', 'ok', 'ok'] } });
+	await open(page);
+
+	const state = (name: string) => wheel(page).getByRole('menuitemradio', { name });
+	const first = cell(page, 'cells', 0);
+
+	await first.focus();
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(wheel(page).getByRole('menuitem', { name: 'No brush' })).toBeFocused();
+	await page.keyboard.press('End');
+	await expect(state('Down')).toBeFocused();
+	await page.keyboard.press('Home');
+	await expect(state('Healthy')).toBeFocused();
+
+	// Tab closes the wheel and picks nothing: the focus is back on the cell, and has not gone on from there.
+	await page.keyboard.press('Tab');
+	await expect(wheel(page)).toBeHidden();
+	await expect(first).toBeFocused();
+	await expect(field(page, 'cells').locator('.sg-picked')).toHaveCount(0);
+
+	// So does the window when it loses the focus, as when another window is brought to the front.
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(wheel(page)).toBeVisible();
+	await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+	await expect(wheel(page)).toBeHidden();
+	await expect(page.locator('.sg-veil')).toHaveCount(0);
+
+	// With a brush, a right click on the cells beside the open wheel closes it and puts the brush away, as a right
+	// click does without a wheel. It opens no new one.
+	await key(page, 'cells', 'Down').click();
+	await first.focus();
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(state('Down')).toBeFocused();
+
+	const frame = (await field(page, 'cells').locator('.sg-frame').boundingBox())!;
+	await page.mouse.click(frame.x + 400, frame.y + 12, { button: 'right' });
+	await expect(wheel(page)).toBeHidden();
+	await expect(page.locator('.sg-veil')).toHaveCount(0);
+	await expect(field(page, 'cells').locator('.sg-picked')).toHaveCount(0);
 });
 
 test('an empty field draws the cells of its options, and the first cell which is painted stores them', async ({ page, api }) => {
@@ -522,7 +618,7 @@ test('a drag resizes a cell where the option is on, the keys do too, and with a 
 	// The place of a smaller cell still takes the pointer: a second drag from its middle, up, makes it larger.
 	await pull(1, 0, -20, 2);
 
-	// The plus and the minus key resize the cell which has the focus, by a tenth.
+	// Page Up and Page Down resize the cell which has the focus, by ten steps, which is a tenth here.
 	await cell(page, 'sizes', 0).focus();
 	await page.keyboard.press('PageUp');
 	await page.keyboard.press('PageDown');
@@ -620,13 +716,13 @@ test('a press which does not move changes nothing to look at', async ({ page, ap
 			target.evaluate((element) => {
 				const style = getComputedStyle(element);
 				const box = getComputedStyle(element.closest('.status-grid')!);
-				const tips = [...document.querySelectorAll('.sg-tip')].map((tip) => tip.textContent);
+				const tips = Array.from(document.querySelectorAll('.sg-tip'), (tip) => tip.textContent);
 				return { opacity: style.opacity, cursor: style.cursor, border: box.borderTopColor, tips };
 			});
 
-		// The pointer on the cell: the cell is lit, and the box has had the time to take the colour of its hover.
+		// The pointer on the cell: the cell is lit, and the box has taken the colour of its hover, which it fades to.
 		await middle(page, name, 0);
-		await page.waitForTimeout(300);
+		await field(page, name).evaluate((box) => Promise.all(box.getAnimations().map((animation) => animation.finished)));
 		const before = await look();
 		expect(before.opacity).toBe('0.7');
 		expect(before.cursor).toBe(name === 'sized' ? 'nesw-resize' : 'auto');

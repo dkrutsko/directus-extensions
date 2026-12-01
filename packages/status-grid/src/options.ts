@@ -9,6 +9,7 @@ import {
 	DEFAULT_SUFFIX,
 	MAX_CELLS,
 	MAX_COLUMNS,
+	MAX_SHARED,
 	MAX_SHARED_DEPTH,
 	PATTERNS,
 	TURNABLE,
@@ -137,6 +138,10 @@ export function readStates(value: unknown): Preset[] {
 		const name = nameOf(row['name']);
 		if (name === null || seen.has(name)) continue;
 		seen.add(name);
+
+		// One row more than a field can have shared cells is enough for every value to be refused with the notice
+		// which says so. The rows after it change nothing, and are not walked.
+		if (presets.length > MAX_SHARED) break;
 
 		const cell: Record<string, unknown> = {};
 		const kind: Pattern = oneOf(pattern, PATTERNS, 'solid');

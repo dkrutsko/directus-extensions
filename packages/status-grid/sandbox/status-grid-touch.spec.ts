@@ -193,3 +193,87 @@ test('a finger shows no tooltip on a cell, and the size while it resizes one', a
 		await touch.close();
 	}
 });
+
+test('a long press of a finger at the bottom of the window, where the wheel opens away from the finger, leaves the wheel open as well', async ({ browser }) => {
+	const touch = await withTouch(browser);
+	const { page, finger } = touch;
+
+	try {
+		// The window ends just under the cells of the second field, so the wheel has no room around the finger and
+		// is moved up.
+		const box = (await cell(page, 'sizes', 2).boundingBox())!;
+		await page.setViewportSize({ width: 1440, height: Math.round(box.y + box.height + 6) });
+
+		const at = await middle(cell(page, 'sizes', 2));
+		await finger.down(at);
+		await expect(wheel(page)).toBeVisible();
+
+		const disc = (await page.locator('.sg-wheel').boundingBox())!;
+		expect(disc.y + disc.height, 'the wheel ends above the finger').toBeLessThan(at.y);
+
+		// The click of the finger which is lifted lands beside the wheel, and is not a click beside it.
+		await finger.up();
+		await page.waitForTimeout(500);
+		await expect(wheel(page)).toBeVisible();
+
+		await finger.tap(await middle(wheel(page).getByRole('menuitemradio', { name: 'Degraded' })));
+		await expect(wheel(page)).toBeHidden();
+		await expect(picked(page, 'sizes')).toHaveText('Degraded0');
+
+		// A tap beside an open wheel still closes it, and picks nothing.
+		await finger.down(at);
+		await expect(wheel(page)).toBeVisible();
+		await finger.up();
+		await page.waitForTimeout(500);
+		await finger.tap({ x: 20, y: 20 });
+		await expect(wheel(page)).toBeHidden();
+		await expect(page.locator('.sg-veil')).toHaveCount(0);
+		await expect(picked(page, 'sizes')).toHaveText('Degraded0');
+
+		expect(touch.errors, 'errors logged or thrown by the page with the touch screen').toEqual([]);
+	} finally {
+		await touch.close();
+	}
+});
+
+test('with a brush a finger which drags paints the cells it crosses, and the cells take the drag from the page only while they have a use for it', async ({
+	browser,
+}) => {
+	const touch = await withTouch(browser);
+	const { page, finger } = touch;
+
+	try {
+		const taken = (name: string) =>
+			field(page, name)
+				.locator('.sg-frame')
+				.evaluate((frame) => getComputedStyle(frame).touchAction);
+
+		// Without a brush and without sizes to change, a drag over the cells is the page's, which scrolls by it:
+		// it paints nothing. Where cells can be resized, the drag is theirs.
+		expect(await taken('paint')).toBe('auto');
+		expect(await taken('sizes')).toBe('none');
+
+		const from = await middle(cell(page, 'paint', 1));
+		const to = await middle(cell(page, 'paint', 5));
+		const drag = async () => {
+			await finger.down(from);
+			for (let step = 1; step <= 12; step++) await finger.move({ x: from.x + ((to.x - from.x) * step) / 12, y: from.y });
+			await finger.up();
+		};
+
+		await drag();
+		await expect(legend(page, 'paint')).toHaveText(['Healthy8', 'Degraded0', 'Down0']);
+
+		// With a brush the drag is the cells': every cell from the first to the last is painted.
+		await finger.tap(await middle(field(page, 'paint').locator('button.sg-key', { hasText: 'Down' })));
+		await expect(picked(page, 'paint')).toHaveText('Down0');
+		expect(await taken('paint')).toBe('none');
+
+		await drag();
+		await expect(legend(page, 'paint')).toHaveText(['Healthy3', 'Degraded0', 'Down5']);
+
+		expect(touch.errors, 'errors logged or thrown by the page with the touch screen').toEqual([]);
+	} finally {
+		await touch.close();
+	}
+});

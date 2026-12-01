@@ -815,6 +815,15 @@ export function dragged(
 }
 
 /**
+ * The number which is written for a step, counted from the minimum of the field: with no more decimals than the
+ * step and the minimum have between them. `onStep` writes it and `stepped` knows a scale by it, so the two agree
+ * on which numbers are on a step.
+ */
+function stepAt(index: number, min: number, step: number): number {
+	return Number((min + index * step).toFixed(Math.max(decimalsOf(step), decimalsOf(min))));
+}
+
+/**
  * The scale `count` steps up from `scale`, or down for a negative count, before it is held to any limit. A key
  * counts from the step the scale is on, and a scale between two steps goes to the next one, not past it.
  *
@@ -826,12 +835,16 @@ export function dragged(
 export function stepped(scale: number, count: number, min: number, step: number): number {
 	const at = (scale - min) / step;
 	const near = Math.round(at);
-	const written = Number((min + near * step).toFixed(Math.max(decimalsOf(step), decimalsOf(min))));
+	const written = stepAt(near, min, step);
+
+	// A limit is written as it is, with the dust a sum has left in it: one which is the sum the step is rounded
+	// from, or anything between the two, is on that step as well.
+	const on = Math.abs(scale - written) <= Math.abs(min + near * step - written) || Math.abs(at - near) <= 1e-9;
 
 	let from = near;
 
 	// Between two steps: from the one behind it for a count up, and from the one ahead of it for a count down.
-	if (written !== scale && Math.abs(at - near) > 1e-9) {
+	if (!on) {
 		if (count > 0) from = scale > written ? near : near - 1;
 		else from = scale > written ? near + 1 : near;
 	}
@@ -849,7 +862,8 @@ export function stepped(scale: number, count: number, min: number, step: number)
  */
 function onStep(scale: number, min: number, step: number, least: number, most: number): number {
 	const asked = within(scale, least, most);
-	const snapped = min + Math.round((asked - min) / step) * step;
+	const index = Math.round((asked - min) / step);
+	const snapped = min + index * step;
 
 	let nearest = snapped >= least && snapped <= most ? snapped : snapped < least ? least : most;
 	if (Math.abs(asked - least) < Math.abs(asked - nearest)) nearest = least;
@@ -859,7 +873,7 @@ function onStep(scale: number, min: number, step: number, least: number, most: n
 	// beside itself, and so outside the limits it is one of.
 	if (nearest === least || nearest === most) return nearest;
 
-	return within(Number(nearest.toFixed(Math.max(decimalsOf(step), decimalsOf(min)))), least, most);
+	return within(stepAt(index, min, step), least, most);
 }
 
 /**

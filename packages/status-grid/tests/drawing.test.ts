@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { drawer, shapesOf } from '../src/drawing';
+import { drawer, once, shapesOf, summaryOf, tipOf } from '../src/drawing';
 import type { Drawing, Look } from '../src/drawing';
 import { assigned, read, scaled } from '../src/grid';
 import type { Preset, StatusGrid } from '../src/grid';
@@ -298,6 +298,78 @@ describe('the link of a cell', () => {
 		expect(moved.cells[0]).not.toBe(before.cells[0]);
 		expect(moved.cells[0]?.link).toEqual({ collection: 'disks', id: '5' });
 		expect(moved.cells[1]).toBe(before.cells[1]);
+	});
+});
+
+describe('once', () => {
+	test('a collection is asked about once in a draw, however many cells link to it, and again in the next draw', () => {
+		const asked: string[] = [];
+		const look: Look = {
+			...LOOK,
+			readable: (collection) => {
+				asked.push(collection);
+				return collection !== 'hidden';
+			},
+		};
+
+		const cells = Array.from({ length: 300 }, (_, index) => ({
+			use: 'ok',
+			link: { collection: ['disks', 'racks', 'hidden'][index % 3], id: String(index) },
+		}));
+		const draw = field(look);
+		const drawn = draw({ cells });
+
+		expect(asked.sort()).toEqual(['disks', 'hidden', 'racks']);
+		expect(drawn.cells.filter((cell) => cell.link !== null)).toHaveLength(200);
+
+		// The answer is not kept from one draw to the next: what a user may read can change.
+		draw({ cells: cells.slice(0, 3) });
+		expect(asked).toHaveLength(6);
+	});
+
+	test('keeps an answer of no as well as one of yes', () => {
+		let count = 0;
+		const ask = once((collection) => {
+			count++;
+			return collection === 'disks';
+		});
+
+		expect([ask('disks'), ask('racks'), ask('disks'), ask('racks')]).toEqual([true, false, true, false]);
+		expect(count).toBe(2);
+	});
+});
+
+describe('summaryOf', () => {
+	test('says the name of the field, how many cells there are and how many are in each state which has any', () => {
+		expect(summaryOf('Disks', field()({ cells: ['ok', 'ok', null, 'down'] }))).toBe('Disks: 3 cells. 2 Healthy, 1 Down');
+		expect(summaryOf('Disks', field()({ cells: ['warn'] }))).toBe('Disks: 1 cell. 1 Degraded');
+	});
+
+	test('a cell without a state is counted among the cells and in no state', () => {
+		expect(summaryOf('Disks', field()({ cells: [{ color: '#6644FF' }, { color: '#6644FF' }] }))).toBe('Disks: 2 cells');
+	});
+});
+
+describe('tipOf', () => {
+	const cellOf = (input: unknown, look = LOOK) => {
+		const [cell] = field(look)({ cells: [input] }).cells;
+		if (!cell) throw new Error('no cell was drawn');
+		return cell;
+	};
+
+	test('joins the text of a cell, its size and where its address leads, as far as it has them', () => {
+		const sized: Look = { ...LOOK, resize: true };
+
+		expect(tipOf(cellOf('ok'), false)).toBe('Healthy');
+		expect(tipOf(cellOf({ use: 'ok', scale: 52 }, sized), false)).toBe('Healthy \u00b7 52%');
+		expect(tipOf(cellOf({ use: 'down', link: 'https://status.example.com/disks/4' }), false)).toBe('Down \u00b7 \u2197 status.example.com');
+		expect(tipOf(cellOf({ color: '#6644FF', scale: 52 }, sized), false)).toBe('52%');
+		expect(tipOf(cellOf({ color: '#6644FF' }), false)).toBeNull();
+	});
+
+	test('says the size alone while a cell is resized, and nothing where sizes say nothing', () => {
+		expect(tipOf(cellOf({ use: 'ok', scale: 52 }, { ...LOOK, resize: true }), true)).toBe('52%');
+		expect(tipOf(cellOf('ok'), true)).toBeNull();
 	});
 });
 

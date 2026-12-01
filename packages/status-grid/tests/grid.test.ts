@@ -1224,6 +1224,25 @@ describe('stepped', () => {
 		expect(stepped(1000000.035, -1, 1000000, 0.01)).toBeCloseTo(1000000.03, 6);
 	});
 
+	test('a limit which holds the dust of a sum is on its step: the key leaves it for the next step', () => {
+		// What a writer gets who adds a tenth to the minimum: a number beside the one which is written for that step.
+		const min = 123456.789;
+		const limit = min + 0.1;
+		expect(limit).not.toBe(123456.889);
+
+		const input = value([{ color: '#2ECDA7', maxScale: limit }]);
+		const grid = drawn(input, [], 0, { min, max: min + 1 });
+		expect(grid.cells[0]?.scale).toBe(limit);
+
+		const down = scaled(input, grid, 0, stepped(limit, -1, min, 0.001), 0.001);
+		expect(down).toEqual(value([{ color: '#2ECDA7', maxScale: limit, scale: 123456.888 }]));
+
+		// The same number between two limits, where it is no limit itself, goes to its step first: that is one press
+		// which only takes the dust away.
+		expect(stepped(limit, -1, min, 0.001)).toBeCloseTo(123456.888, 6);
+		expect(stepped(limit, 1, min, 0.001)).toBeCloseTo(123456.89, 6);
+	});
+
 	test('every step of a range is reached by one key from the step before it, up and down again, however large the minimum', () => {
 		const ranges: [number, number, number][] = [
 			[0, 1, 0.01],

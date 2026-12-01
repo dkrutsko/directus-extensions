@@ -367,6 +367,15 @@ describe('readStates', () => {
 		expect(viaRows).toEqual(written);
 	});
 
+	test('reads one row more than a field can have shared cells and no further: every value is refused, with the notice of that limit', () => {
+		const rows = Array.from({ length: 5000 }, (_, index) => ({ name: `n${index}`, use: `n${index + 1}` }));
+		const states = readStates(rows);
+
+		expect(states).toHaveLength(501);
+		expect(read(null, states, 4)).toEqual({ ok: false, message: 'There can be 500 shared cells at most.' });
+		expect(read({ cells: [] }, readStates(rows.slice(0, 500))).ok).toBe(true);
+	});
+
 	test('takes a name without the spaces around it, so that a space typed by mistake does not make another state', () => {
 		const states = readStates([
 			{ name: ' ok ', color: '#2ECDA7' },
