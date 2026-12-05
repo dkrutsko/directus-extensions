@@ -242,7 +242,14 @@ describe('the link of a cell', () => {
 			],
 		});
 
-		expect(drawn.cells.map((cell) => cell.goes)).toEqual(['status.example.com', 'slack://channel', 'mailto:', '/admin/content/disks/4', null, null]);
+		expect(drawn.cells.map((cell) => cell.goes)).toEqual([
+			'status.example.com',
+			'slack://channel',
+			'mailto:oncall@example.com',
+			'/admin/content/disks/4',
+			null,
+			null,
+		]);
 	});
 
 	test('an address is read as the browser reads it on a page of that scheme', () => {

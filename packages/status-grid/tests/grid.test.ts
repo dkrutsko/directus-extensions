@@ -782,8 +782,12 @@ describe('destination', () => {
 			['https://status.example.com/disks/4?tab=health', 'status.example.com'],
 			['http://localhost:8055/admin', 'localhost:8055'],
 			['slack://channel?team=T1&id=C1', 'slack://channel'],
-			['mailto:oncall@example.com', 'mailto:'],
-			['tel:+15550100', 'tel:'],
+			['mailto:oncall@example.com', 'mailto:oncall@example.com'],
+			['mailto:oncall@example.com?subject=Down', 'mailto:oncall@example.com'],
+			['tel:+15550100', 'tel:+15550100'],
+			['MAILTO:j\u00fcrgen@example.com', 'mailto:j\u00fcrgen@example.com'],
+			['notes:///inbox/4#top', 'notes:///inbox/4'],
+			['slack:', 'slack:'],
 			['/admin/content/disks/4', '/admin/content/disks/4'],
 			['disks/4', 'disks/4'],
 		];
@@ -814,6 +818,17 @@ describe('destination', () => {
 		expect(destination(`https://${'a'.repeat(1900)}.example.com/`)).toBe(`...${'a'.repeat(45)}.example.com`);
 		expect(destination(`https://${'a'.repeat(48)}.example.com/`)).toBe(`${'a'.repeat(48)}.example.com`);
 		expect(destination(`https://${'a'.repeat(1900)}.example.com:8055/`).endsWith('.example.com:8055')).toBe(true);
+	});
+
+	test('what follows a scheme with no host is cut at its end, and cannot turn the text around', () => {
+		const long = destination(`mailto:${'a'.repeat(1900)}@example.com`);
+		expect(long).toBe(`mailto:${'a'.repeat(50)}...`);
+		expect(long).toHaveLength(60);
+
+		// A mark which turns the direction of the text around is taken out, written as it is or in percent signs.
+		expect(destination('mailto:a\u202eb@example.com')).toBe('mailto:ab@example.com');
+		expect(destination('mailto:a%E2%80%AEb@example.com')).toBe('mailto:ab@example.com');
+		expect(destination('mailto:a%ZZb@example.com')).toBe('mailto:a%ZZb@example.com');
 	});
 
 	test('a long scheme is cut at its end, and the host after it at its start', () => {

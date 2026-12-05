@@ -321,9 +321,11 @@ function endOf(host: string, most: number): string {
 
 /**
  * Where an address leads, in a few words, for the tooltip: the host of a page, the path of a page of the Data
- * Studio itself, and the scheme of anything else, with its host where it has one. Nobody sees the address of a
- * cell before clicking it otherwise. Whatever it says is short, since a host and a scheme can be as long as an
- * address can, and says with three dots where it was cut: a path and a scheme at their end, a host at its start.
+ * Studio itself, and the scheme of anything else, with its host where it has one and with what follows the scheme
+ * where it has none: whom a letter or a call goes to (`mailto:oncall@example.com`, `tel:+15550100`), without what
+ * follows a question mark. Nobody sees the address of a cell before clicking it otherwise. Whatever it says is
+ * short, since a host and a scheme can be as long as an address can, and says with three dots where it was cut: a
+ * path and a scheme at their end, a host at its start.
  *
  * `protocol` is that of the page the cell is on, `http:` or `https:`. A browser reads an address which names that
  * scheme and no host after two slashes (`https:reports/4`) as one of the page it is on, and with the other scheme
@@ -342,9 +344,25 @@ export function destination(address: string, protocol = 'https:'): string {
 
 		const scheme = startOf(url.protocol, MAX_SCHEME);
 
-		return url.host === '' ? scheme : `${scheme}//${endOf(url.host, MAX_DESTINATION - scheme.length - 2)}`;
+		if (url.host !== '') return `${scheme}//${endOf(url.host, MAX_DESTINATION - scheme.length - 2)}`;
+
+		// A scheme which was cut says nothing more: what would follow its three dots reads as if it were part of it.
+		if (scheme !== url.protocol) return scheme;
+
+		const slashes = url.href.startsWith(`${url.protocol}//`) ? '//' : '';
+
+		return startOf(`${scheme}${slashes}${written(url.pathname)}`, MAX_DESTINATION);
 	} catch {
 		return '';
+	}
+}
+
+/** A path as it was written, where the browser has put a letter which is not Latin into percent signs. */
+function written(path: string): string {
+	try {
+		return decodeURI(path);
+	} catch {
+		return path;
 	}
 }
 
