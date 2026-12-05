@@ -72,8 +72,30 @@ test.beforeAll(async ({ api }) => {
 		]),
 	});
 
-	await makeCollection(api, COLLECTION, [sheet('table'), sheet('scrolling', SCROLLING)]);
-	id = await makeItem(api, COLLECTION, { title: 'links', table, scrolling });
+	// Links which are addresses: a page of the sandbox itself, an app, a mail, a part of a cell, and an item beside them.
+	const addresses = wrap({
+		columns: [cell('Kind'), cell('Docs', { link: '/server/ping' })],
+		rows: [
+			[cell('A page', { link: '/server/ping' }), cell('Chat', { link: 'slack://channel?team=T1&id=C1' })],
+			[cell('A mail', { link: 'mailto:oncall@example.com' }), cell([{ text: 'A part', link: '/server/health' }, 'beside text'])],
+			[cell('An item', to(PEOPLE, priya)), { icon: 'open_in_new', link: '/server/ping' }],
+		],
+	});
+
+	const script = wrap({ columns: [cell('Run', { link: 'javascript:alert(1)' })], rows: [] });
+
+	// Items of a system collection: a user by its key, and two whose id is a path to another place.
+	const user = (await api.get<{ id: string }>('/users/me')).id;
+	const system = wrap({
+		columns: [cell('Who'), cell('Elsewhere')],
+		rows: [
+			[cell('The administrator', to('directus_users', user)), cell('A path', to('directus_users', '../server/ping?probe=1'))],
+			[cell('Written another way', to('directus_users', '%2e%2e/server/ping')), cell('A key', to('directus_users', user))],
+		],
+	});
+
+	await makeCollection(api, COLLECTION, [sheet('table'), sheet('scrolling', SCROLLING), sheet('addresses'), sheet('script'), sheet('system')]);
+	id = await makeItem(api, COLLECTION, { title: 'links', table, scrolling, addresses, script, system });
 
 	reader = await makeReader(api, 'links', [COLLECTION, PEOPLE]);
 });
@@ -119,6 +141,67 @@ test('a user who may not read a collection gets its links as plain text', async 
 		expect(session.errors).toEqual([]);
 	} finally {
 		await session.close();
+	}
+});
+
+/**
+ * Counts the drawers which slide in from here on. The app marks a drawer with a class while it does, and one which
+ * is put on the page already open never has it: it is simply there.
+ */
+async function countSlides(page: Page) {
+	await page.evaluate(() => {
+		const seen = new WeakSet<Element>();
+		const counter = window as unknown as { slides: number };
+		counter.slides = 0;
+
+		const look = (node: Node) => {
+			if (!(node instanceof Element) || seen.has(node) || !node.classList.contains('dialog-enter-active')) return;
+			seen.add(node);
+			counter.slides++;
+		};
+
+		new MutationObserver((records) => {
+			for (const record of records) {
+				look(record.target);
+				record.addedNodes.forEach(look);
+			}
+		}).observe(document.getElementById('dialog-outlet')!, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+	});
+
+	return () => page.evaluate(() => (window as unknown as { slides: number }).slides);
+}
+
+test('an item of a system collection is linked by its key, and never by an id which is a path to another place', async ({ page }) => {
+	const asked: string[] = [];
+	page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+
+	await openTable(page, COLLECTION, id);
+	const root = await tableOf(page, 'system');
+
+	// The two ids which are paths are text like any other, and nothing is asked of the place they name.
+	await expect(root.locator('.jt-link')).toHaveText(['The administrator', 'A key']);
+	await expect(root.locator('tbody tr').nth(0).locator('td')).toHaveText('A path');
+	await expect(root.locator('tbody tr').nth(1).locator('th')).toHaveText('Written another way');
+
+	// The user opens, in the drawer.
+	await root.locator('.jt-link', { hasText: 'The administrator' }).click();
+	await expect(drawerOf(page).locator('.field[data-field="email"] input')).toHaveValue('admin@example.com');
+
+	expect(asked.filter((path) => path.includes('/server/ping'))).toEqual([]);
+});
+
+test('the drawer of a link slides in the first time it opens, as it does every time after', async ({ page }) => {
+	const root = await openTable(page, COLLECTION, id);
+	const drawer = drawerOf(page);
+	const slides = await countSlides(page);
+
+	for (const time of [1, 2, 3]) {
+		await root.locator('.jt-link', { hasText: 'Priya Shah' }).click();
+		await expect(drawer.locator('.field[data-field="title"] input')).toHaveValue('Priya Shah');
+		expect(await slides(), `the drawer slid in, time ${time}`).toBe(time);
+
+		await drawer.locator('> .cancel button').click();
+		await expect(drawer).toHaveCount(0);
 	}
 });
 
@@ -252,4 +335,61 @@ test('a link which lies under a pinned row or column is scrolled clear of it whe
 			}, `the link is clear of the pinned cells after the key, coming from the ${edge}`)
 			.toBe(true);
 	}
+});
+
+test('a link which is an address is a link of the page: it opens in a tab of its own, which has no hold of the form', async ({ page, context }) => {
+	await openTable(page, COLLECTION, id);
+	const root = await tableOf(page, 'addresses');
+
+	// Each is an anchor with the address as it was written, and none of them is a button. The item beside them is.
+	const anchors = root.locator('a.jt-link');
+	await expect(anchors).toHaveText(['Docs', 'A page', 'Chat', 'A mail', 'A part']);
+	expect(await anchors.evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual([
+		'/server/ping',
+		'/server/ping',
+		'slack://channel?team=T1&id=C1',
+		'mailto:oncall@example.com',
+		'/server/health',
+	]);
+
+	for (const anchor of await anchors.all()) {
+		await expect(anchor).toHaveAttribute('target', '_blank');
+		await expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
+	}
+
+	await expect(root.locator('button.jt-link')).toHaveText(['An item']);
+
+	// An address needs text as an item does: the icon alone is no link.
+	await expect(root.locator('td[data-icon="open_in_new"] a')).toHaveCount(0);
+
+	// A page opens beside the form, and the form stays as it is.
+	const [tab] = await Promise.all([context.waitForEvent('page'), anchors.nth(1).click()]);
+	await tab.waitForLoadState();
+	expect(new URL(tab.url()).pathname).toBe('/server/ping');
+	expect(await tab.evaluate(() => window.opener)).toBeNull();
+	await tab.close();
+
+	await expect(saveOf(page)).toBeDisabled();
+	await expect(drawerOf(page)).toHaveCount(0);
+});
+
+test('an address is offered to a user who may read no other collection', async ({ browser }) => {
+	const session = await signedIn(browser, reader);
+
+	try {
+		await openTable(session.page, COLLECTION, id);
+		const root = await tableOf(session.page, 'addresses');
+
+		await expect(root.locator('a.jt-link')).toHaveCount(5);
+	} finally {
+		await session.close();
+	}
+});
+
+test('an address which would run a script is refused, and the field says so', async ({ page }) => {
+	await openTable(page, COLLECTION, id);
+
+	const notice = page.locator('main .field[data-field="script"] .json-table');
+	await expect(notice.locator('.jt-error-detail')).toHaveText('columns[0].link is a javascript: address, which a link cannot be');
+	await expect(notice.locator('a, button')).toHaveCount(0);
 });

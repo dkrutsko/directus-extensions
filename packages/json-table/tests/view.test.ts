@@ -196,6 +196,24 @@ describe('links', () => {
 		expect(columns.map((column) => column.link)).toEqual([{ collection: 'people', id: '1' }, null]);
 	});
 
+	test('a link which is an address is offered to everyone, and nobody is asked about it', async () => {
+		const asked: string[] = [];
+		const table = { columns: [text('Open', { link: 'https://example.com/' }), text('Chat', { link: 'slack://channel?id=C1' }), linked('secrets')], rows: [] };
+		const { columns } = await view(table, (collection) => {
+			asked.push(collection);
+			return false;
+		});
+
+		expect(columns.map((column) => column.link)).toEqual(['https://example.com/', 'slack://channel?id=C1', null]);
+		expect(asked).toEqual(['secrets']);
+	});
+
+	test('an address needs text too: an icon alone is no link', async () => {
+		const { columns } = await view({ columns: [{ icon: 'open_in_new', link: 'https://example.com/' }], rows: [] }, () => true);
+
+		expect(columns[0]?.link).toBeNull();
+	});
+
 	test('each collection is asked about once, however many cells link to it', async () => {
 		const asked: string[] = [];
 		const row = [linked('people', '1'), linked('people', '2'), linked('policies', '3')];

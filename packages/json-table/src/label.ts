@@ -1,6 +1,6 @@
 import { h } from 'vue';
 import type { FunctionalComponent } from 'vue';
-import type { Link } from './table';
+import type { ItemLink } from './table';
 import type { PieceView } from './view';
 
 /**
@@ -27,7 +27,7 @@ interface Props {
 }
 
 interface Emits {
-	open: (link: Link) => void;
+	open: (link: ItemLink) => void;
 	[event: string]: (...args: any[]) => void;
 }
 
@@ -39,9 +39,16 @@ const Label: FunctionalComponent<Props, Emits> = (props, { emit }) =>
 			line.map((piece) => {
 				const link = props.plain ? null : piece.link;
 
-				return h('span', { class: ['jt-piece', piece.class], style: piece.style, 'data-icon': piece.icon, title: piece.title }, [
-					link ? h('button', { class: 'jt-link', type: 'button', onClick: () => emit('open', link) }, piece.text) : h('bdi', piece.text),
-				]);
+				// An address is a link of the page, which the browser opens in a tab of its own, with no hold of this one.
+				// An item is a button, which opens the drawer.
+				const text =
+					typeof link === 'string'
+						? h('a', { class: 'jt-link', href: link, target: '_blank', rel: 'noopener noreferrer' }, piece.text)
+						: link
+							? h('button', { class: 'jt-link', type: 'button', onClick: () => emit('open', link) }, piece.text)
+							: h('bdi', piece.text);
+
+				return h('span', { class: ['jt-piece', piece.class], style: piece.style, 'data-icon': piece.icon, title: piece.title }, [text]);
 			}),
 		),
 	);

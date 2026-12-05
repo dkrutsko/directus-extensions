@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MAX_SHARED_DEPTH, MAX_TEXT_LENGTH } from '../src/table';
+import { MAX_LINK_LENGTH, MAX_SHARED_DEPTH, MAX_TEXT_LENGTH } from '../src/table';
 import { cell, cellProblem, lineTexts, plain, problem, valid } from './helpers';
 
 /** Shared cells which build on each other, for the tests of what wins over what. */
@@ -77,9 +77,53 @@ describe('the fields of a cell', () => {
 
 	test('a link names a collection and an id', async () => {
 		expect(await cell({ link: { collection: 'people', id: '1', more: true } })).toEqual({ link: { collection: 'people', id: '1' } });
-		expect(await cellProblem({ link: 'people/1' })).toBe('columns[0].link must be an object');
+		expect(await cellProblem({ link: 7 })).toBe('columns[0].link must be an object or a string');
+		expect(await cellProblem({ link: ['people', '1'] })).toBe('columns[0].link must be an object or a string');
 		expect(await cellProblem({ link: { collection: '', id: '1' } })).toBe('columns[0].link.collection must be a non-empty string');
 		expect(await cellProblem({ link: { collection: 'people', id: 1 } })).toBe('columns[0].link.id must be a non-empty string');
+	});
+
+	test('or is an address of any scheme, so that it can lead into an app as well as to a page', async () => {
+		const addresses = [
+			'https://status.example.com/disks/4?tab=health#top',
+			'http://localhost:8055/admin',
+			'slack://channel?team=T1&id=C1',
+			'mailto:oncall@example.com?subject=Disk%204',
+			'tel:+15550100',
+			'vscode://file/etc/hosts',
+			// Without a scheme it is an address of the Data Studio itself, which the browser reads against the page.
+			'/admin/content/people/1',
+			'people/1',
+		];
+
+		for (const link of addresses) expect(await cell({ link }), link).toEqual({ link });
+		expect(await cell({ link: '  https://status.example.com/  ' })).toEqual({ link: 'https://status.example.com/' });
+	});
+
+	test('but not one which runs a script as whoever clicks it, however it is written', async () => {
+		const scripts = ['javascript:alert(1)', 'JavaScript:alert(1)', '  javascript:alert(1)', 'java\tscript:alert(1)', 'java\nscript:alert(1)', 'javascript://example.com/%0Aalert(1)'];
+
+		for (const link of scripts) expect(await cellProblem({ link }), JSON.stringify(link)).toBe('columns[0].link is a javascript: address, which a link cannot be');
+		expect(await cellProblem({ link: 'data:text/html,<script>alert(1)</script>' })).toBe('columns[0].link is a data: address, which a link cannot be');
+		expect(await cellProblem({ link: 'vbscript:msgbox(1)' })).toBe('columns[0].link is a vbscript: address, which a link cannot be');
+	});
+
+	test('an address has characters, not too many, and is one a browser can read', async () => {
+		expect(await cellProblem({ link: '' })).toBe('columns[0].link must be a non-empty string');
+		expect(await cellProblem({ link: '   ' })).toBe('columns[0].link must be a non-empty string');
+		expect(await cellProblem({ link: 'https://' })).toBe('columns[0].link is "https://", which is not an address');
+		expect(await cellProblem({ link: `https://example.com/${'a'.repeat(MAX_LINK_LENGTH)}` })).toBe(
+			`columns[0].link has ${MAX_LINK_LENGTH + 20} characters, and an address can have at most ${MAX_LINK_LENGTH}`,
+		);
+		expect(await cell({ link: `https://example.com/${'a'.repeat(MAX_LINK_LENGTH - 20)}` })).toHaveProperty('link');
+	});
+
+	test('an address is laid over an item and an item over an address, as any field is', async () => {
+		const shared = { person: { link: { collection: 'people', id: '1' } }, page: { link: 'https://example.com/' } };
+
+		expect(await cell({ use: 'person', link: 'https://example.com/' }, shared)).toEqual({ link: 'https://example.com/' });
+		expect(await cell({ use: 'page', link: { collection: 'people', id: '2' } }, shared)).toEqual({ link: { collection: 'people', id: '2' } });
+		expect(await cell({ use: 'page', link: null }, shared)).toEqual({});
 	});
 });
 

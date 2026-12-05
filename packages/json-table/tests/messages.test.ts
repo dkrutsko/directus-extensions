@@ -81,9 +81,13 @@ const CASES: [message: string, value: unknown][] = [
 	['rows[4][2].weight must be a number from 1 to 1000', at({ weight: 0 })],
 	['rows[4][2].italic must be true or false', at({ italic: 'yes' })],
 	['rows[4][2].break must be true or false', at({ break: 'yes' })],
-	['rows[4][2].link must be an object', at({ link: 'people/1' })],
+	['rows[4][2].link must be an object or a string', at({ link: 7 })],
 	['rows[4][2].link.collection must be a non-empty string', at({ link: { id: '1' } })],
 	['rows[4][2].link.id must be a non-empty string', at({ link: { collection: 'people', id: 1 } })],
+	['rows[4][2].link must be a non-empty string', at({ link: '  ' })],
+	['rows[4][2].link is "https://", which is not an address', at({ link: 'https://' })],
+	['rows[4][2].link is a javascript: address, which a link cannot be', at({ link: 'javascript:alert(1)' })],
+	['rows[4][2].link has 2001 characters, and an address can have at most 2000', at({ link: `https://example.com/${'a'.repeat(1981)}` })],
 ];
 
 // Node can unpack, so the browser which cannot is one without the stream.

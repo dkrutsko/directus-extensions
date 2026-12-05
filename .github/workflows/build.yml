@@ -24,6 +24,7 @@ on:
           - list-m2a-viewable
           - meter
           - node-graph
+          - status-grid
           - steps
           - switch
           # packages:end
