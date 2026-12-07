@@ -1,7 +1,7 @@
 {
   "name": "directus-extension-status-grid",
   "description": "Status Grid interface for Directus JSON fields: a grid of small shapes, each in one of a set of states and at a size of its own, painted with a brush",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "author": {
     "name": "David Krutsko",
