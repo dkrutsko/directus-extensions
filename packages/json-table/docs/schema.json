@@ -139,9 +139,15 @@
 			]
 		},
 		"link": {
-			"description": "An item which the text opens in a drawer.",
+			"description": "What the text opens: an item, in a drawer, or an address as text, in a new tab. An address can have any scheme but javascript:, data: and vbscript:, which the interface tells as a browser does, also where they are written in a way this pattern does not see.",
 			"oneOf": [
 				{ "type": "null" },
+				{
+					"type": "string",
+					"maxLength": 2000,
+					"pattern": "\\S",
+					"not": { "pattern": "^\\s*([jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]|[dD][aA][tT][aA]|[vV][bB][sS][cC][rR][iI][pP][tT]):" }
+				},
 				{
 					"type": "object",
 					"required": ["collection", "id"],

@@ -56,10 +56,30 @@ const MAX_COLOR_LENGTH = 80;
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const THEME_COLOR = /^var\(--theme(?:--?[a-z0-9]+)+\)$/;
 
-export interface Link {
+// How long the address of a link can be. A browser takes far longer ones, and
+// no page or app needs them.
+export const MAX_LINK_LENGTH = 2000;
+
+// The schemes of an address which run what they hold as a script of the page
+// it is opened from, or as a page of its own making. A link is written by one
+// person and clicked by another: such an address would act as whoever clicks.
+const UNSAFE_SCHEMES = ['javascript:', 'data:', 'vbscript:'];
+
+// What an address without a scheme is read against, to tell that it has none.
+// The browser reads it against the page the table is on.
+const NOWHERE = 'https://nowhere.invalid/';
+
+/** An item of a collection, which a link opens in a drawer over the form. */
+export interface ItemLink {
 	collection: string;
 	id: string;
 }
+
+/**
+ * Where a link leads: an item, or an address as text, which the browser opens
+ * in a new tab or hands to the app its scheme belongs to.
+ */
+export type Link = ItemLink | string;
 
 // One piece of the content of a cell: text with an icon in front of it, in one
 // colour and one weight.
@@ -197,9 +217,40 @@ function readColor(color: unknown, path: string): string | null {
 	return color;
 }
 
+/**
+ * Reads a link. An object names an item. Text is an address of any scheme, so
+ * that a link can lead into an app as well as to a page (`slack://...`,
+ * `mailto:...`), but for the schemes which run a script. The scheme is read
+ * with `URL`, as a browser reads it, so one which is written with a tab in it
+ * or in capitals is told all the same.
+ */
 function readLink(link: unknown, path: string): Link | null {
 	if (link === null) return null;
-	if (!isObject(link)) fail(`${path} must be an object`);
+
+	if (typeof link === 'string') {
+		const address = link.trim();
+
+		if (address === '') fail(`${path} must be a non-empty string`);
+
+		// Counted as it was written, which is what a schema counts.
+		if (link.length > MAX_LINK_LENGTH) {
+			fail(`${path} has ${link.length} characters, and an address can have at most ${MAX_LINK_LENGTH}`);
+		}
+
+		let scheme: string;
+
+		try {
+			scheme = new URL(address, NOWHERE).protocol;
+		} catch {
+			fail(`${path} is ${quote(address)}, which is not an address`);
+		}
+
+		if (UNSAFE_SCHEMES.includes(scheme)) fail(`${path} is a ${scheme} address, which a link cannot be`);
+
+		return address;
+	}
+
+	if (!isObject(link)) fail(`${path} must be an object or a string`);
 
 	const { collection, id } = link;
 
@@ -689,16 +740,37 @@ export function parseValue(value: unknown): ParseResult | Promise<ParseResult> {
 	}
 }
 
+// What the id of an item of a system collection must not hold: whatever ends
+// a part of a path or begins another one ("/", and the backslash, which a
+// browser reads as one), whatever ends the path ("?", "#"), the sign which
+// writes any of these in another way ("%"), and the spaces and control
+// characters which a browser takes out of an address before it reads it, so
+// that a dot, a tab and a dot are two dots.
+const UNSAFE_ID = /[/\\?#%\s\u0000-\u001f\u007f-\u009f]/;
+
 /**
- * The item a link opens, or null when the id cannot name an existing item.
- * The caller still has to check that the collection exists and that the user
- * can read it.
+ * What a link opens, or null when it is an item whose id cannot name an
+ * existing one. An address is always what it is. For an item the caller still
+ * has to check that the collection exists and that the user can read it.
+ *
+ * The id of an item of a system collection is held to what can only be a
+ * key. The drawer asks for an item of a collection of the project by its id
+ * as one part of a path, whatever the id holds, and for one of a system
+ * collection (directus_users, directus_files) by its id as it is
+ * (app/src/views/private/components/overlay-item.vue:359-363 in Directus
+ * 11.17.4). There an id such as "../flows/trigger/1?x=1" would be a request
+ * to another place of the API, sent as whoever clicks the cell. A link is
+ * written by one person and clicked by another, so such an id is never
+ * linked. The keys of the system collections hold none of these characters.
  */
 export function linkTarget(link: Link): Link | null {
-	// The drawer treats "+" as a new item (app/src/views/private/components/
-	// overlay-item.vue:138,175 in Directus 11.17.4), and dot segments are
-	// resolved away when the item is requested.
+	if (typeof link === 'string') return link;
+
+	// The drawer treats "+" as a new item (overlay-item.vue:138,175), and dot
+	// segments are resolved away when the item is requested.
 	if (link.id === '+' || link.id === '.' || link.id === '..') return null;
+
+	if (link.collection.startsWith('directus_') && UNSAFE_ID.test(link.id)) return null;
 
 	return link;
 }
