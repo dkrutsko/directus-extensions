@@ -20,6 +20,7 @@ on:
         options:
           - all
           # packages:start (the lines up to packages:end are written by `npm run sync`)
+          - json-relations
           - json-table
           - list-m2a-viewable
           - meter
