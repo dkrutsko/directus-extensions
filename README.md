@@ -5,6 +5,7 @@ A collection of extensions for [Directus](https://directus.io): interfaces, disp
 <!-- packages:start -->
 | Extension | What it adds | npm |
 |---|---|---|
+| [directus-extension-json-relations](packages/json-relations) | Builder (JSON) interface and display for Directus: links to items of one or more collections kept as a JSON array on the item itself, with fields on each link, picking through the list fields of another item, and use inside a Repeater | [![npm](https://img.shields.io/npm/v/directus-extension-json-relations)](https://www.npmjs.com/package/directus-extension-json-relations) |
 | [directus-extension-json-table](packages/json-table) | Read-only table interface for Directus JSON fields: draws the field's value as a table with colours, icons, links, sticky rows and columns, and a legend | [![npm](https://img.shields.io/npm/v/directus-extension-json-table)](https://www.npmjs.com/package/directus-extension-json-table) |
 | [directus-extension-list-m2a-viewable](packages/list-m2a-viewable) | Builder (M2A) interface for Directus whose items stay clickable when the field is read-only | [![npm](https://img.shields.io/npm/v/directus-extension-list-m2a-viewable)](https://www.npmjs.com/package/directus-extension-list-m2a-viewable) |
 | [directus-extension-meter](packages/meter) | Meter interface and display for Directus: a number in its range as a bar or a row of pills, segments, bars or dots, with thresholds, editable or a reading | [![npm](https://img.shields.io/npm/v/directus-extension-meter)](https://www.npmjs.com/package/directus-extension-meter) |

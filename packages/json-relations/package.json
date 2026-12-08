@@ -1,0 +1,86 @@
+{
+  "name": "directus-extension-json-relations",
+  "description": "Builder (JSON) interface and display for Directus: links to items of one or more collections kept as a JSON array on the item itself, with fields on each link, picking through the list fields of another item, and use inside a Repeater",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": {
+    "name": "David Krutsko",
+    "email": "dave@krutsko.net",
+    "url": "https://krutsko.net"
+  },
+  "homepage": "https://github.com/dkrutsko/directus-extensions/tree/main/packages/json-relations#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dkrutsko/directus-extensions.git",
+    "directory": "packages/json-relations"
+  },
+  "bugs": {
+    "url": "https://github.com/dkrutsko/directus-extensions/issues"
+  },
+  "icon": "link",
+  "keywords": [
+    "directus",
+    "directus-extension",
+    "directus-extension-bundle",
+    "json",
+    "relations",
+    "relational",
+    "many-to-many",
+    "many-to-any",
+    "repeater",
+    "interface",
+    "display"
+  ],
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "directus:extension": {
+    "type": "bundle",
+    "path": {
+      "app": "dist/app.js",
+      "api": "dist/api.js"
+    },
+    "entries": [
+      {
+        "type": "interface",
+        "name": "list-json-relations",
+        "source": "src/interface.ts"
+      },
+      {
+        "type": "display",
+        "name": "json-relations-labels",
+        "source": "src/display.ts"
+      }
+    ],
+    "host": "^11.15.0",
+    "partial": false
+  },
+  "scripts": {
+    "build": "directus-extension build",
+    "dev": "directus-extension build -w --no-minify",
+    "link": "directus-extension link",
+    "validate": "directus-extension validate",
+    "check": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "prepublishOnly": "npm run check && npm run build && npm test && npm run validate"
+  },
+  "engines": {
+    "node": ">= 22.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
+  },
+  "devDependencies": {
+    "@directus/extensions-sdk": "17.1.4",
+    "@directus/tsconfig": "^4.0",
+    "@directus/types": "15.0.3",
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "3.2.4",
+    "vue": "^3.5.24",
+    "vue-tsc": "^3.2"
+  }
+}
