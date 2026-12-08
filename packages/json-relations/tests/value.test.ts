@@ -4,6 +4,7 @@ import {
 	check,
 	type Entry,
 	identity,
+	keyText,
 	listOf,
 	move,
 	normalize,
@@ -47,6 +48,18 @@ describe('the empty value', () => {
 
 	test('a list with entries goes out as a list, also with one entry', () => {
 		expect(valueOf([TEAM])).toEqual([TEAM]);
+	});
+});
+
+describe('the key of an item', () => {
+	test('text stays, and a number is read as its text', () => {
+		expect(keyText('3f0c9a52-6b1e-4c7d-9a0e-2d5f8b1c4e77')).toBe('3f0c9a52-6b1e-4c7d-9a0e-2d5f8b1c4e77');
+		expect(keyText(42)).toBe('42');
+		expect(keyText(0)).toBe('0');
+	});
+
+	test.each([[''], [null], [undefined], [Number.NaN], [Infinity], [true], [{ id: 1 }], [[1]]])('%j is no key', (value) => {
+		expect(keyText(value)).toBeNull();
 	});
 });
 

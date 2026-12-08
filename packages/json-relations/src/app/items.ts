@@ -5,11 +5,12 @@
 import { useApi, useExtensions, useStores } from '@directus/extensions-sdk';
 import { computed, type ComputedRef } from 'vue';
 import { fieldsOf, templateOf } from '../shared/labels';
-import { createLoader, type Item, type Loader } from '../shared/loader';
+import { BATCH, createLoader, type Item, type Loader } from '../shared/loader';
 import { isObject } from '../shared/object';
 import { type Options, readOptions, titleOf } from '../shared/options';
 import { endpointOf, refused } from '../shared/system';
 import type { Field, Relation, Schema } from '../shared/through';
+import { keyText } from '../shared/value';
 
 /**
  * One loader for the whole Data Studio. The interface and the display are entries of one bundle, so they share this
@@ -57,6 +58,12 @@ export function useItemSource(): Items {
 
 	const primaryKeyOf = (collection: string): string => fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field ?? 'id';
 
+	// The server says its limit with what else it says of itself (api/src/services/server.ts:102-105), -1 for none.
+	const mostRows = (): number | null => {
+		const most: unknown = (serverStore.info as { queryLimit?: { max?: unknown } } | undefined)?.queryLimit?.max;
+		return typeof most === 'number' && Number.isInteger(most) && most > 0 ? most : null;
+	};
+
 	shared ??= createLoader({
 		// One request for the keys of one collection: `filter[<key>][_in]=...`, with the fields the templates need.
 		async fetch(collection, keys, fields) {
@@ -73,10 +80,10 @@ export function useItemSource(): Items {
 				throw error;
 			}
 		},
-		keyOf(collection, item) {
-			const key = item[primaryKeyOf(collection)];
-			return typeof key === 'string' || typeof key === 'number' ? String(key) : null;
-		},
+		keyOf: (collection, item) => keyText(item[primaryKeyOf(collection)]),
+		// Never more keys than the server returns rows: "all of them" (`limit: -1`) is cut to its limit without a word
+		// (api/src/utils/sanitize-query.ts:28-39), and the items it left out would be drawn as unavailable.
+		batch: () => Math.min(BATCH, mostRows() ?? BATCH),
 	});
 
 	/**
@@ -126,11 +133,7 @@ export function useItemSource(): Items {
 		iconOf: (collection) => collectionsStore.getCollection(collection)?.icon ?? 'box',
 		fieldName: (collection, field) => fieldsStore.getField(collection, field)?.name ?? titleOf(field),
 		schema,
-		// The server says its limit with what else it says of itself (api/src/services/server.ts:102-105), -1 for none.
-		mostRows() {
-			const most: unknown = (serverStore.info as { queryLimit?: { max?: unknown } } | undefined)?.queryLimit?.max;
-			return typeof most === 'number' && Number.isInteger(most) && most > 0 ? most : null;
-		},
+		mostRows,
 		optionsOf: (stored) => computed(() => readOptions(stored(), schema())),
 		templateFor: (collection, own) => templateOf(own, collectionsStore.getCollection(collection)?.meta?.display_template, primaryKeyOf(collection)),
 		fieldsFor,

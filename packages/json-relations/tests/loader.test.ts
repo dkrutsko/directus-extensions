@@ -5,7 +5,7 @@ import { BATCH, createLoader, type Item, LIFETIME, RETRIES } from '../src/shared
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** A loader over a few people and teams, with a timer and a clock the test holds, and a record of every request. */
-function setUp(settings: { batch?: number; fail?: (collection: string) => boolean } = {}) {
+function setUp(settings: { batch?: number | (() => number); fail?: (collection: string) => boolean } = {}) {
 	const data: Record<string, Item[]> = {
 		people: [
 			{ id: 1, name: 'Ada', job: 'Pilot' },
@@ -110,6 +110,34 @@ describe('asking together', () => {
 		expect(requests.map((request) => request.keys)).toEqual([['1', '2'], ['3']]);
 		expect(items.map((item) => item?.['id'])).toEqual([1, 2, 3]);
 		expect(BATCH).toBe(100);
+	});
+
+	test('how many fit is asked each time, for a number which is only known later', async () => {
+		// A server which returns at most so many rows for one request: more keys in one would be cut short without a word.
+		let most = 3;
+		const { loader, requests, tick } = setUp({ batch: () => most });
+
+		const first = ['1', '2', '3'].map((key) => loader.load('people', key, ['id']));
+		tick();
+		await Promise.all(first);
+		expect(requests.map((request) => request.keys)).toEqual([['1', '2', '3']]);
+
+		most = 1;
+		loader.forget('people');
+		const second = ['1', '2'].map((key) => loader.load('people', key, ['id']));
+		tick();
+		await Promise.all(second);
+		expect(requests.slice(1).map((request) => request.keys)).toEqual([['1'], ['2']]);
+	});
+
+	test('a number which is none is one key in each request, and never a request without end', async () => {
+		const { loader, requests, tick } = setUp({ batch: () => 0 });
+
+		const loads = ['1', '2'].map((key) => loader.load('people', key, ['id']));
+		tick();
+		await Promise.all(loads);
+
+		expect(requests.map((request) => request.keys)).toEqual([['1'], ['2']]);
 	});
 
 	test('what is asked for after the request went out waits for the next one', async () => {
@@ -302,5 +330,114 @@ describe('what the loader holds', () => {
 
 		loader.forget('people', '1');
 		expect(loader.size()).toBe(1);
+	});
+});
+
+describe('what is on its way', () => {
+	/** A loader whose requests are answered when the test says so. */
+	function held() {
+		const requests: { keys: string[]; fields: string[]; answer: (items: Item[]) => void; fail: () => void }[] = [];
+		const flushes: (() => void)[] = [];
+		const retries: (() => void)[] = [];
+
+		const loader = createLoader({
+			fetch: (_, keys, fields) =>
+				new Promise((resolve, reject) => requests.push({ keys, fields, answer: resolve, fail: () => reject(new Error('Network Error')) })),
+			keyOf: (_, item) => String(item['id']),
+			schedule: (flush) => void flushes.push(flush),
+			retry: (again) => void retries.push(again),
+		});
+
+		return { loader, requests, retries, tick: () => flushes.splice(0).forEach((flush) => flush()), scheduled: () => flushes.length };
+	}
+
+	test('asked for again before the answer, it is not asked of the API again', async () => {
+		const { loader, requests, tick, scheduled } = held();
+
+		const first = loader.load('people', '1', ['name']);
+		tick();
+		expect(requests).toHaveLength(1);
+
+		// A table and the form opened from it: the second asks while the first still waits.
+		const second = loader.load('people', '1', ['name']);
+		expect(scheduled()).toBe(0);
+
+		requests[0]!.answer([{ id: 1, name: 'Ada' }]);
+		expect(await first).toEqual({ id: 1, name: 'Ada' });
+		expect(await second).toEqual({ id: 1, name: 'Ada' });
+		expect(requests).toHaveLength(1);
+	});
+
+	test('with a field the request does not ask for, it is asked again', async () => {
+		const { loader, requests, tick } = held();
+
+		void loader.load('people', '1', ['name']);
+		tick();
+
+		const other = loader.load('people', '1', ['job']);
+		tick();
+
+		expect(requests).toHaveLength(2);
+		expect(requests[1]!.fields.sort()).toEqual(['job', 'name']);
+
+		requests[1]!.answer([{ id: 1, name: 'Ada', job: 'Pilot' }]);
+		expect(await other).toEqual({ id: 1, name: 'Ada', job: 'Pilot' });
+	});
+
+	test('while a request waits to be made again, whoever asks waits with it', async () => {
+		const { loader, requests, retries, tick, scheduled } = held();
+
+		const first = loader.load('people', '1', ['name']);
+		tick();
+		requests[0]!.fail();
+		await settle();
+		expect(retries).toHaveLength(1);
+
+		const second = loader.load('people', '1', ['name']);
+		expect(scheduled()).toBe(0);
+
+		retries[0]!();
+		requests[1]!.answer([{ id: 1, name: 'Ada' }]);
+
+		expect(await first).toEqual({ id: 1, name: 'Ada' });
+		expect(await second).toEqual({ id: 1, name: 'Ada' });
+		expect(requests).toHaveLength(2);
+	});
+
+	test('once answered it is asked for anew, when what is held no longer serves', async () => {
+		const { loader, requests, tick } = held();
+
+		const first = loader.load('people', '1', ['name']);
+		tick();
+		requests[0]!.answer([{ id: 1, name: 'Ada' }]);
+		await first;
+
+		loader.forget('people', '1');
+		void loader.load('people', '1', ['name']);
+		tick();
+
+		expect(requests).toHaveLength(2);
+	});
+
+	test('forgotten on its way, it is asked for anew, and the late answer is not held', async () => {
+		const { loader, requests, tick } = held();
+
+		const before = loader.load('people', '1', ['name']);
+		tick();
+
+		// The field changed the item while its label was still being asked for.
+		loader.forget('people', '1');
+
+		const after = loader.load('people', '1', ['name']);
+		tick();
+		expect(requests).toHaveLength(2);
+
+		requests[0]!.answer([{ id: 1, name: 'Ada' }]);
+		expect(await before).toEqual({ id: 1, name: 'Ada' });
+		expect(loader.peek('people', '1', ['name'])).toBeUndefined();
+
+		requests[1]!.answer([{ id: 1, name: 'Ada Lindqvist' }]);
+		expect(await after).toEqual({ id: 1, name: 'Ada Lindqvist' });
+		expect(loader.peek('people', '1', ['name'])).toEqual({ id: 1, name: 'Ada Lindqvist' });
 	});
 });

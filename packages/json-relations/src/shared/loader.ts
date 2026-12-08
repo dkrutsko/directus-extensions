@@ -1,7 +1,8 @@
 // The loader of the items behind the entries. A table draws the display once in every row, and a list draws many
 // entries at once; asking the API for each of them alone would be a request for every label. The loader collects what
-// is asked for over a short moment, asks once for each collection, and remembers the answers for a while. A request
-// which could not be made is tried again, and is never remembered as an answer.
+// is asked for over a short moment, asks once for each collection, and remembers the answers for a while. What is asked
+// for again while it is on its way waits for the same answer. A request which could not be made is tried again, and is
+// never remembered as an answer.
 // No Vue, no DOM and no Directus: the unit tests run this file in Node, with a clock and a timer of their own.
 
 export type Item = Record<string, unknown>;
@@ -27,8 +28,11 @@ export interface LoaderSettings {
 	now?: () => number;
 	/** How long an answer is good for, in milliseconds. */
 	lifetime?: number;
-	/** The most keys in one request. More are asked for in several. */
-	batch?: number;
+	/**
+	 * The most keys in one request. More are asked for in several. A function is asked each time, for a number which
+	 * is only known later, such as the most rows the server returns for one request.
+	 */
+	batch?: number | (() => number);
 }
 
 /**
@@ -51,7 +55,9 @@ export const LIFETIME = 30_000;
 
 /**
  * The most keys in one request. The keys travel in the address of a GET, and a UUID is 36 characters: a hundred of
- * them stay well under the 8 kilobytes which servers and proxies commonly accept for an address.
+ * them stay well under the 8 kilobytes which servers and proxies commonly accept for an address. A server which
+ * returns fewer rows than this for one request needs a smaller number: it cuts the answer short without a word, and
+ * what it left out would read as not there.
  */
 export const BATCH = 100;
 
@@ -62,8 +68,16 @@ interface Held {
 	at: number;
 }
 
+type Waiters = ((item: Item | null) => void)[];
+
 interface Waiting {
-	keys: Map<string, ((item: Item | null) => void)[]>;
+	keys: Map<string, Waiters>;
+}
+
+/** A key which has been asked for and not answered yet: with which fields, and who waits for it. */
+interface Asked {
+	fields: Set<string>;
+	waiters: Waiters;
 }
 
 export interface Loader {
@@ -75,7 +89,7 @@ export interface Loader {
 	load(collection: string, key: string, fields: readonly string[]): Promise<Item | null>;
 	/** What is held of an item right now, without asking: the item, `null` for one which is not there, `undefined` for not known. */
 	peek(collection: string, key: string, fields: readonly string[]): Item | null | undefined;
-	/** Forgets one item, or a whole collection, so the next `load` asks again. */
+	/** Forgets one item, or a whole collection, so the next `load` asks again, also when a request for it is on its way. */
 	forget(collection: string, key?: string): void;
 	/** How many items are held right now, those which are not there among them. */
 	size(): number;
@@ -92,6 +106,10 @@ export function createLoader(settings: LoaderSettings): Loader {
 	const held = new Map<string, Map<string, Held>>();
 	const waiting = new Map<string, Waiting>();
 
+	// What is on its way, the wait before another attempt included. Whoever asks for it meanwhile waits for the same
+	// answer: two tables of one page, or a table and the form opened from it, do not ask twice.
+	const asked = new Map<string, Map<string, Asked>>();
+
 	// Every field ever asked for of a collection. Each request asks for all of them: two labels of the same item with
 	// different templates would otherwise each replace what the other one loaded, and ask again for ever.
 	const wanted = new Map<string, Set<string>>();
@@ -107,15 +125,37 @@ export function createLoader(settings: LoaderSettings): Loader {
 		return entry.item;
 	}
 
+	/** Whether a key is still on its way for these waiters: it was not forgotten, nor asked for anew, since. */
+	const onItsWay = (collection: string, key: string, waiters: Waiters | undefined) =>
+		waiters !== undefined && asked.get(collection)?.get(key)?.waiters === waiters;
+
+	/** Ends the wait for the keys of a request: each who waited gets the item, or `null`. */
+	function answer(collection: string, keys: string[], waiters: Waiting['keys'], itemOf: (key: string) => Item | null) {
+		for (const key of keys) {
+			// Taken away first: who asks from inside an answer asks anew.
+			if (onItsWay(collection, key, waiters.get(key))) asked.get(collection)?.delete(key);
+			for (const resolve of waiters.get(key) ?? []) resolve(itemOf(key));
+		}
+
+		if (asked.get(collection)?.size === 0) asked.delete(collection);
+	}
+
 	async function ask(collection: string, keys: string[], fields: string[], waiters: Waiting['keys'], attempt = 0) {
 		let items: Item[];
+
+		if (attempt === 0) {
+			const ofCollection = asked.get(collection) ?? new Map<string, Asked>();
+			asked.set(collection, ofCollection);
+
+			for (const key of keys) ofCollection.set(key, { fields: new Set(fields), waiters: waiters.get(key) ?? [] });
+		}
 
 		try {
 			items = await settings.fetch(collection, keys, fields);
 		} catch {
 			// No answer is not the answer "not there". It is asked again, and given up on without being held.
 			if (attempt < retries) retry(() => void ask(collection, keys, fields, waiters, attempt + 1), attempt + 1);
-			else for (const key of keys) for (const resolve of waiters.get(key) ?? []) resolve(null);
+			else answer(collection, keys, waiters, () => null);
 
 			return;
 		}
@@ -130,11 +170,12 @@ export function createLoader(settings: LoaderSettings): Loader {
 		let ofCollection = held.get(collection);
 		if (!ofCollection) held.set(collection, (ofCollection = new Map()));
 
+		// What was forgotten while it was on its way is not held: the answer may be older than what made it forgotten.
 		for (const key of keys) {
-			const item = found.get(key) ?? null;
-			ofCollection.set(key, { item, fields: new Set(fields), at: now() });
-			for (const resolve of waiters.get(key) ?? []) resolve(item);
+			if (onItsWay(collection, key, waiters.get(key))) ofCollection.set(key, { item: found.get(key) ?? null, fields: new Set(fields), at: now() });
 		}
+
+		answer(collection, keys, waiters, (key) => found.get(key) ?? null);
 	}
 
 	/** Lets go of what is too old to be given out: a tab which is open all day would keep every label it ever drew. */
@@ -151,13 +192,15 @@ export function createLoader(settings: LoaderSettings): Loader {
 		scheduled = false;
 		sweep();
 
-		const asked = [...waiting.entries()];
+		const due = [...waiting.entries()];
 		waiting.clear();
 
-		for (const [collection, { keys }] of asked) {
+		const most = Math.max(1, Math.floor(typeof batch === 'function' ? batch() : batch));
+
+		for (const [collection, { keys }] of due) {
 			const all = [...keys.keys()];
 			const fields = [...(wanted.get(collection) ?? [])];
-			for (let start = 0; start < all.length; start += batch) void ask(collection, all.slice(start, start + batch), fields, keys);
+			for (let start = 0; start < all.length; start += most) void ask(collection, all.slice(start, start + most), fields, keys);
 		}
 	}
 
@@ -169,6 +212,14 @@ export function createLoader(settings: LoaderSettings): Loader {
 			if (known !== undefined) return Promise.resolve(known);
 
 			return new Promise((resolve) => {
+				// On its way already, with every field which is wanted here: the answer to that is the answer to this.
+				const flying = asked.get(collection)?.get(key);
+
+				if (flying && fields.every((field) => flying.fields.has(field))) {
+					flying.waiters.push(resolve);
+					return;
+				}
+
 				let ofCollection = waiting.get(collection);
 				if (!ofCollection) waiting.set(collection, (ofCollection = { keys: new Map() }));
 
@@ -188,8 +239,13 @@ export function createLoader(settings: LoaderSettings): Loader {
 		},
 
 		forget(collection, key) {
-			if (key === undefined) held.delete(collection);
-			else held.get(collection)?.delete(key);
+			if (key === undefined) {
+				held.delete(collection);
+				asked.delete(collection);
+			} else {
+				held.get(collection)?.delete(key);
+				asked.get(collection)?.delete(key);
+			}
 		},
 
 		size: () => [...held.values()].reduce((total, ofCollection) => total + ofCollection.size, 0),

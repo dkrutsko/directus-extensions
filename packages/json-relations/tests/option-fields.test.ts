@@ -83,7 +83,7 @@ describe('the form of the options under Collections', () => {
 		const prefix = optionFields(extra).find((field) => field.field === 'prefix')!;
 		const tree = (prefix.meta['options'] as { fields: { key: string; children?: { key: string; name: string }[] }[] }).fields;
 
-		expect(tree.map((node) => node.key)).toEqual(['fields', 'collection', 'item']);
+		expect(tree.map((node) => node.key)).toEqual(['fields']);
 		expect(tree[0]!.children).toMatchObject([{ key: 'fields.role', name: 'Role' }]);
 	});
 

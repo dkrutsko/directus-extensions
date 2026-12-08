@@ -1,8 +1,9 @@
-// Moving a row among the rows beside it by dragging its handle. The field does it with its entries and the options
-// with the rows of the Collections tree, and both do it here. Pointer events and nothing else: the drag library which
-// the app's own lists use is not registered for extensions.
+// Moving a row among the rows beside it by dragging its handle, and keeping the focus on a handle which the arrow keys
+// moved. The field does it with its entries and the options with the rows of the Collections tree, and both do it
+// here. Pointer events and nothing else: the drag library which the app's own lists use is not registered for
+// extensions.
 
-import { ref, type Ref } from 'vue';
+import { nextTick, ref, type Ref, watch, type WatchSource } from 'vue';
 import { type Box, landing, roomOf } from '../shared/paging';
 
 /** A drag which is going on. */
@@ -92,5 +93,32 @@ export function useReorder(moved: (group: string, from: number, to: number) => v
 		},
 
 		lifted: (group, at) => drag.value !== null && drag.value.group === group && drag.value.from === at,
+	};
+}
+
+/**
+ * Hands the focus back to the handle of a row which the arrow keys just moved, once the rows are drawn again: the next
+ * press of a key then moves the same row on. `drawn` is what changes when they are drawn again, and `find` gives the
+ * handle at a place. Call in `setup`; call what it returns with the place the row went to, before the move is made.
+ */
+export function useRefocus<Where>(drawn: WatchSource, find: (where: Where) => HTMLElement | null | undefined): (where: Where) => void {
+	let moved: { where: Where } | null = null;
+
+	watch(
+		drawn,
+		async () => {
+			if (moved === null) return;
+
+			const { where } = moved;
+			moved = null;
+
+			await nextTick();
+			find(where)?.focus();
+		},
+		{ flush: 'post' },
+	);
+
+	return (where) => {
+		moved = { where };
 	};
 }

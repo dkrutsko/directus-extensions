@@ -104,6 +104,15 @@ test('the options are a plain form under the tree of Collections, each stored un
 	expect(label.x).toBeGreaterThan(prefix.x + prefix.width - 1);
 	await expect(option('prefix')).toContainText('Role');
 
+	// It offers the extra fields and nothing else: they are all a prefix can name.
+	await option('prefix').locator('i[data-icon="add_box"]').click();
+	const menu = page.locator('.v-menu-content').filter({ hasText: 'Fields' }).last();
+	await expect(menu.locator('.v-list-group')).toHaveCount(1);
+	await expect(menu).not.toContainText('Item Key');
+	await expect(menu).not.toContainText('Collection');
+	await option('prefix').locator('i[data-icon="add_box"]').click();
+	await expect(menu).toBeHidden();
+
 	await option('maxItems').locator('input').fill('4');
 	await option('addLabel').locator('input').fill('Add a person');
 

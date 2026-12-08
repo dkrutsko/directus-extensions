@@ -81,8 +81,8 @@ describe('what the Prefix option offers', () => {
 		{ field: 'weight', name: 'Weight', type: 'integer' },
 	]);
 
-	test('the extra fields under "Fields", then the collection and the key of the entry', () => {
-		expect(tree.map((node) => node.key)).toEqual(['fields', 'collection', 'item']);
+	test('the extra fields under "Fields", and nothing else', () => {
+		expect(tree.map((node) => node.key)).toEqual(['fields']);
 		expect(tree[0]!.children!.map((node) => node.key)).toEqual(['fields.role', 'fields.weight']);
 		expect(tree[0]!.children![0]).toMatchObject({ name: 'Role', field: 'role', path: 'fields.role', type: 'string' });
 	});
@@ -94,11 +94,19 @@ describe('what the Prefix option offers', () => {
 		};
 
 		expect(find(tree, 'fields.weight'.split('.'))?.name).toBe('Weight');
-		expect(find(tree, ['item'])?.name).toBe('Item Key');
+		expect(find(tree, ['item'])).toBeUndefined();
 		expect(find(tree, 'fields.none'.split('.'))).toBeUndefined();
 	});
 
-	test('without extra fields the two keys of every entry remain', () => {
-		expect(prefixTree([]).map((node) => node.key)).toEqual(['collection', 'item']);
+	test('whatever it offers, a prefix can draw: each path gives the value of an entry which has one', () => {
+		const entry = { collection: 'people', item: '7', fields: { role: 'Lead', weight: 2 } };
+		const paths = tree.flatMap((node) => (node.children ?? [node]).map((leaf) => leaf.path));
+
+		expect(paths).toEqual(['fields.role', 'fields.weight']);
+		for (const path of paths) expect(prefixOf(`{{ ${path} }}`, entry)).not.toBeNull();
+	});
+
+	test('without extra fields there is nothing to offer', () => {
+		expect(prefixTree([])).toEqual([]);
 	});
 });

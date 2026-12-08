@@ -2,6 +2,8 @@
 // bundle loads, and entries are drawn, added, reordered, removed, opened, changed and made.
 import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
 import {
+	berth,
+	BERTHS,
 	choose,
 	confirm,
 	drag,
@@ -18,10 +20,15 @@ import {
 	pickOne,
 	rowsOf,
 	save,
+	step,
 	stored,
 	team,
 	TEAMS,
 	topDrawer,
+	user,
+	USERS,
+	vessel,
+	VESSELS,
 	type World,
 	uncovered,
 } from './json-relations-support.ts';
@@ -339,4 +346,113 @@ test('a read-only field lists what it is told to, changes nothing, and still ope
 	await expect(fieldOf(drawer, 'name').locator('input')).toHaveValue('Ada');
 	await expect(fieldOf(drawer, 'name').locator('input')).toBeDisabled();
 	await expect(drawer.locator('.jr-at-once')).toHaveCount(0);
+});
+
+test('keys which are UUIDs: linked, picked through, labelled with one request for each collection, opened and stored as they are', async ({ page, api }) => {
+	const { vessels, berths } = world;
+	const id = await makeItem(api, { fleet: [vessel(vessels.Marlin)] });
+
+	const asked: string[] = [];
+	page.on('request', (request) => {
+		const url = decodeURIComponent(request.url());
+		if (url.includes('[_in]') && !url.includes('fields[]=berths'))
+			asked.push(url.includes(`/items/${BERTHS}?`) ? 'berths' : url.includes(`/items/${VESSELS}?`) ? 'vessels' : 'other');
+	});
+
+	await openItem(page, MAIN, id);
+	const field = fieldOf(page, 'fleet');
+	const rows = rowsOf(field);
+
+	await expect(rows).toHaveCount(1);
+	await expect(rows.nth(0)).toContainText('Marlin');
+
+	// Directly: the vessel which the field holds is not offered again.
+	await field.locator('.jr-add').click();
+	await choose(page, 'Sandbox JSON Relations Vessels');
+	await expect(offered(page)).toHaveCount(1);
+	await pick(page, 'Kestrel');
+	await expect(rows).toHaveCount(2);
+
+	// Through a vessel: only its berths are offered, by their keys.
+	await field.locator('.jr-add').click();
+	await choose(page, 'Sandbox JSON Relations Vessels › Berths');
+	await pickOne(page, 'Kestrel');
+	await expect(offered(page)).toHaveCount(2);
+	await expect(offered(page).filter({ hasText: 'Slip' })).toHaveCount(0);
+	await pick(page, 'South quay');
+	await expect(drawers(page)).toHaveCount(0);
+
+	await expect(rows).toHaveCount(3);
+	await expect(rows.nth(2)).toContainText('South quay');
+	await expect(rows.nth(2).locator('.jr-via')).toHaveText(/^\(\s*Kestrel\s*\)$/);
+
+	// An entry opens its item by its key.
+	await rows.nth(2).click();
+	await expect(fieldOf(topDrawer(page), 'name').locator('input')).toHaveValue('South quay');
+	await topDrawer(page).locator('> .cancel button').click();
+	await expect(drawers(page)).toHaveCount(0);
+
+	await save(page);
+	expect(await stored(api, id, 'fleet')).toEqual([
+		vessel(vessels.Marlin),
+		vessel(vessels.Kestrel),
+		berth(berths['South quay'], { via: [step(vessel(vessels.Kestrel), 'berths')] }),
+	]);
+
+	// Opened anew, three labels of two collections are two requests.
+	asked.length = 0;
+	await openItem(page, MAIN, id);
+	await expect(rowsOf(fieldOf(page, 'fleet')).nth(2)).toContainText('South quay');
+	expect(asked.sort()).toEqual(['berths', 'vessels']);
+});
+
+test('a system collection: its items are asked for where the API has them, and link to the page of their module', async ({ page, api }) => {
+	const me = await api.get<{ id: string; email: string }>('/users/me?fields=id,email');
+	const id = await makeItem(api, {});
+
+	const asked: string[] = [];
+	page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+
+	await openItem(page, MAIN, id);
+	const field = fieldOf(page, 'staff');
+	const row = rowsOf(field).first();
+
+	// The stock picker of the users, and the label by the template of the place.
+	await field.locator('.jr-add').click();
+	await pick(page, me.email);
+	await expect(drawers(page)).toHaveCount(0);
+
+	await expect(rowsOf(field)).toHaveCount(1);
+	await expect(row).toContainText(me.email);
+	await expect(row.locator('a.jr-link')).toHaveAttribute('href', `/admin/users/${me.id}`);
+
+	// The label came from where the API has the users, which is not under the items.
+	expect(asked.filter((path) => path.includes(`/items/${USERS}`))).toEqual([]);
+	expect(asked).toContain('/users');
+
+	// It opens in the stock drawer of an item, as any other.
+	await row.click();
+	await expect(fieldOf(topDrawer(page), 'email').locator('input')).toHaveValue(me.email);
+	await topDrawer(page).locator('> .cancel button').click();
+	await expect(drawers(page)).toHaveCount(0);
+
+	await save(page);
+	expect(await stored(api, id, 'staff')).toEqual([user(me.id)]);
+});
+
+test('with selecting and sorting switched off, entries are only made, opened and removed', async ({ page, api }) => {
+	const { people } = world;
+	const id = await makeItem(api, { fixed: [person(people.Ada), person(people.Bram)] });
+
+	await openItem(page, MAIN, id);
+	const field = fieldOf(page, 'fixed');
+
+	await expect(rowsOf(field)).toHaveCount(2);
+	await expect(field.locator('.jr-handle')).toHaveCount(0);
+	await expect(field.locator('.jr-add')).toHaveCount(0);
+	await expect(field.locator('.jr-create')).toBeVisible();
+	await expect(field.locator('.jr-remove')).toHaveCount(2);
+
+	await rowsOf(field).first().click();
+	await expect(fieldOf(topDrawer(page), 'name').locator('input')).toHaveValue('Ada');
 });

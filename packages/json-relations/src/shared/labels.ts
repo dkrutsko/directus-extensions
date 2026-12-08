@@ -109,18 +109,17 @@ export interface TreeNode {
 }
 
 /**
- * What the Prefix option offers to click together: the extra fields, under "Fields", and the two keys every entry has.
- * The stock template input takes such a tree in place of the fields of a collection
- * (app/src/interfaces/_system/system-display-template/system-display-template.vue:16,59-62). It finds the field of a
- * placeholder by walking the tree along the parts of its path
+ * What the Prefix option offers to click together: the extra fields, under "Fields", which is all a prefix can name
+ * (`prefixOf`). Without extra fields it offers nothing. The stock template input takes such a tree in place of the
+ * fields of a collection (app/src/interfaces/_system/system-display-template/system-display-template.vue:16,59-62). It
+ * finds the field of a placeholder by walking the tree along the parts of its path
  * (app/src/components/v-field-template/v-field-template.vue:180-188), so `fields.role` is the child `role` of a node
  * `fields`, as a field of a related item is the child of its relation.
  */
 export function prefixTree(fields: readonly { field: string; name: string; type: string }[]): TreeNode[] {
 	const node = (key: string, name: string, type: string): TreeNode => ({ name, field: key.split('.').pop()!, collection: '', key, path: key, type });
 
-	const own = [node('collection', 'Collection', 'string'), node('item', 'Item Key', 'string')];
-	if (fields.length === 0) return own;
+	if (fields.length === 0) return [];
 
-	return [{ ...node('fields', 'Fields', 'alias'), children: fields.map((field) => node(`fields.${field.field}`, field.name, field.type)) }, ...own];
+	return [{ ...node('fields', 'Fields', 'alias'), children: fields.map((field) => node(`fields.${field.field}`, field.name, field.type)) }];
 }

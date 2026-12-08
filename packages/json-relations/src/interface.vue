@@ -6,10 +6,10 @@ import { useAppText } from './app/i18n';
 import { useItemSource } from './app/items';
 import { type Labelled, useLabels } from './app/use-labels';
 import { usePicking } from './app/use-picking';
-import { useReorder } from './app/use-reorder';
+import { useRefocus, useReorder } from './app/use-reorder';
 import { prefixOf } from './shared/labels';
 import { ADD_LABEL } from './shared/option-fields';
-import { allowed, creatable, type Place, placesAlong, sourcesOf, wayTo } from './shared/options';
+import { allowed, creatable, missing, type Place, placesAlong, sourcesOf, wayTo } from './shared/options';
 import { pageCount, pageWithin, shownOf } from './shared/paging';
 import { endpointOf, openable, routeOf } from './shared/system';
 import { add, check, type Entry, listOf, move, type Problem, readEntry, removeAt, replaceAt, setFields, type Step, valueOf } from './shared/value';
@@ -98,6 +98,8 @@ interface Row {
 	prefix: string | null;
 	/** The extra fields of the entry, as a form takes fields: those of the place it was picked at. */
 	fields: FormField[];
+	/** The names of those which need a value and have none. */
+	missing: string[];
 }
 
 type FormField = ReturnType<typeof formFieldsOf>[number];
@@ -112,34 +114,34 @@ const formFieldsOf = (place: Place | null) =>
 		meta: { width: 'full', ...field.meta, field: field.field, required: field.meta['required'] === true },
 	}));
 
-const rows = computed<Row[]>(() =>
-	list.value.map((raw, index) => {
-		const entry = readEntry(raw);
-		if (entry === null) return { index, raw, entry, place: null, own: null, way: [], prefix: null, fields: [] };
+/** One entry as it is drawn. Only the entries which are shown are read this way, however many the value holds. */
+function rowOf(raw: unknown, index: number): Row {
+	const entry = readEntry(raw);
+	if (entry === null) return { index, raw, entry, place: null, own: null, way: [], prefix: null, fields: [], missing: [] };
 
-		// The label of each item is drawn with the template of the place it was picked at, as far as the options
-		// still have one, and else with what its collection falls back to.
-		const along = placesAlong(options.value.places, entry);
-		const labelled = (collection: string, item: string, at: number): Labelled => ({
-			collection,
-			item,
-			template: items.templateFor(collection, along[at]?.template),
-		});
-		const steps = entry.via ?? [];
-		const place = along.at(-1) ?? null;
+	// The label of each item is drawn with the template of the place it was picked at, as far as the options still
+	// have one, and else with what its collection falls back to.
+	const along = placesAlong(options.value.places, entry);
+	const labelled = (collection: string, item: string, at: number): Labelled => ({
+		collection,
+		item,
+		template: items.templateFor(collection, along[at]?.template),
+	});
+	const steps = entry.via ?? [];
+	const place = along.at(-1) ?? null;
 
-		return {
-			index,
-			raw,
-			entry,
-			place,
-			own: labelled(entry.collection, entry.item, steps.length),
-			way: steps.map((step, at) => labelled(step.collection, step.item, at)),
-			prefix: prefixOf(options.value.prefix, entry),
-			fields: formFieldsOf(place),
-		};
-	}),
-);
+	return {
+		index,
+		raw,
+		entry,
+		place,
+		own: labelled(entry.collection, entry.item, steps.length),
+		way: steps.map((step, at) => labelled(step.collection, step.item, at)),
+		prefix: prefixOf(options.value.prefix, entry),
+		fields: formFieldsOf(place),
+		missing: missing(place?.fields ?? [], entry.fields).map((field) => field.name),
+	};
+}
 
 const problems = computed(() => {
 	const byIndex = new Map<number, Problem[]>();
@@ -166,7 +168,7 @@ watch(
 
 const pages = computed(() => pageCount(list.value.length, options.value.limit));
 const shown = computed(() => shownOf(list.value.length, viewOnly.value, page.value, options.value.limit, options.value.viewLimit));
-const visible = computed(() => rows.value.slice(shown.value.start, shown.value.end));
+const visible = computed<Row[]>(() => list.value.slice(shown.value.start, shown.value.end).map((raw, at) => rowOf(raw, shown.value.start + at)));
 
 const labels = useLabels(items, () => visible.value.flatMap((row) => (row.own ? [row.own, ...row.way] : [])));
 
@@ -195,6 +197,9 @@ function warningOf(row: Row): string | null {
 		if (problem.code === 'duplicate') parts.push('The field already holds this entry, and duplicates are not allowed.');
 		if (problem.code === 'over') parts.push(`The field takes at most ${options.value.maxItems}.`);
 	}
+
+	// Nothing refuses an entry whose required field was never filled in, so the row says it.
+	if (row.missing.length > 0) parts.push(`Needs a value: ${row.missing.join(', ')}.`);
 
 	return parts.length > 0 ? parts.join(' ') : null;
 }
@@ -359,18 +364,16 @@ function openFields(row: Row) {
 	fieldsOpen.value = true;
 }
 
-const empty = (value: unknown) => value === null || value === undefined || value === '';
-
 function saveFields() {
 	const current = fieldsOf.value;
 	if (current === null || viewOnly.value) return;
 
-	// Nothing on the server knows these fields, so this is the one place a required one is asked for.
-	const merged = { ...current.stored, ...current.draft };
-	const missing = current.fields.filter((field) => field.meta.required && empty(merged[field.field]));
+	// Nothing on the server knows these fields, so this is the one place a required one is asked for. A value which
+	// was taken away comes back as `null` and counts as none.
+	const without = missing(current.fields, { ...current.stored, ...current.draft });
 
-	if (missing.length > 0) {
-		fieldsErrors.value = missing.map((field) => ({ code: 'FAILED_VALIDATION', field: field.field, type: 'nnull' }));
+	if (without.length > 0) {
+		fieldsErrors.value = without.map((field) => ({ code: 'FAILED_VALIDATION', field: field.field, type: 'nnull' }));
 		return;
 	}
 
@@ -406,30 +409,16 @@ function startDrag(event: PointerEvent, at: number) {
 		);
 }
 
-// The place of the entry which the keys just moved. Once the form has handed the new value back and the rows are
-// drawn again, the handle at that place gets the focus, so the next press of a key moves the same entry on.
-let moved: number | null = null;
-
-watch(
-	list,
-	async () => {
-		if (moved === null) return;
-
-		const at = moved - shown.value.start;
-		moved = null;
-
-		await nextTick();
-		rowElements()[at]?.querySelector<HTMLElement>('.jr-handle')?.focus();
-	},
-	{ flush: 'post' },
-);
+// The form hands the new value back, the rows are drawn again, and the handle of the entry which the keys moved gets
+// the focus where it is now.
+const refocus = useRefocus<number>(list, (index) => rowElements()[index - shown.value.start]?.querySelector<HTMLElement>('.jr-handle'));
 
 /** The arrow keys on a handle move its entry one place, also over the edge of a page. */
 function nudge(row: Row, by: -1 | 1) {
 	const to = row.index + by;
 	if (!sortable.value || to < 0 || to >= list.value.length) return;
 
-	moved = to;
+	refocus(to);
 	page.value = Math.floor(to / options.value.limit) + 1;
 	commit(move(list.value, row.index, to));
 }
@@ -555,10 +544,10 @@ function nudge(row: Row, by: -1 | 1) {
 			</v-list-item>
 		</v-list>
 
-		<div v-if="single && list.length === 1 && rows[0]?.entry && rows[0].fields.length > 0" class="jr-inline">
+		<div v-if="single && list.length === 1 && visible[0]?.entry && visible[0].fields.length > 0" class="jr-inline">
 			<v-form
-				:fields="rows[0].fields"
-				:initial-values="valuesOf(rows[0])"
+				:fields="visible[0].fields"
+				:initial-values="valuesOf(visible[0])"
 				:model-value="{}"
 				primary-key="+"
 				:disabled="viewOnly"

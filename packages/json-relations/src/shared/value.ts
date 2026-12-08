@@ -68,17 +68,24 @@ export function valueOf(list: readonly unknown[]): unknown[] | null {
 	return list.length > 0 ? [...list] : null;
 }
 
+/**
+ * A primary key as the value holds one, or `null` for what is none: text which is not empty, or a number as its text.
+ * The API hands out the key of an integer column as a number, and a value written from outside may hold one.
+ */
+export function keyText(value: unknown): string | null {
+	if (typeof value === 'string' && value !== '') return value;
+	if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+	return null;
+}
+
 /** A link, when `raw` is one. A key which arrives as a number is read as its text; the writer only writes text. */
 export function readLink(raw: unknown): Link | null {
 	if (!isObject(raw)) return null;
 
-	const { collection, item } = raw;
-	if (typeof collection !== 'string' || collection === '') return null;
+	const { collection } = raw;
+	const item = keyText(raw['item']);
 
-	if (typeof item === 'string' && item !== '') return { collection, item };
-	if (typeof item === 'number' && Number.isFinite(item)) return { collection, item: String(item) };
-
-	return null;
+	return typeof collection === 'string' && collection !== '' && item !== null ? { collection, item } : null;
 }
 
 /** A step, when `raw` is one: a link, and the name of a field. */

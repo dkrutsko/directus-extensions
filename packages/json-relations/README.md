@@ -58,7 +58,7 @@ A row opens its settings:
 | Selectable | `selectable` | on | Whether an item can be picked here. Off leaves the row as a step to what is under it: teams which cannot be linked themselves, only their members. |
 | Display Template | `template` | none | The label of an item. Empty uses the display template of its collection, then the primary key. |
 | Filter | `filter` | none | Limits the items which can be picked here. `{{ field }}` is the value of that field in the form the interface is in, as in the filter of the stock Many to One. |
-| Edit Fields | `fields` | none | Extra fields of each entry picked here, kept in the value beside the link. Each has a key, a type, an interface and its options, as a field of a stock Repeater has, and is stored in the same shape. |
+| Edit Fields | `fields` | none | Extra fields of each entry picked here, kept in the value beside the link. Each has a key, a type, an interface and its options, as a field of a stock Repeater has, and is stored in the same shape. An entry which lacks a value for a required one is marked with a warning. |
 
 The rows under a row are stored in its `children`.
 
@@ -232,14 +232,15 @@ A list of entries, or `null` for a field which links to nothing. Each entry has 
 There is no relation behind the field, and these follow from it. [docs/design.md](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-relations/docs/design.md) has the reasons.
 
 - **No referential integrity.** Deleting a linked item leaves its entry behind. The field shows it as unavailable.
-- **Nothing on the server enforces the options.** Maximum Items, the collections and fields which can be picked, required extra fields and that the items exist are checked in the form only. A write through the API skips all of it.
+- **Nothing on the server enforces the options.** Maximum Items, the collections and fields which can be picked, and that the items exist are checked in the form only, and a write through the API skips all of it. A required extra field is asked for in its drawer and its entry is marked while it is missing, but the item saves without it.
 - **Linked items are saved at once.** An item which is made or changed from the field is saved when its drawer is confirmed, not with the item the field is on, and cancelling that does not undo it. The drawer says so, and Creating Items is off by default.
 - **No querying through the field.** The API cannot expand the links (`fields=owner.name`), filter by them or follow them back. A text search with `_contains` is the closest.
+- **A picker takes only so many keys.** What a field holds is kept out of its picker, and what an item lists is kept in, by their keys in the address of a request. A server refuses an address which is too long: with the defaults of Directus that is 275 keys which are UUIDs. An item which lists more cannot be picked through.
 - **Permissions are those of the linked collections.** A user who may not read one sees the keys of its entries, is not offered it in the menu to add entries, and is not offered what is picked through it. A field which a template names and the user may not read is left out of the label.
 
 ## Compatibility
 
-Built and tested against Directus 11.17.4. The `host` range starts at 11.15.0, but only 11.17.4 has been tested. Tested in Chromium; the dark theme was checked by hand.
+Built and tested against Directus 11.17.4. The `host` range starts at 11.15.0, but only 11.17.4 has been tested. The tests run in Chromium; they were also run in Firefox and WebKit, where the field works the same. The dark theme was checked by hand. A server which sets `QUERY_LIMIT_MAX` is supported: the field asks for no more rows in one request than it returns.
 
 ## Development
 

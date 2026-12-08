@@ -132,6 +132,17 @@ export function readFields(raw: unknown): ExtraField[] {
 	return fields;
 }
 
+/** Whether nothing is there: no value, or text without a character. */
+const blank = (value: unknown): boolean => value === null || value === undefined || value === '';
+
+/**
+ * The extra fields which need a value and have none in `values`, the values an entry holds or would hold. Nothing on
+ * the server knows these fields, so the field is the one place a required one is asked for.
+ */
+export function missing(fields: readonly ExtraField[], values: Record<string, unknown> | undefined): ExtraField[] {
+	return fields.filter((field) => field.meta['required'] === true && blank(values?.[field.field]));
+}
+
 /**
  * One place and everything under it, from a row of the option. A collection is named by `collection`, or is the row
  * itself where that is text. A place under another is named by `field`, which has to be a field of the place above

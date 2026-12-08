@@ -13,8 +13,14 @@ export const PEOPLE = 'sandbox_json_relations_people';
 export const GUESTS = 'sandbox_json_relations_guests';
 export const DUTIES = 'sandbox_json_relations_duties';
 export const ROSTER = 'sandbox_json_relations_roster';
+export const VESSELS = 'sandbox_json_relations_vessels';
+export const BERTHS = 'sandbox_json_relations_berths';
+export const USERS = 'directus_users';
 
 const ID = { field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } };
+
+// The vessels and their berths have keys which are UUIDs, as the collections of most projects do.
+const UUID = { field: 'id', type: 'uuid', schema: { is_primary_key: true }, meta: { hidden: true, special: ['uuid'] } };
 
 export const ROLE = { field: 'role', name: 'role', type: 'string', meta: { field: 'role', type: 'string', interface: 'input', required: true, width: 'half' } };
 export const WEIGHT = { field: 'weight', name: 'weight', type: 'integer', meta: { field: 'weight', type: 'integer', interface: 'input', width: 'half' } };
@@ -74,12 +80,20 @@ export const FIELDS: Record<string, Record<string, unknown>> = {
 	roles: { collections: [{ collection: PEOPLE, fields: [ROLE, WEIGHT] }], prefix: '{{ fields.role }}:' },
 	maker: { collections: [{ collection: PEOPLE, template: '{{ name }} of {{ team.name }}' }], enableCreate: true, enableLink: true },
 	frozen: { collections: [{ collection: TEAMS }, { collection: PEOPLE }], limit: 5, viewLimit: 2 },
+	// Keys which are UUIDs: a vessel, or a berth of a vessel, by its One to Many field `berths`.
+	fleet: { collections: [{ collection: VESSELS, children: [{ field: 'berths', collection: BERTHS }] }] },
+	// A system collection: its items are not under `/items`, and have a page of their own module.
+	staff: { collections: [{ collection: USERS, template: '{{ email }}' }], enableLink: true },
+	// Nothing to pick and no order to change: entries are made, opened and removed.
+	fixed: { collections: [{ collection: PEOPLE }], enableSelect: false, enableSort: false, enableCreate: true },
 };
 
 export interface World {
 	teams: Record<'Harbour' | 'Lantern', string>;
 	people: Record<'Ada' | 'Bram' | 'Cleo' | 'Dov' | 'Esme', string>;
 	duties: Record<'Open the quay' | 'Log the arrivals' | 'Light the lamps', string>;
+	vessels: Record<'Kestrel' | 'Marlin', string>;
+	berths: Record<'North quay' | 'South quay' | 'Slip', string>;
 }
 
 /**
@@ -89,9 +103,12 @@ export interface World {
  * `roster` (Many to Any) of people and duties: Dov, Esme and the duty of Cleo at Harbour, nothing at Lantern. And
  * `contacts`, a field of this interface: Bram, Esme, a person who is no longer there and the first duty of Ada at
  * Harbour, nothing at Lantern.
+ *
+ * Beside them two vessels and three berths, whose keys are UUIDs: a vessel lists its `berths` (One to Many), two of
+ * Kestrel and one of Marlin.
  */
 export async function makeWorld(api: Api): Promise<World> {
-	await api.drop(MAIN, ROSTER, GUESTS, DUTIES, PEOPLE, TEAMS);
+	await api.drop(MAIN, ROSTER, GUESTS, DUTIES, PEOPLE, TEAMS, BERTHS, VESSELS);
 
 	await api.post('/collections', {
 		collection: TEAMS,
@@ -233,6 +250,46 @@ export async function makeWorld(api: Api): Promise<World> {
 	});
 
 	await api.post('/collections', {
+		collection: VESSELS,
+		meta: { icon: 'sailing', display_template: '{{name}}' },
+		schema: {},
+		fields: [UUID, { field: 'name', type: 'string', schema: {}, meta: { interface: 'input' } }],
+	});
+
+	await api.post('/collections', {
+		collection: BERTHS,
+		meta: { icon: 'anchor', display_template: '{{name}}' },
+		schema: {},
+		fields: [
+			UUID,
+			{ field: 'name', type: 'string', schema: {}, meta: { interface: 'input' } },
+			{ field: 'vessel', type: 'uuid', schema: {}, meta: { interface: 'select-dropdown-m2o', special: ['m2o'] } },
+		],
+	});
+
+	await api.post(`/fields/${VESSELS}`, { field: 'berths', type: 'alias', meta: { interface: 'list-o2m', special: ['o2m'] } });
+	await api.post('/relations', {
+		collection: BERTHS,
+		field: 'vessel',
+		related_collection: VESSELS,
+		meta: { one_field: 'berths' },
+		schema: { on_delete: 'SET NULL' },
+	});
+
+	// Items which were made together come back in the order of their keys, which for a UUID is no order: by name, then.
+	const keysOf = (made: { id: string; name: string }[]) => Object.fromEntries(made.map(({ id, name }) => [name, id]));
+
+	const vessels = keysOf(await api.post(`/items/${VESSELS}`, [{ name: 'Kestrel' }, { name: 'Marlin' }])) as World['vessels'];
+
+	const berths = keysOf(
+		await api.post(`/items/${BERTHS}`, [
+			{ name: 'North quay', vessel: vessels.Kestrel },
+			{ name: 'South quay', vessel: vessels.Kestrel },
+			{ name: 'Slip', vessel: vessels.Marlin },
+		]),
+	) as World['berths'];
+
+	await api.post('/collections', {
 		collection: MAIN,
 		meta: { icon: 'link' },
 		schema: {},
@@ -273,6 +330,8 @@ export async function makeWorld(api: Api): Promise<World> {
 		teams: { Harbour: String(harbour), Lantern: String(lantern) },
 		people: { Ada: String(ada), Bram: String(bram), Cleo: String(cleo), Dov: String(dov), Esme: String(esme) },
 		duties: { 'Open the quay': String(quay), 'Log the arrivals': String(arrivals), 'Light the lamps': String(lamps) },
+		vessels,
+		berths,
 	};
 }
 
@@ -291,6 +350,9 @@ const entry = (collection: string, key: string, { via = [], ...more }: More = {}
 export const team = (key: string, more: More = {}) => entry(TEAMS, key, more);
 export const person = (key: string, more: More = {}) => entry(PEOPLE, key, more);
 export const duty = (key: string, more: More = {}) => entry(DUTIES, key, more);
+export const vessel = (key: string, more: More = {}) => entry(VESSELS, key, more);
+export const berth = (key: string, more: More = {}) => entry(BERTHS, key, more);
+export const user = (key: string, more: More = {}) => entry(USERS, key, more);
 
 /** One step of the way of an entry: the item of another entry, and the field of it which lists what was picked next. */
 export const step = (of: { item: Link[] }, field: string): Link => ({ ...of.item.at(-1)!, field });
@@ -352,6 +414,18 @@ export async function pickOne(page: Page, name: string) {
  * there: with its upper edge above that row, or its lower edge below it.
  */
 export async function drag(page: Page, handle: Locator, target: Locator, side: 'above' | 'below') {
+	// The mouse of Playwright presses whatever is under it: the handle has to be on top, and no longer under a drawer
+	// which is still sliding away.
+	await expect
+		.poll(() =>
+			handle.evaluate((element) => {
+				const box = element.getBoundingClientRect();
+				const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+				return top !== null && element.contains(top);
+			}),
+		)
+		.toBe(true);
+
 	const from = (await handle.boundingBox())!;
 	const to = (await target.boundingBox())!;
 	const x = from.x + from.width / 2;
@@ -394,17 +468,34 @@ export async function drag(page: Page, handle: Locator, target: Locator, side: '
 	expect(await glides()).toBe(0);
 }
 
-export const READER = { email: 'reader@example.com', password: 'sandbox-reader' };
+/** A user who is no administrator: how they sign in, and what they may read beside the main collection. */
+export interface Reader {
+	email: string;
+	password: string;
+	name: string;
+	reads: string[];
+}
+
+/** Reads the people, and nothing else: not the teams, the duties or the junctions. */
+export const READER: Reader = { email: 'reader@example.com', password: 'sandbox-reader', name: 'Sandbox JSON Relations reader', reads: [PEOPLE] };
 
 /**
- * Makes a user who is no administrator, afresh: one who may read and change the items of the main collection and read
- * the people, and nothing else of the collections of these tests. The teams, the duties and the junctions are not
- * theirs to read.
+ * Reads the teams, the people, the duties and the roster, the junction of the Many to Any field, and so everything a
+ * pick through a team needs, but for one thing: the junction of the guests is not theirs.
  */
-export async function makeReader(api: Api) {
-	const name = 'Sandbox JSON Relations reader';
+export const PICKER: Reader = {
+	email: 'picker@example.com',
+	password: 'sandbox-picker',
+	name: 'Sandbox JSON Relations picker',
+	reads: [TEAMS, PEOPLE, DUTIES, ROSTER],
+};
 
-	for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${READER.email}&fields=id`)) await api.delete(`/users/${user.id}`);
+/**
+ * Makes a user who is no administrator, afresh: one who may read and change the items of the main collection, and read
+ * the collections they are made for.
+ */
+export async function makeReader(api: Api, { email, password, name, reads }: Reader = READER) {
+	for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${email}&fields=id`)) await api.delete(`/users/${user.id}`);
 	for (const role of await api.get<{ id: string }[]>(`/roles?filter[name][_eq]=${encodeURIComponent(name)}&fields=id`)) await api.delete(`/roles/${role.id}`);
 	for (const policy of await api.get<{ id: string }[]>(`/policies?filter[name][_eq]=${encodeURIComponent(name)}&fields=id`)) {
 		await api.delete(`/policies/${policy.id}`);
@@ -413,11 +504,17 @@ export async function makeReader(api: Api) {
 	const policy = await api.post<{ id: string }>('/policies', { name, icon: 'badge', app_access: true, admin_access: false });
 	const allow = (collection: string, action: string) => ({ policy: policy.id, collection, action, fields: ['*'], permissions: {}, validation: {} });
 
-	await api.post('/permissions', [allow(MAIN, 'read'), allow(MAIN, 'update'), allow(PEOPLE, 'read')]);
+	await api.post('/permissions', [allow(MAIN, 'read'), allow(MAIN, 'update'), ...reads.map((collection) => allow(collection, 'read'))]);
 
 	const role = await api.post<{ id: string }>('/roles', { name });
 	await api.post('/access', { role: role.id, policy: policy.id });
-	await api.post('/users', { ...READER, role: role.id });
+	await api.post('/users', { email, password, role: role.id });
+}
+
+/** Signs the page in as a user who is no administrator. It was signed in as the administrator until then. */
+export async function signIn(page: Page, { email, password }: Reader) {
+	const signedIn = await page.context().request.post('/auth/login', { data: { email, password, mode: 'session' } });
+	expect(signedIn.ok()).toBe(true);
 }
 
 /**

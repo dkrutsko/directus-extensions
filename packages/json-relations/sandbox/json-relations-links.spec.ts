@@ -368,8 +368,22 @@ test('fields on a link: edited in a drawer, kept in the value, shown as the pref
 	await openItem(page, MAIN, id);
 	const field = fieldOf(page, 'roles');
 	const ada = rowsOf(field).nth(0);
+	const bram = rowsOf(field).nth(1);
 
+	// Role is required and neither has one: nothing refuses such an entry, so each row says what it needs.
 	await expect(ada.locator('.jr-prefix')).toHaveCount(0);
+	await expect(ada.locator('.jr-warning')).toBeVisible();
+	await expect(bram.locator('.jr-warning')).toBeVisible();
+
+	// The app has one timer for every tooltip of the page, and whatever is drawn again with one stops it
+	// (app/src/directives/tooltip.ts:29-51 in Directus 11.17.4). A page which has just loaded still draws, so the
+	// pointer comes back until the tooltip is there.
+	await expect(async () => {
+		await page.mouse.move(0, 0);
+		await ada.locator('.jr-warning').hover();
+		await expect(page.locator('#tooltip')).toContainText('Needs a value: Role.', { timeout: 1500 });
+	}).toPass();
+
 	await ada.locator('.jr-fields').click();
 
 	const drawer = topDrawer(page);
@@ -387,6 +401,8 @@ test('fields on a link: edited in a drawer, kept in the value, shown as the pref
 	await expect(drawers(page)).toHaveCount(0);
 
 	await expect(ada.locator('.jr-prefix')).toHaveText('Lead:');
+	await expect(ada.locator('.jr-warning')).toHaveCount(0);
+	await expect(bram.locator('.jr-warning')).toBeVisible();
 	// The drawer opened the fields, not the item.
 	await expect(ada).toContainText('Ada');
 
@@ -426,8 +442,11 @@ test('inside a Repeater: a row holds a single link with a field, picked and edit
 	await expect(rowsOf(who)).toHaveCount(1);
 	await expect(rowsOf(who).first()).toContainText('Dov');
 
-	// With one link, its fields are under it: no third drawer.
+	// With one link, its fields are under it: no third drawer. The form there refuses nothing, so the link says that
+	// its role is still needed, until it has one.
+	await expect(who.locator('.jr-warning')).toBeVisible();
 	await who.locator('.jr-inline .field[data-field="role"] input').fill('Lead');
+	await expect(who.locator('.jr-warning')).toHaveCount(0);
 	await expect(drawers(page)).toHaveCount(1);
 
 	await confirm(row);

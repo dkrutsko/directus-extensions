@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useStores } from '@directus/extensions-sdk';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import DragHandle from './app/drag-handle.vue';
 import { useAppText } from './app/i18n';
 import { useItemSource } from './app/items';
-import { useReorder } from './app/use-reorder';
+import { useRefocus, useReorder } from './app/use-reorder';
 import {
 	addRow,
 	childrenOf,
@@ -87,6 +87,8 @@ interface Line {
 	icon: string;
 	selectable: boolean;
 	extraFields: number;
+	/** Whether a field can still be added under it: one which lists items and is not a place there yet. */
+	room: boolean;
 	/** How many rows there are beside it, itself among them, and which of them it is. */
 	beside: number;
 	at: number;
@@ -118,6 +120,7 @@ function linesOf(list: Row[], parent: Line | null): Line[] {
 			icon: parent === null ? (collection !== null ? items.iconOf(collection) : 'box') : 'subdirectory_arrow_right',
 			selectable: row['selectable'] !== false,
 			extraFields: Array.isArray(row['fields']) ? row['fields'].length : 0,
+			room: fieldChoices(collection, childrenOf(row), null).length > 0,
 			beside: list.length,
 			at,
 		};
@@ -168,9 +171,6 @@ function fieldChoices(collection: string | null, beside: Row[], own: string | nu
 		.filter((list) => !taken.has(listId(list)))
 		.map((list) => ({ text: `${items.fieldName(collection, list.field)} → ${items.nameOf(list.collection)}`, value: listId(list) }));
 }
-
-/** Whether a field can still be added under a line. */
-const roomUnder = (line: Line) => fieldChoices(line.collection, childrenOf(line.row), null).length > 0;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Moving a row among the rows beside it
@@ -224,25 +224,12 @@ const lifted = (line: Line) => {
 	return at !== null && reorder.lifted(reorder.drag.value!.group, at);
 };
 
-// Where the row is which the keys just moved. Once the options have come back and the rows are drawn again, the
-// handle there gets the focus, so the next press of a key moves the same row on.
-let moved: string | null = null;
-
-watch(
-	lines,
-	async () => {
-		if (moved === null) return;
-
-		const where = moved;
-		moved = null;
-
-		await nextTick();
-		lineElements()
-			.find((element) => element.dataset['where'] === where)
-			?.querySelector<HTMLElement>('.jro-handle')
-			?.focus();
-	},
-	{ flush: 'post' },
+// The options come back, the rows are drawn again, and the handle of the row which the keys moved gets the focus
+// where it is now.
+const refocus = useRefocus<string>(lines, (where) =>
+	lineElements()
+		.find((element) => element.dataset['where'] === where)
+		?.querySelector<HTMLElement>('.jro-handle'),
 );
 
 /** The arrow keys on a handle move its row one place among the rows beside it. */
@@ -250,7 +237,7 @@ function nudge(line: Line, by: -1 | 1) {
 	const to = line.at + by;
 	if (to < 0 || to >= line.beside) return;
 
-	moved = [...line.where.slice(0, -1), to].join('.');
+	refocus([...line.where.slice(0, -1), to].join('.'));
 	store(moveRow(rows.value, line.where, to));
 }
 
@@ -434,10 +421,10 @@ const form = computed(() => toForm(props.value));
 
 					<span class="jro-actions" @click.stop>
 						<v-icon
-							v-tooltip="roomUnder(line) ? 'Add a field under it' : 'No further field of it lists items'"
+							v-tooltip="line.room ? 'Add a field under it' : 'No further field of it lists items'"
 							name="add"
 							clickable
-							:disabled="!roomUnder(line)"
+							:disabled="!line.room"
 							class="jro-add-field"
 							@click="addField(line)"
 						/>

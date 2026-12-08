@@ -7,7 +7,7 @@
 // and `GET /fields` return them in these shapes.
 
 import { isObject } from './object';
-import { listOf, readEntry } from './value';
+import { keyText, listOf, readEntry } from './value';
 
 /** The id of the interface of this package, as `src/interface.ts` defines it: what makes a field a Builder (JSON) field. */
 export const BUILDER = 'list-json-relations';
@@ -176,14 +176,8 @@ export function deepToAsk(list: ListField, page?: Page): Record<string, Record<s
 	return { [list.field]: rows };
 }
 
-/** A primary key as the value stores it, or `null` for what is none. The API hands a related item over as its key or as an object. */
-function keyOf(value: unknown, primaryKey: string): string | null {
-	const key = isObject(value) ? value[primaryKey] : value;
-
-	if (typeof key === 'string' && key !== '') return key;
-	if (typeof key === 'number' && Number.isFinite(key)) return String(key);
-	return null;
-}
+/** The key of a related item, or `null` for what has none. The API hands a related item over as its key or as an object. */
+const keyOf = (value: unknown, primaryKey: string): string | null => keyText(isObject(value) ? value[primaryKey] : value);
 
 /** The rows of a relational field, out of the item as the API returned it. */
 const rowsOf = (list: ListField, item: unknown): unknown[] => (isObject(item) && Array.isArray(item[list.field]) ? (item[list.field] as unknown[]) : []);

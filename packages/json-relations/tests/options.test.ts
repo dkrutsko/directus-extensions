@@ -5,6 +5,7 @@ import {
 	count,
 	creatable,
 	fieldsOfAll,
+	missing,
 	PAGE_SIZE,
 	placeOf,
 	placesAlong,
@@ -483,6 +484,36 @@ describe('edit fields', () => {
 		['on-call  lead', 'On Call Lead'],
 	])('the key %s reads %s', (key, title) => {
 		expect(titleOf(key)).toBe(title);
+	});
+});
+
+describe('required extra fields', () => {
+	const fields = readFields([
+		{ field: 'role', type: 'string', meta: { required: true } },
+		{ field: 'weight', type: 'integer', meta: { required: true } },
+		{ field: 'note', type: 'string', meta: {} },
+		{ field: 'loose', type: 'string', meta: { required: 'yes' } },
+	]);
+
+	const keys = (values: Record<string, unknown> | undefined) => missing(fields, values).map((field) => field.field);
+
+	test('one which has no value is missing, whatever else the entry holds', () => {
+		expect(keys({ role: 'Lead', note: 'x' })).toEqual(['weight']);
+		expect(keys({ role: 'Lead', weight: 2 })).toEqual([]);
+	});
+
+	test('an entry without any values misses every required one', () => {
+		expect(keys(undefined)).toEqual(['role', 'weight']);
+		expect(keys({})).toEqual(['role', 'weight']);
+	});
+
+	test('null and empty text are no value; zero and false are', () => {
+		expect(keys({ role: null, weight: 0 })).toEqual(['role']);
+		expect(keys({ role: '', weight: false })).toEqual(['role']);
+	});
+
+	test('only the switch itself makes a field required', () => {
+		expect(keys({ role: 'Lead', weight: 1 })).not.toContain('loose');
 	});
 });
 
