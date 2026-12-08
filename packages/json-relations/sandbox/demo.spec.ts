@@ -53,6 +53,9 @@ test('the demo shows what its notes say: people of a team, a duty three levels d
 	await expect(rows('roles_by_place').nth(2).locator('.jr-prefix')).toHaveText('Lead:');
 
 	await expect(rows('roles').nth(0).locator('.jr-prefix')).toHaveText('Lead:');
+	// The role is required there: the entry which has one is not marked, the one without is.
+	await expect(rows('roles').nth(0).locator('.jr-warning')).toHaveCount(0);
+	await expect(rows('roles').nth(2).locator('.jr-warning')).toBeVisible();
 	await expect(rows('paged')).toHaveCount(3);
 	await expect(page.locator('main .field[data-field="archive"] .jr-rest')).toHaveText('and 3 more');
 

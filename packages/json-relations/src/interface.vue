@@ -275,7 +275,6 @@ interface Editing {
 	key: string;
 	/** What the drawer starts with: nothing, or what could not be saved. */
 	edits: Record<string, unknown>;
-	replace: number | null;
 }
 
 const editing = ref<Editing | null>(null);
@@ -299,11 +298,11 @@ async function openDrawer(next: Omit<Editing, 'id'>) {
 const opens = (row: Row) => row.entry !== null && row.own !== null && openable(row.entry.collection, row.entry.item) && labels.stateOf(row.own) != null;
 
 function open(row: Row) {
-	if (row.entry && opens(row)) void openDrawer({ collection: row.entry.collection, key: row.entry.item, edits: {}, replace: null });
+	if (row.entry && opens(row)) void openDrawer({ collection: row.entry.collection, key: row.entry.item, edits: {} });
 }
 
-function create(place: Place, replace: number | null = null) {
-	void openDrawer({ collection: place.collection, key: '+', edits: {}, replace });
+function create(place: Place) {
+	void openDrawer({ collection: place.collection, key: '+', edits: {} });
 }
 
 /**
@@ -322,7 +321,8 @@ async function save(edits: Record<string, unknown>) {
 			const key: unknown = response.data?.data?.[primaryKey];
 
 			if (typeof key !== 'string' && typeof key !== 'number') throw new Error('The item was saved, but the API did not return its key.');
-			take(current.collection, [String(key)], [], current.replace);
+			// A new item goes to the end: the field offers to make one only while it has room.
+			take(current.collection, [String(key)], [], null);
 		} else {
 			// The drawer adds the key of the item to what it hands back (overlay-item.vue:559-561); it is in the address.
 			const { [primaryKey]: _, ...changes } = edits;

@@ -143,6 +143,9 @@ const ROLE = {
 	},
 };
 
+// The same field with the switch for a value which is required.
+const REQUIRED_ROLE = { ...ROLE, meta: { ...ROLE.meta, required: true } };
+
 const SHARE = {
 	field: 'share',
 	name: 'share',
@@ -256,8 +259,8 @@ const NESTED = [
 
 const FIELDS = [
 	relations('roles', 'Fields on each link, and a prefix', {
-		note: 'Each entry has a role and a share, kept in the value beside the link. The role is shown before the name.',
-		options: { collections: [{ collection: PEOPLE, fields: [ROLE, SHARE] }], prefix: '{{ fields.role }}:' },
+		note: 'Each entry has a role and a share, kept in the value beside the link. The role is shown before the name. It is required here: an entry without one is marked with a warning, and its drawer does not close without it.',
+		options: { collections: [{ collection: PEOPLE, fields: [REQUIRED_ROLE, SHARE] }], prefix: '{{ fields.role }}:' },
 		values: [
 			[person(1, { fields: { role: 'Lead', share: 50 } }), person(2, { fields: { role: 'Backup', share: 30 } }), person(3)],
 			[person(5, { fields: { role: 'Observer' } })],
