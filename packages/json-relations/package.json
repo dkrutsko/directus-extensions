@@ -1,7 +1,7 @@
 {
   "name": "directus-extension-json-relations",
   "description": "Builder (JSON) interface and display for Directus: links to items of one or more collections kept as a JSON array on the item itself, with fields on each link, picking through the list fields of another item, and use inside a Repeater",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "author": {
     "name": "David Krutsko",

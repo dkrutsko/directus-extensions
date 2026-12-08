@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- First release published by the manual Publish workflow through npm trusted publishing, which validates the trusted publisher configuration. No functional changes.
+
 ## 0.1.0
 
 - Initial release. The **Builder (JSON)** interface (`list-json-relations`) for `json` fields: links to items of one or more collections, kept as a JSON list on the item itself, with no junction collection and no relation.
