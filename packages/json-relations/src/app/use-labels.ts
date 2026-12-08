@@ -40,8 +40,15 @@ export function useLabels(items: Items, links: () => Labelled[]): Labels {
 		return fields;
 	}
 
-	// The fields are part of the name: another template asks for other fields, and so for the item again.
-	const nameOf = (link: Labelled) => JSON.stringify([link.collection, link.item, fieldsOf(link)]);
+	// The fields are part of the name: another template asks for other fields, and so for the item again. A link is
+	// named once: the template asks for the state of each several times in one drawing.
+	const names = new WeakMap<Labelled, string>();
+
+	function nameOf(link: Labelled): string {
+		let name = names.get(link);
+		if (name === undefined) names.set(link, (name = JSON.stringify([link.collection, link.item, fieldsOf(link)])));
+		return name;
+	}
 
 	watchEffect(() => {
 		void round.value;

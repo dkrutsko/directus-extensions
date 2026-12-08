@@ -365,7 +365,7 @@ describe('checking a value against the options', () => {
 		expect(check([TEAM, 'broken'], LIMITS)).toEqual([{ index: 1, code: 'shape' }]);
 	});
 
-	test('an entry which is a link with no list, as a first draft of the format had it, cannot be read', () => {
+	test('an entry which is a link, with no list of the way to it, cannot be read', () => {
 		expect(check([{ collection: 'teams', item: '1' }], LIMITS)).toEqual([{ index: 0, code: 'shape' }]);
 	});
 

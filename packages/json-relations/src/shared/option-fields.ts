@@ -15,6 +15,7 @@
 //    A component gets the current options there as everywhere else (the same file, 107-113).
 
 import { prefixTree } from './labels';
+import { isObject } from './object';
 import { PAGE_SIZE } from './options';
 
 /** A field of a form, as far as `v-form` reads it. */
@@ -61,8 +62,6 @@ export const OPTION_KEYS = [
  * has `collection` alone; a place under another has `field`, and the `collection` of the items which that field lists.
  */
 export const PLACE_KEYS = ['collection', 'field', 'selectable', 'template', 'filter', 'fields'] as const;
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** What the add button says when Add Button Label is empty. */
 export const ADD_LABEL = 'Add item';

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { landing, pageCount, pageWithin, shownOf } from '../src/shared/paging';
-import { endpointOf, openable, routeOf } from '../src/shared/system';
+import { landing, pageCount, pageWithin, roomOf, shownOf } from '../src/shared/paging';
 
 describe('pages', () => {
 	test('an empty value has one page, and a full page does not start another', () => {
@@ -30,58 +29,51 @@ describe('pages', () => {
 });
 
 describe('where a dragged row lands', () => {
-	// Four rows of 40 pixels with a gap of 8: their middles.
-	const middles = [20, 68, 116, 164];
+	// Four rows of 40 pixels with a gap of 8.
+	const rows = [0, 48, 96, 144].map((top) => ({ top, bottom: top + 40 }));
 
-	test('it stays until its middle passes the middle of a neighbour', () => {
-		expect(landing(middles, 1, 68)).toBe(1);
-		expect(landing(middles, 1, 115)).toBe(1);
-		expect(landing(middles, 1, 21)).toBe(1);
+	test('it stays until its leading edge passes the middle of a neighbour', () => {
+		expect(landing(rows, 1, 0)).toBe(1);
+		// Down: its lower edge, at 88, has 28 to go to the middle of the next row, at 116.
+		expect(landing(rows, 1, 28)).toBe(1);
+		// Up: its upper edge, at 48, has 28 to go to the middle of the row before, at 20.
+		expect(landing(rows, 1, -28)).toBe(1);
 	});
 
 	test('down past the middle of a row takes the place of that row', () => {
-		expect(landing(middles, 1, 117)).toBe(2);
-		expect(landing(middles, 0, 500)).toBe(3);
+		expect(landing(rows, 1, 29)).toBe(2);
+		expect(landing(rows, 0, 500)).toBe(3);
 	});
 
 	test('up past the middle of a row takes the place of that row', () => {
-		expect(landing(middles, 2, 67)).toBe(1);
-		expect(landing(middles, 3, -50)).toBe(0);
-	});
-});
-
-describe('where the items of a collection are', () => {
-	test('in the API', () => {
-		expect(endpointOf('people')).toBe('/items/people');
-		expect(endpointOf('directus_users')).toBe('/users');
-		expect(endpointOf('directus_files')).toBe('/files');
+		expect(landing(rows, 2, -29)).toBe(1);
+		expect(landing(rows, 3, -500)).toBe(0);
 	});
 
-	test('in the Data Studio', () => {
-		expect(routeOf('people', '4')).toBe('/content/people/4');
-		expect(routeOf('people', 'a b/c')).toBe('/content/people/a%20b%2Fc');
-		expect(routeOf('directus_users', 'u-1')).toBe('/users/u-1');
-		expect(routeOf('directus_files', 'f-1')).toBe('/files/f-1');
-		expect(routeOf('directus_roles', 'r-1')).toBeNull();
-	});
-});
+	test('a tall row lands by its edge, however far away its middle is', () => {
+		// A row of 40 pixels, then one with two rows under it, 136 pixels in all.
+		const tree = [
+			{ top: 0, bottom: 40 },
+			{ top: 48, bottom: 184 },
+		];
 
-describe('which keys may reach the drawer of an item', () => {
-	test('the key of an item, whatever its type', () => {
-		expect(openable('people', '42')).toBe(true);
-		expect(openable('people', '3f0c9a52-6b1e-4c7d-9a0e-2d5f8b1c4e77')).toBe(true);
-		expect(openable('directus_users', '3f0c9a52-6b1e-4c7d-9a0e-2d5f8b1c4e77')).toBe(true);
-		expect(openable('people', 'a key/with a slash')).toBe(true);
+		// The tall one goes above the short one once its upper edge is over the middle of that, 29 pixels up.
+		expect(landing(tree, 1, -28)).toBe(1);
+		expect(landing(tree, 1, -29)).toBe(0);
+		// The short one goes below once its lower edge is under the middle of the tall one, at 116.
+		expect(landing(tree, 0, 76)).toBe(0);
+		expect(landing(tree, 0, 77)).toBe(1);
 	});
 
-	test('not what the drawer reads as a new item, or what a path resolves away', () => {
-		for (const key of ['', '+', '.', '..']) expect(openable('people', key), key).toBe(false);
+	test('a row which is not among them stays where it is', () => {
+		expect(landing(rows, 7, 100)).toBe(7);
+		expect(landing([], 0, 100)).toBe(0);
 	});
 
-	test.each(['../flows/trigger/1', 'a?b', 'a#b', 'a%2Fb', 'a\\b', '. .', 'a\tb', 'a\u0000b'])(
-		'not %j in a system collection, where the key goes into the path as it is',
-		(key) => {
-			expect(openable('directus_users', key)).toBe(false);
-		},
-	);
+	test('the rows it passes make room for it: its height and the gap beside it', () => {
+		expect(roomOf(rows, 0)).toBe(48);
+		expect(roomOf(rows, 3)).toBe(48);
+		expect(roomOf([{ top: 0, bottom: 40 }], 0)).toBe(40);
+		expect(roomOf(rows, 9)).toBe(0);
+	});
 });

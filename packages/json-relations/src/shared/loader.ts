@@ -1,11 +1,16 @@
 // The loader of the items behind the entries. A table draws the display once in every row, and a list draws many
 // entries at once; asking the API for each of them alone would be a request for every label. The loader collects what
-// is asked for over a short moment, asks once for each collection, and remembers the answers for a while.
+// is asked for over a short moment, asks once for each collection, and remembers the answers for a while. A request
+// which could not be made is tried again, and is never remembered as an answer.
 // No Vue, no DOM and no Directus: the unit tests run this file in Node, with a clock and a timer of their own.
 
 export type Item = Record<string, unknown>;
 
-/** Asks the API for the items of one collection with these keys, with these fields. Items it does not return do not exist for this user. */
+/**
+ * Asks the API for the items of one collection with these keys, with these fields. Items it does not return do not
+ * exist for this user: an answer which refuses the request is such an answer, and returns none. It rejects only when
+ * there was no answer to go by: the network failed, or the server did.
+ */
 export type Fetch = (collection: string, keys: string[], fields: string[]) => Promise<Item[]>;
 
 export interface LoaderSettings {
@@ -14,6 +19,10 @@ export interface LoaderSettings {
 	keyOf: (collection: string, item: Item) => string | null;
 	/** Runs `flush` a moment later. The default waits `WAIT` milliseconds. */
 	schedule?: (flush: () => void) => void;
+	/** Runs `again` after a request failed, for the attempt of that number, from 1. The default waits `RETRY_WAIT` milliseconds times the number. */
+	retry?: (again: () => void, attempt: number) => void;
+	/** How often a request which failed is made again. */
+	retries?: number;
 	/** The time in milliseconds. */
 	now?: () => number;
 	/** How long an answer is good for, in milliseconds. */
@@ -27,6 +36,12 @@ export interface LoaderSettings {
  * that, and too short to be seen.
  */
 export const WAIT = 20;
+
+/** How long the loader waits before it makes a request again which failed: this long, then twice this long. */
+export const RETRY_WAIT = 1000;
+
+/** How often a request which failed is made again before the loader gives up on it. */
+export const RETRIES = 2;
 
 /**
  * How long an answer is good for. Long enough for a page of a table and its form, short enough that a label which
@@ -54,18 +69,23 @@ interface Waiting {
 export interface Loader {
 	/**
 	 * The item of a collection with a key, with at least these fields, or `null` when the API does not return it: it
-	 * was deleted, or this user may not read it. Never rejects: a request which fails gives `null` for all it asked for.
+	 * was deleted, or this user may not read it. Never rejects. A request which fails is made again; when it keeps
+	 * failing, all it asked for gets `null`, and nothing is held of it, so the next `load` asks again.
 	 */
 	load(collection: string, key: string, fields: readonly string[]): Promise<Item | null>;
 	/** What is held of an item right now, without asking: the item, `null` for one which is not there, `undefined` for not known. */
 	peek(collection: string, key: string, fields: readonly string[]): Item | null | undefined;
 	/** Forgets one item, or a whole collection, so the next `load` asks again. */
 	forget(collection: string, key?: string): void;
+	/** How many items are held right now, those which are not there among them. */
+	size(): number;
 }
 
 export function createLoader(settings: LoaderSettings): Loader {
 	const now = settings.now ?? (() => Date.now());
 	const schedule = settings.schedule ?? ((flush) => void setTimeout(flush, WAIT));
+	const retry = settings.retry ?? ((again, attempt) => void setTimeout(again, RETRY_WAIT * attempt));
+	const retries = settings.retries ?? RETRIES;
 	const lifetime = settings.lifetime ?? LIFETIME;
 	const batch = settings.batch ?? BATCH;
 
@@ -87,13 +107,17 @@ export function createLoader(settings: LoaderSettings): Loader {
 		return entry.item;
 	}
 
-	async function ask(collection: string, keys: string[], fields: string[], waiters: Waiting['keys']) {
-		let items: Item[] = [];
+	async function ask(collection: string, keys: string[], fields: string[], waiters: Waiting['keys'], attempt = 0) {
+		let items: Item[];
 
 		try {
 			items = await settings.fetch(collection, keys, fields);
 		} catch {
-			// Not readable, or gone: the entries show that, and a later load asks again.
+			// No answer is not the answer "not there". It is asked again, and given up on without being held.
+			if (attempt < retries) retry(() => void ask(collection, keys, fields, waiters, attempt + 1), attempt + 1);
+			else for (const key of keys) for (const resolve of waiters.get(key) ?? []) resolve(null);
+
+			return;
 		}
 
 		const found = new Map<string, Item>();
@@ -113,8 +137,19 @@ export function createLoader(settings: LoaderSettings): Loader {
 		}
 	}
 
+	/** Lets go of what is too old to be given out: a tab which is open all day would keep every label it ever drew. */
+	function sweep() {
+		const oldest = now() - lifetime;
+
+		for (const [collection, ofCollection] of held) {
+			for (const [key, entry] of ofCollection) if (entry.at < oldest) ofCollection.delete(key);
+			if (ofCollection.size === 0) held.delete(collection);
+		}
+	}
+
 	function flush() {
 		scheduled = false;
+		sweep();
 
 		const asked = [...waiting.entries()];
 		waiting.clear();
@@ -156,5 +191,7 @@ export function createLoader(settings: LoaderSettings): Loader {
 			if (key === undefined) held.delete(collection);
 			else held.get(collection)?.delete(key);
 		},
+
+		size: () => [...held.values()].reduce((total, ofCollection) => total + ofCollection.size, 0),
 	};
 }

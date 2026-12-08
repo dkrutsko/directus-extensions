@@ -7,6 +7,8 @@
 // not know stays where it is, and an entry which cannot be read, or which the options no longer allow, is never
 // dropped on the way.
 
+import { isObject } from './object';
+
 /** One item of one collection. The key is always text, whatever its type in the database. */
 export interface Link {
 	collection: string;
@@ -38,8 +40,6 @@ export interface Limits {
 	maxItems: number | null;
 	allowDuplicates: boolean;
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * The entries of a stored value, as stored. `null`, nothing and `[]` are all the empty value. A value which is text is

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { useApi, useStores } from '@directus/extensions-sdk';
 import { computed, inject, nextTick, ref, resolveComponent, watch, type Ref } from 'vue';
+import DragHandle from './app/drag-handle.vue';
 import { useAppText } from './app/i18n';
 import { useItemSource } from './app/items';
 import { type Labelled, useLabels } from './app/use-labels';
-import { allOf, fill, type Filter, held, keyFilter } from './shared/filters';
+import { usePicking } from './app/use-picking';
+import { useReorder } from './app/use-reorder';
 import { prefixOf } from './shared/labels';
 import { ADD_LABEL } from './shared/option-fields';
 import { allowed, creatable, type Place, placesAlong, sourcesOf, wayTo } from './shared/options';
-import { landing, pageCount, pageWithin, shownOf } from './shared/paging';
+import { pageCount, pageWithin, shownOf } from './shared/paging';
 import { endpointOf, openable, routeOf } from './shared/system';
-import { deepToAsk, fieldsToAsk, keysOf } from './shared/through';
 import { add, check, type Entry, listOf, move, type Problem, readEntry, removeAt, replaceAt, setFields, type Step, valueOf } from './shared/value';
 
 /**
@@ -93,12 +94,28 @@ interface Row {
 	own: Labelled | null;
 	/** The items it was picked through, from the first, each with the template of its place. */
 	way: Labelled[];
+	/** What is shown before the item, made of its extra fields. */
+	prefix: string | null;
+	/** The extra fields of the entry, as a form takes fields: those of the place it was picked at. */
+	fields: FormField[];
 }
+
+type FormField = ReturnType<typeof formFieldsOf>[number];
+
+/** The extra fields of a place, as `v-form` takes fields. One without an interface gets the one the form picks for its type. */
+const formFieldsOf = (place: Place | null) =>
+	(place?.fields ?? []).map((field) => ({
+		field: field.field,
+		name: field.name,
+		type: field.type,
+		schema: null,
+		meta: { width: 'full', ...field.meta, field: field.field, required: field.meta['required'] === true },
+	}));
 
 const rows = computed<Row[]>(() =>
 	list.value.map((raw, index) => {
 		const entry = readEntry(raw);
-		if (entry === null) return { index, raw, entry, place: null, own: null, way: [] };
+		if (entry === null) return { index, raw, entry, place: null, own: null, way: [], prefix: null, fields: [] };
 
 		// The label of each item is drawn with the template of the place it was picked at, as far as the options
 		// still have one, and else with what its collection falls back to.
@@ -109,14 +126,17 @@ const rows = computed<Row[]>(() =>
 			template: items.templateFor(collection, along[at]?.template),
 		});
 		const steps = entry.via ?? [];
+		const place = along.at(-1) ?? null;
 
 		return {
 			index,
 			raw,
 			entry,
-			place: along.at(-1) ?? null,
+			place,
 			own: labelled(entry.collection, entry.item, steps.length),
 			way: steps.map((step, at) => labelled(step.collection, step.item, at)),
+			prefix: prefixOf(options.value.prefix, entry),
+			fields: formFieldsOf(place),
 		};
 	}),
 );
@@ -150,7 +170,11 @@ const visible = computed(() => rows.value.slice(shown.value.start, shown.value.e
 
 const labels = useLabels(items, () => visible.value.flatMap((row) => (row.own ? [row.own, ...row.way] : [])));
 
-const sources = computed(() => sourcesOf(options.value));
+/**
+ * The ways to add entries. A place whose collection this user may not read, or which lies behind one, is left out:
+ * its picker would have nothing to show. The app knows only the collections a user may read.
+ */
+const sources = computed(() => sourcesOf(options.value).filter((place) => wayTo(place).every((step) => items.exists(step.collection))));
 
 /** The collection is named where it is not plain from the field: with several to pick from, or for an entry without a place. */
 const severalCollections = computed(() => new Set(sources.value.map((place) => place.collection)).size > 1);
@@ -232,110 +256,9 @@ function take(collection: string, keys: readonly string[], via: readonly Step[],
 // ---------------------------------------------------------------------------------------------------------------
 // Picking
 
-/**
- * What a place is called: its collection, or the field which lists its items. A field of a Many to Any which lists
- * several collections has the one which is meant after it: "Members (People)".
- */
-function placeName(place: Place) {
-	if (place.parent === null || place.field === null) return items.nameOf(place.collection);
-
-	const name = items.fieldName(place.parent.collection, place.field);
-	return place.list?.several ? `${name} (${items.nameOf(place.collection)})` : name;
-}
-
-/** The way to a place in words, as the menu to add entries lists it: "Teams › Members". */
-const sourceLabel = (place: Place) => wayTo(place).map(placeName).join(' › ');
-
 const addLabel = computed(() => options.value.addLabel ?? ADD_LABEL);
 
-interface Picker {
-	id: number;
-	open: boolean;
-	collection: string;
-	multiple: boolean;
-	filter: Filter | undefined;
-	title: string;
-	done(keys: string[]): void;
-}
-
-// The pickers which are mounted: the one which is open, and the one before it while it slides out. A place under
-// another is picked in steps, a drawer for each, and the next one opens while the last one closes.
-const pickers = ref<Picker[]>([]);
-let lastPicker = 0;
-
-async function openPicker(next: Omit<Picker, 'id' | 'open'>) {
-	const id = ++lastPicker;
-
-	// Whatever closed before the last one has long gone from the screen.
-	pickers.value = [...pickers.value.filter((picker, at, all) => picker.open || at === all.length - 1), { ...next, id, open: false }];
-
-	await nextTick();
-	pickers.value = pickers.value.map((picker) => (picker.id === id ? { ...picker, open: true } : picker));
-}
-
-/** A picker closing itself closes only itself: by then the next step may be open already. */
-function pickerClosed(id: number, active: boolean) {
-	if (!active) pickers.value = pickers.value.map((picker) => (picker.id === id ? { ...picker, open: false } : picker));
-}
-
-function picked(picker: Picker, keys: (string | number)[] | null) {
-	if (Array.isArray(keys)) picker.done(keys.map(String));
-}
-
-/**
- * One step of picking at a place. `way` is the way to the place, from its collection down, and `via` the items which
- * were picked on it so far. The first step picks an item of the collection. Each later one asks the item before it for
- * the keys its field lists, and offers those. The last step picks the entries; the steps before it pick one item each.
- */
-async function step(way: Place[], via: Step[], replace: number | null) {
-	const place = way[via.length]!;
-	const last = via.length === way.length - 1;
-	const primaryKey = items.primaryKeyOf(place.collection);
-	const before = via.at(-1);
-	let listed: Filter | undefined;
-
-	if (before && place.list) {
-		let keys: string[];
-
-		try {
-			const response = await api.get(`${endpointOf(before.collection)}/${encodeURIComponent(before.item)}`, {
-				params: { fields: fieldsToAsk(place.list, primaryKey), deep: deepToAsk(place.list) },
-			});
-
-			keys = keysOf(place.list, response.data?.data, primaryKey);
-		} catch (error) {
-			failed(error);
-			return;
-		}
-
-		if (keys.length === 0) {
-			notify(`${placeName(place)}: nothing is listed there for what was picked.`, 'info');
-			return;
-		}
-
-		listed = keyFilter(primaryKey, keys, true);
-	}
-
-	// What the field holds already is left out, as the stock Builder does (app/src/interfaces/list-m2a/list-m2a.vue:285-330).
-	const taken = last && !options.value.allowDuplicates ? held(list.value, place.collection, via) : [];
-	const room = !last || replace !== null ? 1 : options.value.maxItems === null ? null : options.value.maxItems - list.value.length;
-
-	await openPicker({
-		collection: place.collection,
-		multiple: room !== 1,
-		filter: allOf(fill(place.filter, formValues.value), listed, keyFilter(primaryKey, taken, false)),
-		title: way.length > 1 ? sourceLabel(way.at(-1)!) : text('select_item', 'Select Item'),
-		done: (keys) => {
-			if (last) take(place.collection, keys, via, replace);
-			else if (keys[0] !== undefined)
-				void step(way, [...via, { collection: place.collection, item: keys[0], field: way[via.length + 1]!.field! }], replace);
-		},
-	});
-}
-
-function pick(place: Place, replace: number | null = null) {
-	void step(wayTo(place), [], replace);
-}
+const { pickers, sourceLabel, pick, picked, closed: pickerClosed } = usePicking({ items, options, list, formValues, text, notify, failed, take });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Opening, changing and making an item
@@ -415,23 +338,13 @@ const linkOf = (entry: Entry) => (options.value.enableLink && typeof routerLink 
 // ---------------------------------------------------------------------------------------------------------------
 // The extra fields
 
-/** The extra fields of a row, as `v-form` takes fields: those of the place it was picked at. One without an interface gets the one the form picks for its type. */
-const formFieldsOf = (row: Row | undefined) =>
-	(row?.place?.fields ?? []).map((field) => ({
-		field: field.field,
-		name: field.name,
-		type: field.type,
-		schema: null,
-		meta: { width: 'full', ...field.meta, field: field.field, required: field.meta['required'] === true },
-	}));
-
 // A form gets the stored values as what it starts from and hands back only what was changed, with `null` for a value
 // which was taken away (app/src/components/v-form/v-form.vue:89-95 and 295-303), which is what `setFields` takes.
 const valuesOf = (row: Row | undefined): Record<string, unknown> => ({ ...(row?.entry?.fields ?? {}) });
 
 interface FieldsOf {
 	index: number;
-	fields: ReturnType<typeof formFieldsOf>;
+	fields: FormField[];
 	stored: Record<string, unknown>;
 	draft: Record<string, unknown>;
 }
@@ -441,7 +354,7 @@ const fieldsOpen = ref(false);
 const fieldsErrors = ref<Record<string, unknown>[]>([]);
 
 function openFields(row: Row) {
-	fieldsOf.value = { index: row.index, fields: formFieldsOf(row), stored: valuesOf(row), draft: {} };
+	fieldsOf.value = { index: row.index, fields: row.fields, stored: valuesOf(row), draft: {} };
 	fieldsErrors.value = [];
 	fieldsOpen.value = true;
 }
@@ -478,59 +391,19 @@ const sortable = computed(() => options.value.enableSort && !viewOnly.value && !
 const listElement = ref<{ $el?: HTMLElement } | null>(null);
 const rowElements = () => [...(listElement.value?.$el?.querySelectorAll<HTMLElement>(':scope > .jr-row') ?? [])];
 
-interface Drag {
-	from: number;
-	to: number;
-	/** How far the pointer has gone, in pixels. */
-	shift: number;
-	/** How far the rows it passes move to make room: its height and the gap to its neighbour. */
-	room: number;
-}
+// The field has one list of rows: the page which is shown.
+const ROWS = '';
 
-const drag = ref<Drag | null>(null);
-let middles: number[] = [];
-let startedAt = 0;
+const reorder = useReorder((_, from, to) => commit(move(list.value, shown.value.start + from, shown.value.start + to)));
 
 function startDrag(event: PointerEvent, at: number) {
-	if (!sortable.value || event.button !== 0) return;
-
-	const boxes = rowElements().map((element) => element.getBoundingClientRect());
-	const own = boxes[at];
-	if (!own) return;
-
-	const gap = boxes[at + 1] ? boxes[at + 1]!.top - own.bottom : boxes[at - 1] ? own.top - boxes[at - 1]!.bottom : 0;
-
-	event.preventDefault();
-	(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-
-	middles = boxes.map((box) => box.top + box.height / 2);
-	startedAt = event.clientY;
-	drag.value = { from: at, to: at, shift: 0, room: own.height + gap };
-}
-
-function moveDrag(event: PointerEvent) {
-	const current = drag.value;
-	if (current === null) return;
-
-	const shift = event.clientY - startedAt;
-	drag.value = { ...current, shift, to: landing(middles, current.from, middles[current.from]! + shift) };
-}
-
-function endDrag(drop: boolean) {
-	const current = drag.value;
-	drag.value = null;
-
-	if (drop && current && current.to !== current.from) commit(move(list.value, shown.value.start + current.from, shown.value.start + current.to));
-}
-
-function dragStyle(at: number) {
-	const current = drag.value;
-	if (current === null) return undefined;
-
-	if (at === current.from) return { transform: `translateY(${current.shift}px)`, zIndex: 2, transition: 'none' };
-	if (at > current.from && at <= current.to) return { transform: `translateY(${-current.room}px)` };
-	if (at < current.from && at >= current.to) return { transform: `translateY(${current.room}px)` };
-	return undefined;
+	if (sortable.value)
+		reorder.start(
+			event,
+			ROWS,
+			at,
+			rowElements().map((element) => element.getBoundingClientRect()),
+		);
 }
 
 // The place of the entry which the keys just moved. Once the form has handed the new value back and the rows are
@@ -552,7 +425,7 @@ watch(
 );
 
 /** The arrow keys on a handle move its entry one place, also over the edge of a page. */
-function nudge(row: Row, by: number) {
+function nudge(row: Row, by: -1 | 1) {
 	const to = row.index + by;
 	if (!sortable.value || to < 0 || to >= list.value.length) return;
 
@@ -563,16 +436,18 @@ function nudge(row: Row, by: number) {
 </script>
 
 <!--
-	Two rules of the styles, said here because a comment in a style block stays in the bundle: a row which opens
+	Three rules of the styles, said here because a comment in a style block stays in the bundle: a row which opens
 	nothing keeps the plain cursor, and the footer is not drawn where it has neither a button nor the pagination, as
-	under a field which is full of its one item.
+	under a field which is full of its one item. And a row glides when another is dragged past it: the stock list item
+	names what it lets glide, its colours, in a rule which outranks a plain one of ours
+	(app/src/components/v-list-item.vue:297-298), so the rule which adds `transform` to those is written to outrank that.
 -->
 <template>
 	<v-notice v-if="options.places.length === 0 && list.length === 0" type="warning">
 		Choose the collections this field links to, under Collections in the options of its interface.
 	</v-notice>
 
-	<div v-else class="json-relations" :class="{ 'jr-single': single, 'jr-dragging': drag !== null }">
+	<div v-else class="json-relations" :class="{ 'jr-single': single, 'jr-dragging': reorder.drag.value !== null, 'jr-settling': reorder.settling.value }">
 		<v-notice v-if="list.length === 0 && (viewOnly || !single)">{{ text('no_items', 'No items') }}</v-notice>
 
 		<v-list v-else-if="list.length > 0" ref="listElement" class="jr-list">
@@ -583,27 +458,19 @@ function nudge(row: Row, by: number) {
 				:dense="visible.length > 4"
 				:clickable="opens(row)"
 				class="jr-row"
-				:class="{ 'jr-lifted': drag?.from === at }"
-				:style="dragStyle(at)"
+				:class="{ 'jr-lifted': reorder.lifted(ROWS, at) }"
+				:style="reorder.styleOf(ROWS, at)"
 				@click="open(row)"
 			>
-				<span
+				<drag-handle
 					v-if="sortable"
 					class="jr-handle"
-					role="button"
-					tabindex="0"
-					aria-label="Reorder: drag, or use the arrow keys"
-					@click.stop
-					@pointerdown="startDrag($event, at)"
-					@pointermove="moveDrag"
-					@pointerup="endDrag(true)"
-					@pointercancel="endDrag(false)"
-					@lostpointercapture="endDrag(false)"
-					@keydown.up.prevent.stop="nudge(row, -1)"
-					@keydown.down.prevent.stop="nudge(row, 1)"
-				>
-					<v-icon name="drag_handle" />
-				</span>
+					:dragging="reorder.drag.value !== null"
+					@start="startDrag($event, at)"
+					@move="reorder.move"
+					@end="reorder.end"
+					@nudge="nudge(row, $event)"
+				/>
 
 				<template v-if="row.entry === null || row.own === null">
 					<v-icon name="error_outline" small class="jr-lead" />
@@ -616,7 +483,7 @@ function nudge(row: Row, by: number) {
 				<template v-else>
 					<span class="jr-label" :class="{ 'jr-off': labels.stateOf(row.own) === null }">
 						<span v-if="namesCollection(row)" class="jr-collection">{{ items.nameOf(row.entry.collection) }}:</span>
-						<span v-if="prefixOf(options.prefix, row.entry)" class="jr-prefix">{{ prefixOf(options.prefix, row.entry) }}</span>
+						<span v-if="row.prefix" class="jr-prefix">{{ row.prefix }}</span>
 
 						<v-skeleton-loader v-if="labels.stateOf(row.own) === undefined" type="text" class="jr-loading" />
 						<span v-else-if="labels.stateOf(row.own) === null" class="jr-unavailable">
@@ -649,7 +516,7 @@ function nudge(row: Row, by: number) {
 					<v-icon v-if="warningOf(row)" v-tooltip="warningOf(row)" name="warning" class="jr-warning" />
 
 					<v-icon
-						v-if="row.entry && formFieldsOf(row).length > 0 && !single"
+						v-if="row.entry && row.fields.length > 0 && !single"
 						v-tooltip="viewOnly ? 'Fields' : 'Edit Fields'"
 						name="edit_note"
 						clickable
@@ -688,9 +555,9 @@ function nudge(row: Row, by: number) {
 			</v-list-item>
 		</v-list>
 
-		<div v-if="single && list.length === 1 && rows[0]?.entry && formFieldsOf(rows[0]).length > 0" class="jr-inline">
+		<div v-if="single && list.length === 1 && rows[0]?.entry && rows[0].fields.length > 0" class="jr-inline">
 			<v-form
-				:fields="formFieldsOf(rows[0])"
+				:fields="rows[0].fields"
 				:initial-values="valuesOf(rows[0])"
 				:model-value="{}"
 				primary-key="+"
@@ -820,7 +687,14 @@ function nudge(row: Row, by: number) {
 
 .jr-row {
 	position: relative;
-	transition: transform var(--fast) var(--transition);
+}
+
+.jr-list .jr-row.v-list-item {
+	transition-property: transform, background-color, border-color;
+}
+
+.jr-settling .jr-list .jr-row.v-list-item {
+	transition: none;
 }
 
 .jr-row:not(.clickable) {
@@ -833,29 +707,6 @@ function nudge(row: Row, by: number) {
 
 .jr-dragging {
 	user-select: none;
-}
-
-.jr-handle {
-	display: inline-flex;
-	margin-inline-end: 8px;
-	color: var(--theme--foreground-subdued);
-	border-radius: var(--theme--border-radius);
-	cursor: grab;
-	touch-action: none;
-}
-
-.jr-handle:hover,
-.jr-handle:focus-visible {
-	color: var(--theme--foreground);
-}
-
-.jr-handle:focus-visible {
-	outline: 2px solid var(--theme--primary);
-	outline-offset: 2px;
-}
-
-.jr-dragging .jr-handle {
-	cursor: grabbing;
 }
 
 .jr-lead {
@@ -992,10 +843,6 @@ function nudge(row: Row, by: number) {
 @media (forced-colors: active) {
 	.jr-lifted {
 		outline: 2px solid Highlight;
-	}
-
-	.jr-handle:focus-visible {
-		outline-color: Highlight;
 	}
 }
 </style>

@@ -1,11 +1,10 @@
 // The filters which the pickers get: what an option holds, with its placeholders filled in, and what keeps out the
 // items the field already has. No Vue, no DOM and no Directus: the unit tests run this file in Node.
 
+import { isObject } from './object';
 import { readEntry, sameWay, type Step } from './value';
 
 export type Filter = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** A value of the form by its key, or by a path of keys with dots for a value which is an object. */
 function lookup(values: Record<string, unknown>, path: string): unknown {

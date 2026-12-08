@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useStores } from '@directus/extensions-sdk';
 import { computed, nextTick, ref, watch } from 'vue';
+import DragHandle from './app/drag-handle.vue';
 import { useAppText } from './app/i18n';
 import { useItemSource } from './app/items';
+import { useReorder } from './app/use-reorder';
 import {
 	addRow,
 	childrenOf,
@@ -23,7 +25,6 @@ import {
 	type Where,
 } from './shared/option-fields';
 import { fieldsOfAll, readOptions } from './shared/options';
-import { landing } from './shared/paging';
 import { type ListField, listField, listFields } from './shared/through';
 
 /**
@@ -40,8 +41,8 @@ import { type ListField, listField, listFields } from './shared/through';
  * once: what is a place already is not offered again beside it.
  *
  * **A row is moved by its handle,** among the rows beside it and with everything under it: dragged, or with the
- * arrow keys while the handle has the focus. As in the field itself, this is pointer events and no drag library: the
- * one the app's own lists use is not registered for extensions.
+ * arrow keys while the handle has the focus. The field moves its entries the same way, and `app/use-reorder.ts` does
+ * it for both.
  *
  * The other options are a plain stock form under it. The form has no initial values, so what it emits is all of its
  * options, as in the stock options form (the same file, 96-104), and a default is shown without being stored.
@@ -99,8 +100,9 @@ function linesOf(list: Row[], parent: Line | null): Line[] {
 		const key = named(row[kind]);
 
 		// What a place under another lists is read off the relations and the fields of the collection above it.
+		const target = named(row['collection']);
 		const listed =
-			parent !== null && key !== null && parent.collection !== null ? listField(items.schema(), parent.collection, key, named(row['collection'])) : null;
+			parent !== null && key !== null && target !== null && parent.collection !== null ? listField(items.schema(), parent.collection, key, target) : null;
 
 		const collection = parent === null ? (key !== null && items.exists(key) ? key : null) : (listed?.collection ?? null);
 
@@ -147,7 +149,8 @@ function collectionChoices(own: string | null): Choice[] {
 /** What a row under a collection is, as the form of a place has it, or `null` where its field is not there. */
 function idOf(collection: string | null, row: Row): string | null {
 	const field = named(row['field']);
-	const list = collection !== null && field !== null ? listField(items.schema(), collection, field, named(row['collection'])) : null;
+	const target = named(row['collection']);
+	const list = collection !== null && field !== null && target !== null ? listField(items.schema(), collection, field, target) : null;
 
 	return list === null ? null : listId(list);
 }
@@ -178,90 +181,48 @@ const lineElements = () => [...(treeElement.value?.$el?.querySelectorAll<HTMLEle
 /** Whether a line is the row at `where`, or one under it. */
 const under = (line: Line, where: readonly number[]) => where.every((at, depth) => line.where[depth] === at);
 
-interface Drag {
-	/** Where the rows are among which the row moves: the place above them. */
-	parent: number[];
-	from: number;
-	to: number;
-	/** How far the pointer has gone, in pixels. */
-	shift: number;
-	/** How far the rows it passes move to make room: the height of the row with all that is under it, and the gap after it. */
-	room: number;
-}
+const reorder = useReorder((group, from, to) => store(moveRow(rows.value, [...whereOf(group), from], to)));
 
-const drag = ref<Drag | null>(null);
-// For one frame after a drop the rows do not glide: they are drawn anew where they landed, and have nowhere to come from.
-const settling = ref(false);
+// The rows among which a row moves are named by the place above them.
+const groupOf = (line: Line) => line.where.slice(0, -1).join('.');
+const whereOf = (group: string) => (group === '' ? [] : group.split('.').map(Number));
 
-// The rows beside the dragged one, itself among them, each with what is under it: where each begins, ends and has its middle.
-let tops: number[] = [];
-let bottoms: number[] = [];
-let middles: number[] = [];
-let startedAt = 0;
-
+/** A row is dragged with everything under it: the rows beside it are measured the same way, from each to the last row under it. */
 function startDrag(event: PointerEvent, line: Line) {
-	if (event.button !== 0) return;
-
 	const elements = lineElements();
 	const parent = line.where.slice(0, -1);
-
-	tops = [];
-	bottoms = [];
+	const boxes: { top: number; bottom: number }[] = [];
 
 	for (let at = 0; at < line.beside; at++) {
-		const boxes = lines.value.flatMap((other, index) =>
+		const drawn = lines.value.flatMap((other, index) =>
 			under(other, [...parent, at]) && elements[index] ? [elements[index].getBoundingClientRect()] : [],
 		);
-		if (boxes.length === 0) return;
+		if (drawn.length === 0) return;
 
-		tops.push(boxes[0]!.top);
-		bottoms.push(boxes.at(-1)!.bottom);
+		boxes.push({ top: drawn[0]!.top, bottom: drawn.at(-1)!.bottom });
 	}
 
-	const { at } = line;
-	const gap = tops[at + 1] !== undefined ? tops[at + 1]! - bottoms[at]! : at > 0 ? tops[at]! - bottoms[at - 1]! : 0;
-
-	event.preventDefault();
-	(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-
-	middles = tops.map((top, index) => (top + bottoms[index]!) / 2);
-	startedAt = event.clientY;
-	drag.value = { parent, from: at, to: at, shift: 0, room: bottoms[at]! - tops[at]! + gap };
+	reorder.start(event, groupOf(line), line.at, boxes);
 }
 
-function moveDrag(event: PointerEvent) {
-	const current = drag.value;
-	if (current === null) return;
+/** Where a line is among the rows which a drag is about, if it is one of them or under one of them. */
+function placeIn(line: Line): number | null {
+	const group = reorder.drag.value?.group;
+	if (group === undefined) return null;
 
-	// A row with rows under it is tall: it lands where its edge which leads, not its middle, has passed the middle of another.
-	const shift = event.clientY - startedAt;
-	const edge = (shift < 0 ? tops[current.from]! : bottoms[current.from]!) + shift;
-
-	drag.value = { ...current, shift, to: landing(middles, current.from, edge) };
+	const parent = whereOf(group);
+	return line.where.length > parent.length && under(line, parent) ? line.where[parent.length]! : null;
 }
 
-function endDrag(drop: boolean) {
-	const current = drag.value;
-	drag.value = null;
+const dragStyle = (line: Line) => {
+	const at = placeIn(line);
+	return at === null ? undefined : reorder.styleOf(reorder.drag.value!.group, at);
+};
 
-	if (!drop || current === null || current.to === current.from) return;
-
-	settling.value = true;
-	store(moveRow(rows.value, [...current.parent, current.from], current.to));
-	requestAnimationFrame(() => requestAnimationFrame(() => (settling.value = false)));
-}
-
-function dragStyle(line: Line) {
-	const current = drag.value;
-	if (current === null || line.where.length <= current.parent.length || !under(line, current.parent)) return undefined;
-
-	const at = line.where[current.parent.length]!;
-
-	if (at === current.from) return { transform: `translateY(${current.shift}px)`, zIndex: 2, transition: 'none' };
-	if (at > current.from && at <= current.to) return { transform: `translateY(${-current.room}px)` };
-	if (at < current.from && at >= current.to) return { transform: `translateY(${current.room}px)` };
-	return undefined;
-}
+const lifted = (line: Line) => {
+	const at = placeIn(line);
+	return at !== null && reorder.lifted(reorder.drag.value!.group, at);
+};
 
 // Where the row is which the keys just moved. Once the options have come back and the rows are drawn again, the
 // handle there gets the focus, so the next press of a key moves the same row on.
@@ -285,7 +246,7 @@ watch(
 );
 
 /** The arrow keys on a handle move its row one place among the rows beside it. */
-function nudge(line: Line, by: number) {
+function nudge(line: Line, by: -1 | 1) {
 	const to = line.at + by;
 	if (to < 0 || to >= line.beside) return;
 
@@ -427,35 +388,27 @@ const form = computed(() => toForm(props.value));
 
 			<v-notice v-if="lines.length === 0">Add the collections whose items the field links to.</v-notice>
 
-			<v-list v-else ref="treeElement" class="jro-tree" :class="{ 'jro-dragging': drag !== null, 'jro-settling': settling }">
+			<v-list v-else ref="treeElement" class="jro-tree" :class="{ 'jro-dragging': reorder.drag.value !== null, 'jro-settling': reorder.settling.value }">
 				<v-list-item
 					v-for="line in lines"
 					:key="line.where.join('.')"
 					block
 					clickable
 					class="jro-line"
-					:class="{ 'jro-broken': line.collection === null, 'jro-lifted': drag !== null && dragStyle(line)?.zIndex === 2 }"
+					:class="{ 'jro-broken': line.collection === null, 'jro-lifted': lifted(line) }"
 					:style="[{ marginInlineStart: `${line.depth * 28}px`, inlineSize: `calc(100% - ${line.depth * 28}px)` }, dragStyle(line)]"
 					:data-depth="line.depth"
 					:data-where="line.where.join('.')"
 					@click="editLine(line)"
 				>
-					<span
+					<drag-handle
 						class="jro-handle"
-						role="button"
-						tabindex="0"
-						aria-label="Reorder: drag, or use the arrow keys"
-						@click.stop
-						@pointerdown="startDrag($event, line)"
-						@pointermove="moveDrag"
-						@pointerup="endDrag(true)"
-						@pointercancel="endDrag(false)"
-						@lostpointercapture="endDrag(false)"
-						@keydown.up.prevent.stop="nudge(line, -1)"
-						@keydown.down.prevent.stop="nudge(line, 1)"
-					>
-						<v-icon name="drag_handle" />
-					</span>
+						:dragging="reorder.drag.value !== null"
+						@start="startDrag($event, line)"
+						@move="reorder.move"
+						@end="reorder.end"
+						@nudge="nudge(line, $event)"
+					/>
 
 					<v-list-item-icon class="jro-icon"><v-icon :name="line.icon" /></v-list-item-icon>
 
@@ -468,7 +421,11 @@ const form = computed(() => toForm(props.value));
 
 					<v-icon
 						v-if="line.collection === null"
-						v-tooltip="line.kind === 'collection' ? 'The project has no such collection.' : 'The place above has no such field which lists items.'"
+						v-tooltip="
+							line.kind === 'collection'
+								? 'The project has no such collection.'
+								: 'The place above has no such field which lists items of that collection.'
+						"
 						name="warning"
 						class="jro-warning"
 					/>
@@ -555,10 +512,13 @@ const form = computed(() => toForm(props.value));
 
 .jro-line {
 	position: relative;
-	transition: transform var(--fast) var(--transition);
 }
 
-.jro-settling .jro-line {
+.jro-tree .jro-line.v-list-item {
+	transition-property: transform, background-color, border-color;
+}
+
+.jro-tree.jro-settling .jro-line.v-list-item {
 	transition: none;
 }
 
@@ -568,29 +528,6 @@ const form = computed(() => toForm(props.value));
 
 .jro-dragging {
 	user-select: none;
-}
-
-.jro-handle {
-	display: inline-flex;
-	margin-inline-end: 8px;
-	color: var(--theme--foreground-subdued);
-	border-radius: var(--theme--border-radius);
-	cursor: grab;
-	touch-action: none;
-}
-
-.jro-handle:hover,
-.jro-handle:focus-visible {
-	color: var(--theme--foreground);
-}
-
-.jro-handle:focus-visible {
-	outline: 2px solid var(--theme--primary);
-	outline-offset: 2px;
-}
-
-.jro-dragging .jro-handle {
-	cursor: grabbing;
 }
 
 .jro-line .jro-icon {
@@ -659,10 +596,6 @@ const form = computed(() => toForm(props.value));
 @media (forced-colors: active) {
 	.jro-lifted {
 		outline: 2px solid Highlight;
-	}
-
-	.jro-handle:focus-visible {
-		outline-color: Highlight;
 	}
 }
 </style>

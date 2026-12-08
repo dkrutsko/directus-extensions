@@ -25,6 +25,16 @@ export function routeOf(collection: string, key: string): string | null {
 	return `/content/${encodeURIComponent(collection)}/${part}`;
 }
 
+/**
+ * Whether the API answered a request with a refusal, going by the status of its answer: the collection or a field is
+ * not this user's to read, or is not there. That is an answer, and asking again would get it again. Not so "too many
+ * requests" and "timed out", nor any answer of a server which failed, nor no answer at all: those may go better the
+ * next time.
+ */
+export function refused(status: unknown): boolean {
+	return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 // What the key of an item of a system collection must not hold: whatever ends a part of a path or begins another one
 // (`/`, and `\`, which a browser reads as one), whatever ends the path (`?`, `#`), the sign which writes any of these
 // in another way (`%`), and the spaces and control characters which a browser takes out of an address before it reads

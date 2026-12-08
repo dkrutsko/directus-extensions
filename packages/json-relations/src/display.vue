@@ -27,33 +27,41 @@ const text = useAppText();
 const own = computed(() => readDisplayOptions(props));
 const options = items.optionsOf(() => props.interfaceOptions);
 
-const entries = computed(() => listOf(props.value).map(readEntry));
+// A table draws this in every row: only the entries which are shown are read, however many the value holds.
+const stored = computed(() => listOf(props.value));
 
 interface Chip {
 	entry: Entry | null;
 	/** The item of the entry, with the template of the place it was picked at. */
 	label: Labelled | null;
+	/** What is shown before the item, made of its extra fields. */
+	prefix: string | null;
 }
 
 const shown = computed<Chip[]>(() => {
 	if (own.value.format !== 'labels') return [];
 
-	return entries.value.slice(0, own.value.limit).map((entry) => ({
-		entry,
-		label: entry && {
-			collection: entry.collection,
-			item: entry.item,
-			template: items.templateFor(entry.collection, placeOf(options.value.places, entry)?.template),
-		},
-	}));
+	return stored.value.slice(0, own.value.limit).map((raw) => {
+		const entry = readEntry(raw);
+
+		return {
+			entry,
+			prefix: prefixOf(options.value.prefix, entry),
+			label: entry && {
+				collection: entry.collection,
+				item: entry.item,
+				template: items.templateFor(entry.collection, placeOf(options.value.places, entry)?.template),
+			},
+		};
+	});
 });
 
-const rest = computed(() => entries.value.length - shown.value.length);
+const rest = computed(() => stored.value.length - shown.value.length);
 
 const labels = useLabels(items, () => shown.value.flatMap((chip) => (chip.label ? [chip.label] : [])));
 
 const count = computed(() => {
-	const total = entries.value.length;
+	const total = stored.value.length;
 	return text('item_count', total === 1 ? '1 item' : `${total} items`, total);
 });
 </script>
@@ -66,7 +74,7 @@ const count = computed(() => {
 			<v-chip v-if="chip.entry === null || chip.label === null" small disabled class="jrl-chip jrl-off">?</v-chip>
 
 			<v-chip v-else small class="jrl-chip" :class="{ 'jrl-off': labels.stateOf(chip.label) === null }">
-				<span v-if="prefixOf(options.prefix, chip.entry)" class="jrl-prefix">{{ prefixOf(options.prefix, chip.entry) }}</span>
+				<span v-if="chip.prefix" class="jrl-prefix">{{ chip.prefix }}</span>
 
 				<render-template
 					v-if="labels.stateOf(chip.label)"

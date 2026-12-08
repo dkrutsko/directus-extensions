@@ -9,7 +9,7 @@ import { listOf } from './shared/value';
  *
  * It draws the labels with the templates of the field's interface. Directus 11.17.4 hands a display the options of
  * the interface as `interfaceOptions` (app/src/views/private/components/render-display.vue:12,32), so the templates
- * are set once, in Collection Settings.
+ * are set once, in the Collections option of the interface.
  *
  * A table draws the display in every row. The items behind the labels are loaded together, one request for each
  * collection, by the loader which the interface uses too (`app/items.ts`, `shared/loader.ts`).

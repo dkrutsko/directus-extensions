@@ -8,6 +8,7 @@
 // (app/src/interfaces/select-dropdown-m2o/index.ts:69), `addLabel` and the `fields` of a place are the Repeater's
 // (app/src/interfaces/list/list.vue:36-43), and `viewLimit` is that of `list-m2a-viewable` in this repository.
 
+import { isObject } from './object';
 import { listField, type ListField, type Schema } from './through';
 import type { Entry } from './value';
 
@@ -31,9 +32,8 @@ export interface ExtraField {
  */
 export interface Place {
 	/**
-	 * The collection of the first place and the fields from there, with dots: `teams.members.duties`. A field which can
-	 * be a place once for each collection it lists, a Many to Any or a Builder (JSON) field, has the collection after
-	 * it: `teams.assets:rooms`. Not stored.
+	 * The collection of the first place, and from there each field with the collection of the items it lists:
+	 * `teams.members:people.duties:duties`. What tells the places beside each other apart. Not stored.
 	 */
 	path: string;
 	/** The collection of the items which are picked here. */
@@ -68,8 +68,6 @@ export interface Options {
 	prefix: string | null;
 	addLabel: string | null;
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null);
 
@@ -137,9 +135,10 @@ export function readFields(raw: unknown): ExtraField[] {
 /**
  * One place and everything under it, from a row of the option. A collection is named by `collection`, or is the row
  * itself where that is text. A place under another is named by `field`, which has to be a field of the place above
- * which lists items, and by the `collection` of those items where the field lists several: a Many to Any, or a Builder
- * (JSON) field. Without `collection` it is the first one the field lists. What names no such field is left out with all that is
- * under it. A name which an earlier row beside it has is left out too: a place is there once.
+ * which lists items, and by the `collection` of those items: a Many to Any and a Builder (JSON) field list items of
+ * several, and a row says which is meant for every kind of field alike. What names no such field, or a collection the
+ * field does not list, is left out with all that is under it. A name which an earlier row beside it has is left out
+ * too: a place is there once.
  */
 function readPlace(raw: unknown, parent: Place | null, schema: Schema): Place | null {
 	const row = isObject(raw) ? raw : {};
@@ -150,14 +149,15 @@ function readPlace(raw: unknown, parent: Place | null, schema: Schema): Place | 
 		collection = text(raw) ?? text(row['collection']);
 	} else {
 		const field = text(row['field']);
-		list = field === null ? null : listField(schema, parent.collection, field, text(row['collection']));
+		const target = text(row['collection']);
+		list = field === null || target === null ? null : listField(schema, parent.collection, field, target);
 		collection = list?.collection ?? null;
 	}
 
 	if (collection === null) return null;
 
 	const place: Place = {
-		path: parent === null ? collection : `${parent.path}.${list!.field}${list!.collectionField !== null || list!.json ? `:${collection}` : ''}`,
+		path: parent === null ? collection : `${parent.path}.${list!.field}:${collection}`,
 		collection,
 		field: list?.field ?? null,
 		list,

@@ -54,7 +54,7 @@ A row opens its settings:
 | Option | Key | Default | What it does |
 |---|---|---|---|
 | Collection | `collection` | none | The collection, for a row at the top. |
-| Field | `field`, `collection` | none | For a row under another: the field of the row above which lists the items, and the collection of those items. Both are one choice in the form, "Members → People". Without `collection` it is the first collection the field lists, which for a One to Many and a Many to Many is the only one. |
+| Field | `field`, `collection` | none | For a row under another: the field of the row above which lists the items, and the collection of those items. Both are one choice in the form, "Members → People", and a row needs both: one without `collection` is not read. |
 | Selectable | `selectable` | on | Whether an item can be picked here. Off leaves the row as a step to what is under it: teams which cannot be linked themselves, only their members. |
 | Display Template | `template` | none | The label of an item. Empty uses the display template of its collection, then the primary key. |
 | Filter | `filter` | none | Limits the items which can be picked here. `{{ field }}` is the value of that field in the form the interface is in, as in the filter of the stock Many to One. |
@@ -74,7 +74,7 @@ The rows under a row are stored in its `children`.
 | Sort | `enableSort` | on | Whether entries can be dragged into another order. |
 | Creating Items | `enableCreate` | off | Whether a new item can be made from the field. It is saved at once: see [Known gaps](#known-gaps). |
 | Item link | `enableLink` | off | Gives each entry a link to the page of its item. |
-| Prefix | `prefix` | none | Shown before each item, made of the entry itself: `{{ fields.role }}` is the value of the extra field `role`. |
+| Prefix | `prefix` | none | Shown before each item, made of its extra fields: `{{ fields.role }}` is the value of the extra field `role`. The extra fields are all a prefix can name. |
 | Add Button Label | `addLabel` | "Add item" | What the button to add entries says. |
 
 An option which means what an option of a stock interface means has its key.
@@ -235,7 +235,7 @@ There is no relation behind the field, and these follow from it. [docs/design.md
 - **Nothing on the server enforces the options.** Maximum Items, the collections and fields which can be picked, required extra fields and that the items exist are checked in the form only. A write through the API skips all of it.
 - **Linked items are saved at once.** An item which is made or changed from the field is saved when its drawer is confirmed, not with the item the field is on, and cancelling that does not undo it. The drawer says so, and Creating Items is off by default.
 - **No querying through the field.** The API cannot expand the links (`fields=owner.name`), filter by them or follow them back. A text search with `_contains` is the closest.
-- **Permissions are those of the linked collections.** A user who may not read one sees the keys of its entries.
+- **Permissions are those of the linked collections.** A user who may not read one sees the keys of its entries, is not offered it in the menu to add entries, and is not offered what is picked through it. A field which a template names and the user may not read is left out of the label.
 
 ## Compatibility
 

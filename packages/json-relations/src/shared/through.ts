@@ -6,6 +6,7 @@
 // relation: a Builder (JSON) field, which names the items it lists in its own value. Both are public: `GET /relations`
 // and `GET /fields` return them in these shapes.
 
+import { isObject } from './object';
 import { listOf, readEntry } from './value';
 
 /** The id of the interface of this package, as `src/interface.ts` defines it: what makes a field a Builder (JSON) field. */
@@ -41,40 +42,37 @@ export interface Schema {
 }
 
 /**
+ * How a field lists its items.
+ *
+ * - **`o2m`, a One to Many:** the items of another collection point back to this one. The field lists them.
+ * - **`m2m`, a Many to Many:** the field lists the rows of a junction, each of which points to one item of another
+ *   collection, by its field `junction`.
+ * - **`m2a`, a Many to Any:** the rows of the junction each name a collection, in their field `collectionField`, and
+ *   an item of it, in `junction`.
+ * - **`json`, a Builder (JSON) field:** the items are named in the value of the field itself. There is no relation.
+ */
+export type Listing = { kind: 'o2m' } | { kind: 'm2m'; junction: string } | { kind: 'm2a'; junction: string; collectionField: string } | { kind: 'json' };
+
+/**
  * A field of a collection, and one collection whose items it lists. A One to Many and a Many to Many list items of one
  * collection. A Many to Any and a Builder (JSON) field list items of several, and are here once for each of them.
  */
-export interface ListField {
+export type ListField = Listing & {
 	/** The key of the field. */
 	field: string;
 	/** The collection of the items it lists. */
 	collection: string;
-	/** The field of the junction which points to those items. `null` for a One to Many, which has no junction. */
-	junction: string | null;
-	/** The field of the junction which names the collection of each row, for a Many to Any. `null` for the others. */
-	collectionField: string | null;
-	/** Whether the items are named in the value of the field itself, as a Builder (JSON) field does: there is no relation to ask. */
-	json: boolean;
 	/** Whether the field lists items of other collections too: its name alone does not say which items are meant. */
 	several: boolean;
-}
+};
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/**
- * What the relation at the other end of `back` lists.
- *
- * - **One to Many:** the items of another collection point back to this one. The field lists them.
- * - **Many to Many:** the field lists the rows of a junction, each of which points to one item of another collection.
- * - **Many to Any:** the rows of the junction each name a collection and an item of it. The field lists items of every
- *   collection it allows, so it is returned once for each: a place in the options is of one collection.
- */
+/** What the relation at the other end of `back` lists. A Many to Any is returned once for each collection it allows. */
 function listed(relations: readonly Relation[], back: Relation): ListField[] {
 	const field = back.meta?.one_field;
 	if (!field) return [];
 
 	const junction = back.meta?.junction_field;
-	if (!junction) return [{ field, collection: back.collection, junction: null, collectionField: null, json: false, several: false }];
+	if (!junction) return [{ kind: 'o2m', field, collection: back.collection, several: false }];
 
 	const onward = relations.find((relation) => relation.collection === back.collection && relation.field === junction);
 	if (!onward) return [];
@@ -85,18 +83,18 @@ function listed(relations: readonly Relation[], back: Relation): ListField[] {
 		const allowed = onward.meta?.one_allowed_collections;
 		const collections = [...new Set(Array.isArray(allowed) ? allowed.filter((name) => typeof name === 'string' && name !== '') : [])];
 
-		return collections.map((collection) => ({ field, collection, junction, collectionField, json: false, several: collections.length > 1 }));
+		return collections.map((collection) => ({ kind: 'm2a', field, collection, junction, collectionField, several: collections.length > 1 }));
 	}
 
-	return onward.related_collection ? [{ field, collection: onward.related_collection, junction, collectionField: null, json: false, several: false }] : [];
+	return onward.related_collection ? [{ kind: 'm2m', field, collection: onward.related_collection, junction, several: false }] : [];
 }
 
 /**
  * The collections whose items can be picked in a Builder (JSON) field, in the order of its Collections option: that of
  * every place where an item can be picked, each once. The rows are read as they are stored (`options.ts` describes
  * them), and not as places: what a field of this kind lists must not hang on what another one lists, or two which nest
- * through each other would never be read to the end. So a row under another counts by the `collection` it names, which
- * the options form always stores, and one without it does not count.
+ * through each other would never be read to the end. A row under another names its collection, as a row at the top
+ * does.
  */
 export function collectionsIn(options: unknown): string[] {
 	const collections = new Set<string>();
@@ -136,45 +134,44 @@ export function listFields(schema: Schema, collection: string): ListField[] {
 	for (const field of schema.fields) {
 		if (field.collection !== collection || field.meta?.interface !== BUILDER) continue;
 		// A relation names the field already: whatever its interface says, it is the relation which is asked.
-		if (fields.some((known) => known.field === field.field && !known.json)) continue;
+		if (fields.some((known) => known.field === field.field && known.kind !== 'json')) continue;
 
 		const collections = collectionsIn(field.meta.options);
-
-		for (const target of collections) {
-			add({ field: field.field, collection: target, junction: null, collectionField: null, json: true, several: collections.length > 1 });
-		}
+		for (const target of collections) add({ kind: 'json', field: field.field, collection: target, several: collections.length > 1 });
 	}
 
 	return fields;
 }
 
-/**
- * One field of a collection, when it lists items, for one collection of them. Without `target` it is the first
- * collection the field lists, which for a One to Many and a Many to Many is the only one.
- */
-export function listField(schema: Schema, collection: string, field: string, target?: string | null): ListField | null {
-	return listFields(schema, collection).find((known) => known.field === field && (target == null || known.collection === target)) ?? null;
+/** One field of a collection, for one collection of the items it lists, or `null` where it lists none of that collection. */
+export function listField(schema: Schema, collection: string, field: string, target: string): ListField | null {
+	return listFields(schema, collection).find((known) => known.field === field && known.collection === target) ?? null;
+}
+
+/** Some of the rows of a field: so many of them, from the one at `offset`. */
+export interface Page {
+	limit: number;
+	offset: number;
 }
 
 /**
  * What to ask for, on the item whose field it is, to get the keys of what the field lists: the fields, and what goes
- * into `deep` so that every row comes back, and of a Many to Any only the rows of the one collection. A Builder (JSON)
- * field is asked for its value, which has no rows to page.
+ * into `deep` so that every row comes back, or the rows of one page, and of a Many to Any only the rows of the one
+ * collection. A Builder (JSON) field is asked for its value, which has no rows to page.
  */
 export function fieldsToAsk(list: ListField, targetKey: string): string[] {
-	if (list.json) return [list.field];
-	if (list.junction === null) return [`${list.field}.${targetKey}`];
-	if (list.collectionField === null) return [`${list.field}.${list.junction}`];
+	if (list.kind === 'json') return [list.field];
+	if (list.kind === 'o2m') return [`${list.field}.${targetKey}`];
+	if (list.kind === 'm2m') return [`${list.field}.${list.junction}`];
 
 	return [`${list.field}.${list.collectionField}`, `${list.field}.${list.junction}`];
 }
 
-export function deepToAsk(list: ListField): Record<string, Record<string, unknown>> {
-	if (list.json) return {};
+export function deepToAsk(list: ListField, page?: Page): Record<string, Record<string, unknown>> {
+	if (list.kind === 'json') return {};
 
-	const rows: Record<string, unknown> = { _limit: -1 };
-
-	if (list.collectionField !== null) rows['_filter'] = { [list.collectionField]: { _eq: list.collection } };
+	const rows: Record<string, unknown> = page ? { _limit: page.limit, _offset: page.offset } : { _limit: -1 };
+	if (list.kind === 'm2a') rows['_filter'] = { [list.collectionField]: { _eq: list.collection } };
 
 	return { [list.field]: rows };
 }
@@ -188,28 +185,58 @@ function keyOf(value: unknown, primaryKey: string): string | null {
 	return null;
 }
 
+/** The rows of a relational field, out of the item as the API returned it. */
+const rowsOf = (list: ListField, item: unknown): unknown[] => (isObject(item) && Array.isArray(item[list.field]) ? (item[list.field] as unknown[]) : []);
+
 /**
  * The keys of the items a field lists, out of the item as the API returned it for `fieldsToAsk`. Each once. Of a Many
  * to Any, only the rows of the one collection count, whatever came back. Of a Builder (JSON) field it is the entries
  * of that collection which the field itself can read, however each was picked.
  */
 export function keysOf(list: ListField, item: unknown, targetKey: string): string[] {
-	if (list.json) {
+	if (list.kind === 'json') {
 		const entries = listOf(isObject(item) ? item[list.field] : null).map(readEntry);
 
 		return [...new Set(entries.flatMap((entry) => (entry !== null && entry.collection === list.collection ? [entry.item] : [])))];
 	}
 
-	const rows: unknown[] = isObject(item) && Array.isArray(item[list.field]) ? (item[list.field] as unknown[]) : [];
-	const { junction, collectionField } = list;
-
-	const keys = rows.map((row) => {
-		if (junction === null) return keyOf(row, targetKey);
+	const keys = rowsOf(list, item).map((row) => {
+		if (list.kind === 'o2m') return keyOf(row, targetKey);
 		if (!isObject(row)) return null;
-		if (collectionField !== null && row[collectionField] !== list.collection) return null;
+		if (list.kind === 'm2a' && row[list.collectionField] !== list.collection) return null;
 
-		return keyOf(row[junction], targetKey);
+		return keyOf(row[list.junction], targetKey);
 	});
 
 	return [...new Set(keys.filter((key): key is string => key !== null))];
+}
+
+/** What is asked of the API for one item: `fields` and `deep` of a request for it. The answer is the item. */
+export type Ask = (params: { fields: string[]; deep: Record<string, Record<string, unknown>> }) => Promise<unknown>;
+
+/** The most pages which are asked for of one field: what stops a server which keeps answering with full pages. */
+export const MOST_PAGES = 1000;
+
+/**
+ * The keys of everything a field lists for one item, asked of the API. `most` is the most rows the server returns
+ * for one request (`QUERY_LIMIT_MAX`), or `null` where it sets none. Without one, one request asks for every row.
+ * With one, "every row" would be cut to that many without a word (api/src/utils/sanitize-query.ts:28-39 in Directus
+ * 11.17.4), so the rows are asked for page by page, until a page comes back which is not full.
+ */
+export async function listedKeys(list: ListField, targetKey: string, most: number | null, ask: Ask): Promise<string[]> {
+	const fields = fieldsToAsk(list, targetKey);
+
+	if (list.kind === 'json' || most === null || !Number.isInteger(most) || most < 1)
+		return keysOf(list, await ask({ fields, deep: deepToAsk(list) }), targetKey);
+
+	const keys = new Set<string>();
+
+	for (let page = 0; page < MOST_PAGES; page++) {
+		const item = await ask({ fields, deep: deepToAsk(list, { limit: most, offset: page * most }) });
+
+		for (const key of keysOf(list, item, targetKey)) keys.add(key);
+		if (rowsOf(list, item).length < most) break;
+	}
+
+	return [...keys];
 }

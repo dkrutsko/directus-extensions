@@ -4,6 +4,7 @@ import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
 import {
 	choose,
 	confirm,
+	drag,
 	drawers,
 	fieldOf,
 	from,
@@ -135,14 +136,7 @@ test('reordering: by dragging a handle, and with the arrow keys on it', async ({
 	await uncovered(page);
 
 	// Ada is dragged below the team.
-	const from = (await rows.nth(0).locator('.jr-handle').boundingBox())!;
-	const to = (await rows.nth(2).boundingBox())!;
-
-	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(from.x + from.width / 2, to.y + to.height / 2, { steps: 8 });
-	await page.mouse.move(from.x + from.width / 2, to.y + to.height - 4, { steps: 4 });
-	await page.mouse.up();
+	await drag(page, rows.nth(0).locator('.jr-handle'), rows.nth(2), 'below');
 
 	await expect(rows.nth(0)).toContainText('Bram');
 	await expect(rows.nth(1)).toContainText('Harbour');

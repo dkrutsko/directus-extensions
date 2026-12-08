@@ -32,21 +32,49 @@ export function shownOf(total: number, viewOnly: boolean, page: number, limit: n
 	return { start, end: Math.min(total, start + Math.max(1, limit)), rest: 0 };
 }
 
+/** A row as it lies, from the top of the page: where it begins and where it ends. One with rows under it reaches to the end of the last of them. */
+export interface Box {
+	top: number;
+	bottom: number;
+}
+
 /**
- * Where a row which is dragged would land: the place among the rows of the one whose middle the pointer has passed.
- * `middles` are the vertical middles of the rows as they lie, from top to bottom, the dragged one included.
+ * Where a row which is dragged would land among the rows beside it. `boxes` are those rows as they lay when the drag
+ * began, from top to bottom, the dragged one among them, and `shift` is how far it has been dragged since.
+ *
+ * It takes the place of the furthest row whose middle its leading edge has passed: its upper edge on the way up, its
+ * lower edge on the way down. The edge and not its own middle, because the rows need not be of one height: a row of
+ * the Collections tree moves with everything under it, and the middle of such a row is far from where the eye puts it.
  */
-export function landing(middles: readonly number[], from: number, pointer: number): number {
+export function landing(boxes: readonly Box[], from: number, shift: number): number {
+	const own = boxes[from];
+	if (!own) return from;
+
+	const edge = (shift < 0 ? own.top : own.bottom) + shift;
 	let to = from;
 
-	for (let index = 0; index < middles.length; index++) {
-		if (index < from && pointer < middles[index]!) {
+	for (let index = 0; index < boxes.length; index++) {
+		const middle = (boxes[index]!.top + boxes[index]!.bottom) / 2;
+
+		if (index < from && edge < middle) {
 			to = index;
 			break;
 		}
 
-		if (index > from && pointer > middles[index]!) to = index;
+		if (index > from && edge > middle) to = index;
 	}
 
 	return to;
+}
+
+/** How far the rows a dragged row passes move to make room for it: its height, and the gap to the row beside it. */
+export function roomOf(boxes: readonly Box[], from: number): number {
+	const own = boxes[from];
+	if (!own) return 0;
+
+	const after = boxes[from + 1];
+	const before = boxes[from - 1];
+	const gap = after ? after.top - own.bottom : before ? own.top - before.bottom : 0;
+
+	return own.bottom - own.top + gap;
 }

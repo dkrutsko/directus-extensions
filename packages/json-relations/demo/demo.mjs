@@ -109,8 +109,8 @@ function described(row) {
 	if (row.filter) parts.push(`filter \`${JSON.stringify(row.filter)}\``);
 	if (row.fields) parts.push(`fields ${row.fields.map((entry) => `\`${entry.field}\``).join(' and ')}`);
 
-	// A place under another is a field, and where that lists several collections, one of them.
-	const what = !row.field ? NAMES[row.collection] : row.collection ? `\`${row.field}\` of ${NAMES[row.collection]}` : `\`${row.field}\``;
+	// A place under another is a field, and the collection of the items it lists.
+	const what = row.field ? `\`${row.field}\` of ${NAMES[row.collection]}` : NAMES[row.collection];
 	const own = `${what}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`;
 	return row.children ? `${own} › ${row.children.map(described).join(', ')}` : own;
 }
@@ -158,7 +158,7 @@ const RECIPES = [
 		note: 'One field for what would take a Many to One and two junctions: a whole team, people picked from the members of a team, and people picked directly.',
 		options: {
 			collections: [
-				{ collection: TEAMS, children: [{ field: 'members', template: PERSON_TEMPLATE }] },
+				{ collection: TEAMS, children: [{ field: 'members', collection: PEOPLE, template: PERSON_TEMPLATE }] },
 				{ collection: PEOPLE, template: PERSON_TEMPLATE },
 			],
 		},
@@ -204,12 +204,20 @@ const LISTS = [
 const NESTED = [
 	relations('members_only', 'People of a team, and no team', {
 		note: 'A team is picked first, then people among its members. The team itself cannot be linked: it is only the step to its members.',
-		options: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members' }] }] },
+		options: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members', collection: PEOPLE }] }] },
 		values: [[person(1, ofTeam(1)), person(2, ofTeam(1)), person(7, ofTeam(3))], [person(9, ofTeam(4))], null],
 	}),
 	relations('duties', 'Three levels: a duty of a member of a team', {
 		note: 'A team, then one of its members, then duties of that member. A member can be linked as well, a team cannot.',
-		options: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members', children: [{ field: 'duties' }] }] }] },
+		options: {
+			collections: [
+				{
+					collection: TEAMS,
+					selectable: false,
+					children: [{ field: 'members', collection: PEOPLE, children: [{ field: 'duties', collection: DUTIES }] }],
+				},
+			],
+		},
 		values: [[duty(1, 1, 1), duty(2, 1, 1), person(4, ofTeam(2)), duty(4, 2, 4)], [duty(8, 4, 9)], null],
 	}),
 	relations('roster', 'Through a Many to Any field', {
@@ -259,7 +267,7 @@ const FIELDS = [
 	relations('roles_by_place', 'Other fields at each place', {
 		note: 'A team which is linked has a share, and a member of a team who is linked has a role: the fields belong to the place an entry was picked at.',
 		options: {
-			collections: [{ collection: TEAMS, fields: [SHARE], children: [{ field: 'members', fields: [ROLE] }] }],
+			collections: [{ collection: TEAMS, fields: [SHARE], children: [{ field: 'members', collection: PEOPLE, fields: [ROLE] }] }],
 			prefix: '{{ fields.role }}{{ fields.share }}:',
 		},
 		values: [

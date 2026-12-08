@@ -114,16 +114,20 @@ describe('the places of Collections', () => {
 				children: [
 					{
 						field: 'members',
+						collection: 'people',
 						filter: { active: { _eq: true } },
 						fields: [ROLE],
-						children: [{ field: 'duties', template: '{{ title }}' }, { field: 'no_such' }],
+						children: [
+							{ field: 'duties', collection: 'duties', template: '{{ title }}' },
+							{ field: 'no_such', collection: 'people' },
+						],
 					},
-					{ field: 'guests' },
-					{ field: 'members', template: '{{ ignored }}' },
-					{ field: 'name' },
+					{ field: 'guests', collection: 'people' },
+					{ field: 'members', collection: 'people', template: '{{ ignored }}' },
+					{ field: 'name', collection: 'people' },
 				],
 			},
-			{ collection: 'rooms', children: [{ field: 'members' }] },
+			{ collection: 'rooms', children: [{ field: 'members', collection: 'people' }] },
 			{ collection: 'teams', template: '{{ ignored }}' },
 			{ template: 'no collection' },
 			'people',
@@ -134,7 +138,14 @@ describe('the places of Collections', () => {
 	const paths = (places: { path: string }[]) => places.map((place) => place.path);
 
 	test('a collection at the top, and under it the fields which list items, as deep as they go', () => {
-		expect(paths(allPlaces(options.places))).toEqual(['teams', 'teams.members', 'teams.members.duties', 'teams.guests', 'rooms', 'people']);
+		expect(paths(allPlaces(options.places))).toEqual([
+			'teams',
+			'teams.members:people',
+			'teams.members:people.duties:duties',
+			'teams.guests:people',
+			'rooms',
+			'people',
+		]);
 	});
 
 	test('each place knows the collection of the items which are picked there', () => {
@@ -142,9 +153,9 @@ describe('the places of Collections', () => {
 	});
 
 	test('a place is read with its defaults: selectable, and no template, filter or fields', () => {
-		const guests = allPlaces(options.places).find((place) => place.path === 'teams.guests')!;
+		const guests = allPlaces(options.places).find((place) => place.path === 'teams.guests:people')!;
 
-		expect(guests).toMatchObject({ field: 'guests', template: null, filter: null, selectable: true, fields: [], children: [] });
+		expect(guests).toMatchObject({ field: 'guests', collection: 'people', template: null, filter: null, selectable: true, fields: [], children: [] });
 		expect(guests.list).toMatchObject({ field: 'guests', collection: 'people', junction: 'people_id' });
 		expect(guests.parent?.path).toBe('teams');
 	});
@@ -163,8 +174,8 @@ describe('the places of Collections', () => {
 	});
 
 	test('a field which lists no items is no place, and neither is what is under it', () => {
-		expect(paths(allPlaces(options.places))).not.toContain('teams.name');
-		expect(paths(allPlaces(options.places))).not.toContain('teams.members.no_such');
+		expect(paths(allPlaces(options.places))).not.toContain('teams.name:people');
+		expect(paths(allPlaces(options.places))).not.toContain('teams.members:people.no_such:people');
 		// Rooms list nothing, so `members` is no field of theirs.
 		expect(options.places.find((place) => place.path === 'rooms')!.children).toEqual([]);
 	});
@@ -183,12 +194,12 @@ describe('the places of Collections', () => {
 	});
 
 	test('the way to a place starts at its collection', () => {
-		const duties = allPlaces(options.places).find((place) => place.path === 'teams.members.duties')!;
-		expect(paths(wayTo(duties))).toEqual(['teams', 'teams.members', 'teams.members.duties']);
+		const duties = allPlaces(options.places).find((place) => place.path === 'teams.members:people.duties:duties')!;
+		expect(paths(wayTo(duties))).toEqual(['teams', 'teams.members:people', 'teams.members:people.duties:duties']);
 	});
 
 	test('the ways to add are the places where an item can be picked, in the order of the option', () => {
-		expect(paths(sourcesOf(options))).toEqual(['teams.members', 'teams.members.duties', 'teams.guests', 'rooms', 'people']);
+		expect(paths(sourcesOf(options))).toEqual(['teams.members:people', 'teams.members:people.duties:duties', 'teams.guests:people', 'rooms', 'people']);
 	});
 
 	test('an item can be created only in a collection which can be picked directly', () => {
@@ -204,6 +215,7 @@ describe('the places of Collections', () => {
 					children: [
 						{
 							field: 'members',
+							collection: 'people',
 							fields: [
 								{ field: 'share', type: 'integer' },
 								{ ...ROLE, name: 'Other' },
@@ -229,10 +241,10 @@ describe('a Many to Any field among the places', () => {
 				selectable: false,
 				children: [
 					{ field: 'assets', collection: 'rooms', template: '{{ number }}' },
-					{ field: 'assets', collection: 'people', children: [{ field: 'duties' }] },
+					{ field: 'assets', collection: 'people', children: [{ field: 'duties', collection: 'duties' }] },
 					{ field: 'assets', collection: 'rooms', template: '{{ ignored }}' },
 					{ field: 'assets', collection: 'duties' },
-					{ field: 'members' },
+					{ field: 'members', collection: 'people' },
 				],
 			},
 		],
@@ -245,8 +257,8 @@ describe('a Many to Any field among the places', () => {
 			['teams', 'teams', null],
 			['teams.assets:rooms', 'rooms', '{{ number }}'],
 			['teams.assets:people', 'people', null],
-			['teams.assets:people.duties', 'duties', null],
-			['teams.members', 'people', null],
+			['teams.assets:people.duties:duties', 'duties', null],
+			['teams.members:people', 'people', null],
 		]);
 	});
 
@@ -254,9 +266,11 @@ describe('a Many to Any field among the places', () => {
 		expect(allPlaces(places).some((place) => place.collection === 'duties' && place.parent?.path === 'teams')).toBe(false);
 	});
 
-	test('a row which names no collection is the first one the field lists', () => {
-		const first = read({ collections: [{ collection: 'teams', children: [{ field: 'assets' }, { field: 'assets', collection: 'people' }] }] });
-		expect(allPlaces(first.places).map((place) => place.path)).toEqual(['teams', 'teams.assets:people']);
+	test('a row which names no collection is no place, whatever its field lists', () => {
+		const bare = read({
+			collections: [{ collection: 'teams', children: [{ field: 'assets' }, { field: 'members' }, { field: 'assets', collection: 'people' }] }],
+		});
+		expect(allPlaces(bare.places).map((place) => place.path)).toEqual(['teams', 'teams.assets:people']);
 	});
 
 	test('a field which lists one collection is found with that collection named, and not with another', () => {
@@ -272,20 +286,20 @@ describe('a Many to Any field among the places', () => {
 			],
 		});
 
-		expect(allPlaces(named.places).map((place) => place.path)).toEqual(['teams', 'teams.members']);
+		expect(allPlaces(named.places).map((place) => place.path)).toEqual(['teams', 'teams.members:people']);
 	});
 
 	test('an entry belongs to the place of the field and of its own collection', () => {
 		expect(placeOf(places, { collection: 'rooms', item: '12', via: [team] })?.path).toBe('teams.assets:rooms');
 		expect(placeOf(places, { collection: 'people', item: '4', via: [team] })?.path).toBe('teams.assets:people');
 		// The same person through another field of the team is at another place.
-		expect(placeOf(places, { collection: 'people', item: '4', via: [{ ...team, field: 'members' }] })?.path).toBe('teams.members');
+		expect(placeOf(places, { collection: 'people', item: '4', via: [{ ...team, field: 'members' }] })?.path).toBe('teams.members:people');
 	});
 
 	test('and so does one which was picked a field further down', () => {
 		const duty = { collection: 'duties', item: '9', via: [team, { collection: 'people', item: '4', field: 'duties' }] };
 
-		expect(placesAlong(places, duty).map((place) => place?.path)).toEqual(['teams', 'teams.assets:people', 'teams.assets:people.duties']);
+		expect(placesAlong(places, duty).map((place) => place?.path)).toEqual(['teams', 'teams.assets:people', 'teams.assets:people.duties:duties']);
 		// Rooms list no duties: the way leaves the places at the room.
 		expect(placeOf(places, { ...duty, via: [team, { collection: 'rooms', item: '12', field: 'duties' }] })).toBeNull();
 	});
@@ -304,7 +318,7 @@ describe('a Builder (JSON) field among the places', () => {
 				selectable: false,
 				children: [
 					{ field: 'links', collection: 'rooms', template: '{{ number }}' },
-					{ field: 'links', collection: 'people', children: [{ field: 'duties' }] },
+					{ field: 'links', collection: 'people', children: [{ field: 'duties', collection: 'duties' }] },
 					{ field: 'links', collection: 'duties' },
 					{ field: 'assets', collection: 'rooms' },
 				],
@@ -319,18 +333,18 @@ describe('a Builder (JSON) field among the places', () => {
 			['teams', 'teams', null],
 			['teams.links:rooms', 'rooms', '{{ number }}'],
 			['teams.links:people', 'people', null],
-			['teams.links:people.duties', 'duties', null],
+			['teams.links:people.duties:duties', 'duties', null],
 			['teams.assets:rooms', 'rooms', null],
 		]);
 	});
 
 	test('the place knows that the keys are in the value of the field', () => {
-		expect(allPlaces(places).map((place) => place.list?.json ?? null)).toEqual([null, true, true, false, false]);
+		expect(allPlaces(places).map((place) => place.list?.kind ?? null)).toEqual([null, 'json', 'json', 'o2m', 'm2a']);
 	});
 
-	test('a row which names no collection is the first one the field lists', () => {
-		const first = read({ collections: [{ collection: 'teams', children: [{ field: 'links' }] }] });
-		expect(allPlaces(first.places).map((place) => place.path)).toEqual(['teams', 'teams.links:people']);
+	test('a row which names no collection is no place', () => {
+		const bare = read({ collections: [{ collection: 'teams', children: [{ field: 'links' }] }] });
+		expect(allPlaces(bare.places).map((place) => place.path)).toEqual(['teams']);
 	});
 
 	test('an entry belongs to the place of the field and of its own collection', () => {
@@ -342,7 +356,7 @@ describe('a Builder (JSON) field among the places', () => {
 
 	test('and so does one which was picked a field further down', () => {
 		const duty = { collection: 'duties', item: '9', via: [team, { collection: 'people', item: '4', field: 'duties' }] };
-		expect(placesAlong(places, duty).map((place) => place?.path)).toEqual(['teams', 'teams.links:people', 'teams.links:people.duties']);
+		expect(placesAlong(places, duty).map((place) => place?.path)).toEqual(['teams', 'teams.links:people', 'teams.links:people.duties:duties']);
 	});
 
 	test('without the fields of the project there is no such place, and its entries have none', () => {
@@ -364,8 +378,8 @@ describe('the place of an entry', () => {
 				selectable: false,
 				template: '{{ name }}',
 				children: [
-					{ field: 'members', children: [{ field: 'duties' }] },
-					{ field: 'guests', selectable: false },
+					{ field: 'members', collection: 'people', children: [{ field: 'duties', collection: 'duties' }] },
+					{ field: 'guests', collection: 'people', selectable: false },
 				],
 			},
 			{ collection: 'people', template: '{{ full_name }}' },
@@ -382,19 +396,19 @@ describe('the place of an entry', () => {
 	test('a pick through a field belongs to the place of that field, not to that of its collection', () => {
 		const picked = { collection: 'people', item: '4', via: [team('1', 'members')] };
 
-		expect(placeOf(places, picked)?.path).toBe('teams.members');
-		expect(placeOf(places, { ...picked, via: [team('1', 'guests')] })?.path).toBe('teams.guests');
+		expect(placeOf(places, picked)?.path).toBe('teams.members:people');
+		expect(placeOf(places, { ...picked, via: [team('1', 'guests')] })?.path).toBe('teams.guests:people');
 	});
 
 	test('a pick two fields down', () => {
 		const duty = { collection: 'duties', item: '9', via: [team('1', 'members'), { collection: 'people', item: '4', field: 'duties' }] };
-		expect(placeOf(places, duty)?.path).toBe('teams.members.duties');
+		expect(placeOf(places, duty)?.path).toBe('teams.members:people.duties:duties');
 	});
 
 	test('the places it passed on the way come first, each for the template of its item', () => {
 		const duty = { collection: 'duties', item: '9', via: [team('1', 'members'), { collection: 'people', item: '4', field: 'duties' }] };
 
-		expect(placesAlong(places, duty).map((place) => place?.path)).toEqual(['teams', 'teams.members', 'teams.members.duties']);
+		expect(placesAlong(places, duty).map((place) => place?.path)).toEqual(['teams', 'teams.members:people', 'teams.members:people.duties:duties']);
 		expect(placesAlong(places, duty)[0]?.template).toBe('{{ name }}');
 		// The person on the way is drawn as a member of the team, not as the people of the second collection.
 		expect(placesAlong(places, duty)[1]?.template).toBeNull();

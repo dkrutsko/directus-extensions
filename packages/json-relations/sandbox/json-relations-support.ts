@@ -29,11 +29,19 @@ const relations = (field: string, options: Record<string, unknown>, meta: Record
 /** The options of the fields of the main collection, by their key. */
 export const FIELDS: Record<string, Record<string, unknown>> = {
 	// Two collections, and people also through a team, by the Many to Many field `guests` of the team.
-	links: { collections: [{ collection: TEAMS, children: [{ field: 'guests' }] }, { collection: PEOPLE }] },
+	links: { collections: [{ collection: TEAMS, children: [{ field: 'guests', collection: PEOPLE }] }, { collection: PEOPLE }] },
 	// People of a team only, by the One to Many field `members`: the team is the step to them, and cannot be linked.
-	members: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members' }] }] },
+	members: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members', collection: PEOPLE }] }] },
 	// Three levels: the duties of a member of a team. Only a duty can be linked.
-	duties: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members', selectable: false, children: [{ field: 'duties' }] }] }] },
+	duties: {
+		collections: [
+			{
+				collection: TEAMS,
+				selectable: false,
+				children: [{ field: 'members', collection: PEOPLE, selectable: false, children: [{ field: 'duties', collection: DUTIES }] }],
+			},
+		],
+	},
 	// A Many to Any field of the team, `roster`, which lists people and duties: a place for each of the two.
 	roster: {
 		collections: [
@@ -350,11 +358,66 @@ export async function drag(page: Page, handle: Locator, target: Locator, side: '
 	const start = from.y + from.height / 2;
 	const end = side === 'above' ? to.y + 2 : to.y + to.height - 2;
 
+	// Every row which begins to glide is counted, from here to the end of the drag.
+	const glides = () => page.evaluate(() => (window as unknown as { glides?: number }).glides ?? 0);
+
+	await page.evaluate(() => {
+		const counted = window as unknown as { glides?: number; counting?: boolean };
+		counted.glides = 0;
+
+		if (counted.counting) return;
+		counted.counting = true;
+
+		document.addEventListener(
+			'transitionrun',
+			(event) => {
+				if (event.propertyName === 'transform' && (event.target as Element).matches('.jr-row, .jro-line')) counted.glides = (counted.glides ?? 0) + 1;
+			},
+			true,
+		);
+	});
+
 	await page.mouse.move(x, start);
 	await page.mouse.down();
 	await page.mouse.move(x, (start + end) / 2, { steps: 6 });
 	await page.mouse.move(x, end, { steps: 6 });
+
+	// The rows which were passed glided out of the way, and have come to rest.
+	await page.waitForTimeout(300);
+	expect(await glides()).toBeGreaterThan(0);
+	await page.evaluate(() => ((window as unknown as { glides?: number }).glides = 0));
+
+	// After the drop none glides: each row is drawn where it landed, and one which slid there from where the drag left
+	// it would be seen to jump first.
 	await page.mouse.up();
+	await page.waitForTimeout(300);
+	expect(await glides()).toBe(0);
+}
+
+export const READER = { email: 'reader@example.com', password: 'sandbox-reader' };
+
+/**
+ * Makes a user who is no administrator, afresh: one who may read and change the items of the main collection and read
+ * the people, and nothing else of the collections of these tests. The teams, the duties and the junctions are not
+ * theirs to read.
+ */
+export async function makeReader(api: Api) {
+	const name = 'Sandbox JSON Relations reader';
+
+	for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${READER.email}&fields=id`)) await api.delete(`/users/${user.id}`);
+	for (const role of await api.get<{ id: string }[]>(`/roles?filter[name][_eq]=${encodeURIComponent(name)}&fields=id`)) await api.delete(`/roles/${role.id}`);
+	for (const policy of await api.get<{ id: string }[]>(`/policies?filter[name][_eq]=${encodeURIComponent(name)}&fields=id`)) {
+		await api.delete(`/policies/${policy.id}`);
+	}
+
+	const policy = await api.post<{ id: string }>('/policies', { name, icon: 'badge', app_access: true, admin_access: false });
+	const allow = (collection: string, action: string) => ({ policy: policy.id, collection, action, fields: ['*'], permissions: {}, validation: {} });
+
+	await api.post('/permissions', [allow(MAIN, 'read'), allow(MAIN, 'update'), allow(PEOPLE, 'read')]);
+
+	const role = await api.post<{ id: string }>('/roles', { name });
+	await api.post('/access', { role: role.id, policy: policy.id });
+	await api.post('/users', { ...READER, role: role.id });
 }
 
 /**

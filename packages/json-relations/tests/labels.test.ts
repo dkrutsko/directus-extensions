@@ -42,8 +42,17 @@ describe('the prefix of an entry', () => {
 	const backup = { collection: 'people', item: '17', fields: { role: 'backup' } };
 	const bare = { collection: 'people', item: '18' };
 
-	test('the template drawn over the entry', () => {
+	test('the template drawn over the extra fields of the entry', () => {
 		expect(prefixOf('{{ fields.role }}:', backup)).toBe('backup:');
+	});
+
+	test('the extra fields are all it can name: the item and the way to it give nothing', () => {
+		const picked = { ...backup, via: [{ collection: 'teams', item: '1', field: 'members' }] };
+
+		expect(prefixOf('{{ collection }}', picked)).toBeNull();
+		expect(prefixOf('{{ item }}', picked)).toBeNull();
+		expect(prefixOf('{{ via }}', picked)).toBeNull();
+		expect(prefixOf('{{ collection }} {{ fields.role }}:', picked)).toBe('backup:');
 	});
 
 	test('an entry without any of the values has no prefix, so no lone colon is left', () => {

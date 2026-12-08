@@ -1,6 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { BUILDER, collectionsIn, deepToAsk, type Field, fieldsToAsk, keysOf, listField, listFields, type Relation, type Schema } from '../src/shared/through';
+import {
+	type Ask,
+	BUILDER,
+	collectionsIn,
+	deepToAsk,
+	type Field,
+	fieldsToAsk,
+	keysOf,
+	listedKeys,
+	listField,
+	listFields,
+	MOST_PAGES,
+	type Relation,
+	type Schema,
+} from '../src/shared/through';
 
 // The relations as `GET /relations` returns them, for teams with three kinds of fields which list something.
 const RELATIONS: Relation[] = [
@@ -33,16 +47,16 @@ const only = (relations: Relation[]): Schema => ({ relations, fields: [] });
 describe('the fields of a collection which list items', () => {
 	test('a One to Many and a Many to Many are such fields, each with the collection it lists', () => {
 		expect(listFields(SCHEMA, 'teams').filter((list) => list.field !== 'assets')).toEqual([
-			{ field: 'members', collection: 'people', junction: null, collectionField: null, json: false, several: false },
-			{ field: 'guests', collection: 'people', junction: 'people_id', collectionField: null, json: false, several: false },
-			{ field: 'children', collection: 'teams', junction: null, collectionField: null, json: false, several: false },
+			{ kind: 'o2m', field: 'members', collection: 'people', several: false },
+			{ kind: 'm2m', field: 'guests', collection: 'people', junction: 'people_id', several: false },
+			{ kind: 'o2m', field: 'children', collection: 'teams', several: false },
 		]);
 	});
 
 	test('a Many to Any is such a field once for each collection it allows, in the order it allows them', () => {
 		expect(listFields(SCHEMA, 'teams').filter((list) => list.field === 'assets')).toEqual([
-			{ field: 'assets', collection: 'people', junction: 'item', collectionField: 'collection', json: false, several: true },
-			{ field: 'assets', collection: 'rooms', junction: 'item', collectionField: 'collection', json: false, several: true },
+			{ kind: 'm2a', field: 'assets', collection: 'people', junction: 'item', collectionField: 'collection', several: true },
+			{ kind: 'm2a', field: 'assets', collection: 'rooms', junction: 'item', collectionField: 'collection', several: true },
 		]);
 	});
 
@@ -55,12 +69,12 @@ describe('the fields of a collection which list items', () => {
 			relation.field === 'item' ? { ...relation, meta: { ...relation.meta, one_allowed_collections: ['rooms'] } } : relation,
 		);
 
-		expect(listField(only(one), 'teams', 'assets')).toEqual({
+		expect(listField(only(one), 'teams', 'assets', 'rooms')).toEqual({
+			kind: 'm2a',
 			field: 'assets',
 			collection: 'rooms',
 			junction: 'item',
 			collectionField: 'collection',
-			json: false,
 			several: false,
 		});
 	});
@@ -71,15 +85,14 @@ describe('the fields of a collection which list items', () => {
 				relation.field === 'item' ? { ...relation, meta: { ...relation.meta, one_allowed_collections: allowed as string[] } } : relation,
 			);
 
-		expect(listField(only(allowing(null)), 'teams', 'assets')).toBeNull();
-		expect(listField(only(allowing([])), 'teams', 'assets')).toBeNull();
+		expect(listField(only(allowing(null)), 'teams', 'assets', 'rooms')).toBeNull();
+		expect(listField(only(allowing([])), 'teams', 'assets', 'rooms')).toBeNull();
 		expect(listFields(only(allowing(['rooms', 'rooms', '', 7])), 'teams').filter((list) => list.field === 'assets')).toHaveLength(1);
 	});
 
-	test('a field of a Many to Any is found for one collection of it, and without one for the first', () => {
+	test('a field of a Many to Any is found for each collection of it, and for no other', () => {
 		expect(listField(SCHEMA, 'teams', 'assets', 'rooms')?.collection).toBe('rooms');
-		expect(listField(SCHEMA, 'teams', 'assets')?.collection).toBe('people');
-		expect(listField(SCHEMA, 'teams', 'assets', null)?.collection).toBe('people');
+		expect(listField(SCHEMA, 'teams', 'assets', 'people')?.collection).toBe('people');
 		expect(listField(SCHEMA, 'teams', 'assets', 'duties')).toBeNull();
 	});
 
@@ -89,22 +102,20 @@ describe('the fields of a collection which list items', () => {
 	});
 
 	test('the many side of a relation is no such field, with or without a field at the other end', () => {
-		expect(listField(SCHEMA, 'people', 'team')).toBeNull();
-		expect(listField(SCHEMA, 'teams', 'lead')).toBeNull();
+		expect(listField(SCHEMA, 'people', 'team', 'teams')).toBeNull();
+		expect(listField(SCHEMA, 'teams', 'lead', 'people')).toBeNull();
 	});
 
 	test('each collection has its own, and one without any has none', () => {
-		expect(listFields(SCHEMA, 'people')).toEqual([
-			{ field: 'duties', collection: 'duties', junction: null, collectionField: null, json: false, several: false },
-		]);
+		expect(listFields(SCHEMA, 'people')).toEqual([{ kind: 'o2m', field: 'duties', collection: 'duties', several: false }]);
 		expect(listFields(SCHEMA, 'duties')).toEqual([]);
 		expect(listFields(SCHEMA, 'no_such')).toEqual([]);
 	});
 
 	test('one field is found by its key, and what is no field of the collection is not', () => {
-		expect(listField(SCHEMA, 'teams', 'guests')).toMatchObject({ field: 'guests', collection: 'people', junction: 'people_id' });
-		expect(listField(SCHEMA, 'teams', 'name')).toBeNull();
-		expect(listField(SCHEMA, 'people', 'members')).toBeNull();
+		expect(listField(SCHEMA, 'teams', 'guests', 'people')).toMatchObject({ kind: 'm2m', field: 'guests', collection: 'people', junction: 'people_id' });
+		expect(listField(SCHEMA, 'teams', 'name', 'people')).toBeNull();
+		expect(listField(SCHEMA, 'people', 'members', 'people')).toBeNull();
 	});
 
 	test('a junction whose other side is missing lists nothing', () => {
@@ -113,7 +124,7 @@ describe('the fields of a collection which list items', () => {
 });
 
 describe('a One to Many field', () => {
-	const members = listField(SCHEMA, 'teams', 'members')!;
+	const members = listField(SCHEMA, 'teams', 'members', 'people')!;
 
 	test('asks for the keys of the items the field lists, and for all of them', () => {
 		expect(fieldsToAsk(members, 'id')).toEqual(['members.id']);
@@ -134,7 +145,7 @@ describe('a One to Many field', () => {
 });
 
 describe('a Many to Many field', () => {
-	const guests = listField(SCHEMA, 'teams', 'guests')!;
+	const guests = listField(SCHEMA, 'teams', 'guests', 'people')!;
 
 	test('asks for the field of the junction which points to the items', () => {
 		expect(fieldsToAsk(guests, 'id')).toEqual(['guests.people_id']);
@@ -231,9 +242,9 @@ describe('the collections a Builder (JSON) field lists', () => {
 describe('a Builder (JSON) field among the fields which list items', () => {
 	test('it is such a field once for each collection it lists, after the relational ones, in the order of the fields', () => {
 		expect(listFields(WITH_LINKS, 'teams').slice(-3)).toEqual([
-			{ field: 'links', collection: 'people', junction: null, collectionField: null, json: true, several: true },
-			{ field: 'links', collection: 'duties', junction: null, collectionField: null, json: true, several: true },
-			{ field: 'rooms', collection: 'rooms', junction: null, collectionField: null, json: true, several: false },
+			{ kind: 'json', field: 'links', collection: 'people', several: true },
+			{ kind: 'json', field: 'links', collection: 'duties', several: true },
+			{ kind: 'json', field: 'rooms', collection: 'rooms', several: false },
 		]);
 
 		expect(listFields(WITH_LINKS, 'teams').map((list) => list.field)).toEqual([
@@ -254,13 +265,13 @@ describe('a Builder (JSON) field among the fields which list items', () => {
 			['links', 'teams'],
 		]);
 
-		expect(listField(WITH_LINKS, 'teams', 'notes')).toBeNull();
-		expect(listField(WITH_LINKS, 'teams', 'bare')).toBeNull();
+		expect(listField(WITH_LINKS, 'teams', 'notes', 'people')).toBeNull();
+		expect(listField(WITH_LINKS, 'teams', 'bare', 'people')).toBeNull();
 	});
 
-	test('it is found for one collection of it, and without one for the first', () => {
+	test('it is found for each collection of it, and for no other', () => {
 		expect(listField(WITH_LINKS, 'teams', 'links', 'duties')?.collection).toBe('duties');
-		expect(listField(WITH_LINKS, 'teams', 'links')?.collection).toBe('people');
+		expect(listField(WITH_LINKS, 'teams', 'links', 'people')?.collection).toBe('people');
 		expect(listField(WITH_LINKS, 'teams', 'links', 'rooms')).toBeNull();
 	});
 
@@ -285,7 +296,7 @@ describe('a Builder (JSON) field among the fields which list items', () => {
 	test('a field which a relation names is the relation, whatever its interface says', () => {
 		const both: Schema = { relations: RELATIONS, fields: [builder('teams', 'members', { collections: ['rooms'] })] };
 		expect(listFields(both, 'teams').filter((list) => list.field === 'members')).toEqual([
-			{ field: 'members', collection: 'people', junction: null, collectionField: null, json: false, several: false },
+			{ kind: 'o2m', field: 'members', collection: 'people', several: false },
 		]);
 	});
 });
@@ -339,5 +350,121 @@ describe('a Builder (JSON) field', () => {
 		expect(keysOf(people, { links: null }, 'id')).toEqual([]);
 		expect(keysOf(people, {}, 'id')).toEqual([]);
 		expect(keysOf(people, null, 'id')).toEqual([]);
+	});
+});
+
+describe('asking the API for the keys a field lists', () => {
+	const members = listField(SCHEMA, 'teams', 'members', 'people')!;
+	const rooms = listField(SCHEMA, 'teams', 'assets', 'rooms')!;
+	const links = listField(WITH_LINKS, 'teams', 'links', 'people')!;
+
+	/** An API whose team has so many members, and which returns at most `most` rows of a field for one request. */
+	function api(total: number, most: number | null) {
+		const asked: Parameters<Ask>[0][] = [];
+
+		const ask: Ask = async (params) => {
+			asked.push(params);
+
+			const rows = params.deep['members'] ?? {};
+			const limit = rows['_limit'] === -1 ? (most ?? total) : Math.min(Number(rows['_limit']), most ?? total);
+			const offset = Number(rows['_offset'] ?? 0);
+
+			return { members: Array.from({ length: total }, (_, index) => ({ id: index + 1 })).slice(offset, offset + limit) };
+		};
+
+		return { ask, asked };
+	}
+
+	test('a server which sets no limit is asked once, for every row', async () => {
+		const { ask, asked } = api(250, null);
+
+		expect(await listedKeys(members, 'id', null, ask)).toHaveLength(250);
+		expect(asked).toEqual([{ fields: ['members.id'], deep: { members: { _limit: -1 } } }]);
+	});
+
+	test('a server with a limit is asked page by page, until a page is not full', async () => {
+		const { ask, asked } = api(250, 100);
+
+		const keys = await listedKeys(members, 'id', 100, ask);
+
+		expect(keys).toHaveLength(250);
+		expect(keys.slice(0, 2).concat(keys.slice(-1))).toEqual(['1', '2', '250']);
+		expect(asked.map((params) => params.deep['members'])).toEqual([
+			{ _limit: 100, _offset: 0 },
+			{ _limit: 100, _offset: 100 },
+			{ _limit: 100, _offset: 200 },
+		]);
+	});
+
+	test('asked for every row at once, that server would have given the first hundred and said nothing', async () => {
+		const { ask } = api(250, 100);
+		expect(await listedKeys(members, 'id', null, ask)).toHaveLength(100);
+	});
+
+	test('a list which ends on a full page takes one more request, which comes back empty', async () => {
+		const { ask, asked } = api(200, 100);
+
+		expect(await listedKeys(members, 'id', 100, ask)).toHaveLength(200);
+		expect(asked).toHaveLength(3);
+	});
+
+	test('a field which lists nothing is asked once', async () => {
+		const { ask, asked } = api(0, 100);
+
+		expect(await listedKeys(members, 'id', 100, ask)).toEqual([]);
+		expect(asked).toHaveLength(1);
+	});
+
+	test('a page of a Many to Any is of the rows of its collection, and is full by what came back', async () => {
+		const asked: Parameters<Ask>[0][] = [];
+
+		const keys = await listedKeys(rooms, 'id', 2, async (params) => {
+			asked.push(params);
+			const page = [
+				[
+					{ collection: 'rooms', item: '12' },
+					{ collection: 'rooms', item: '14' },
+				],
+				[{ collection: 'rooms', item: '15' }],
+			];
+
+			return { assets: page[asked.length - 1] ?? [] };
+		});
+
+		expect(keys).toEqual(['12', '14', '15']);
+		expect(asked.map((params) => params.deep['assets'])).toEqual([
+			{ _limit: 2, _offset: 0, _filter: { collection: { _eq: 'rooms' } } },
+			{ _limit: 2, _offset: 2, _filter: { collection: { _eq: 'rooms' } } },
+		]);
+	});
+
+	test('a Builder (JSON) field has no rows to page: its value is asked for once, whatever the limit', async () => {
+		const asked: Parameters<Ask>[0][] = [];
+
+		const keys = await listedKeys(links, 'id', 1, async (params) => {
+			asked.push(params);
+			return { links: [{ item: [{ collection: 'people', item: '4' }] }, { item: [{ collection: 'people', item: '5' }] }] };
+		});
+
+		expect(keys).toEqual(['4', '5']);
+		expect(asked).toEqual([{ fields: ['links'], deep: {} }]);
+	});
+
+	test.each([[0], [-1], [2.5], [Number.NaN]])('a limit of %s is none', async (most) => {
+		const { ask, asked } = api(3, null);
+
+		expect(await listedKeys(members, 'id', most, ask)).toHaveLength(3);
+		expect(asked[0]!.deep).toEqual({ members: { _limit: -1 } });
+	});
+
+	test('a server which never stops answering with full pages is not asked for ever', async () => {
+		let requests = 0;
+
+		await listedKeys(members, 'id', 1, async () => {
+			requests++;
+			return { members: [{ id: 1 }] };
+		});
+
+		expect(requests).toBe(MOST_PAGES);
 	});
 });

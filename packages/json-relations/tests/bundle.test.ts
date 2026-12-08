@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 // every theme works, and no comment reaches the bundle, which every Data Studio page loads.
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
-const COMPONENTS = ['interface.vue', 'display.vue'];
+const COMPONENTS = ['interface.vue', 'options.vue', 'display.vue', 'app/drag-handle.vue'];
 const BUNDLE = fileURLToPath(new URL('../dist/app.js', import.meta.url));
 
 /** The style blocks of a component: what is between its `<style>` tags. */

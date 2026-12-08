@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { BATCH, createLoader, type Item, LIFETIME } from '../src/shared/loader';
+import { BATCH, createLoader, type Item, LIFETIME, RETRIES } from '../src/shared/loader';
+
+/** Lets what was awaited inside the loader run on: a request which was answered, or which failed. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** A loader over a few people and teams, with a timer and a clock the test holds, and a record of every request. */
 function setUp(settings: { batch?: number; fail?: (collection: string) => boolean } = {}) {
@@ -14,16 +17,18 @@ function setUp(settings: { batch?: number; fail?: (collection: string) => boolea
 
 	const requests: { collection: string; keys: string[]; fields: string[] }[] = [];
 	const flushes: (() => void)[] = [];
+	const retries: { again: () => void; attempt: number }[] = [];
 	let time = 0;
 
 	const loader = createLoader({
 		async fetch(collection, keys, fields) {
 			requests.push({ collection, keys, fields });
-			if (settings.fail?.(collection)) throw new Error('403');
+			if (settings.fail?.(collection)) throw new Error('Network Error');
 			return (data[collection] ?? []).filter((item) => keys.includes(String(item['id'])));
 		},
 		keyOf: (_, item) => (item['id'] === undefined ? null : String(item['id'])),
 		schedule: (flush) => void flushes.push(flush),
+		retry: (again, attempt) => void retries.push({ again, attempt }),
 		now: () => time,
 		...(settings.batch ? { batch: settings.batch } : {}),
 	});
@@ -37,6 +42,13 @@ function setUp(settings: { batch?: number; fail?: (collection: string) => boolea
 			for (const flush of flushes.splice(0)) flush();
 		},
 		scheduled: () => flushes.length,
+		/** The requests which wait to be made again, by the number of the attempt. */
+		waitingAgain: () => retries.map((retry) => retry.attempt),
+		/** Makes the requests again which failed, as the timer of the loader would. */
+		async again() {
+			for (const retry of retries.splice(0)) retry.again();
+			await settle();
+		},
 		wait(milliseconds: number) {
 			time += milliseconds;
 		},
@@ -199,16 +211,96 @@ describe('what cannot be loaded', () => {
 		expect(requests).toHaveLength(1);
 	});
 
-	test('a request which fails gives null for all it asked for, and does not reject', async () => {
-		const { loader, tick } = setUp({ fail: (collection) => collection === 'teams' });
+	test('nothing is known of what was never asked for', () => {
+		expect(setUp().loader.peek('people', '1', ['id'])).toBeUndefined();
+	});
+});
+
+describe('a request which fails', () => {
+	test('is made again, and what comes back then is given', async () => {
+		let down = true;
+		const { loader, tick, requests, waitingAgain, again } = setUp({ fail: () => down });
+
+		const load = loader.load('teams', 'a', ['id']);
+		tick();
+		await settle();
+
+		// No answer is no answer: the item is still being loaded, and is not held as one which is not there.
+		expect(waitingAgain()).toEqual([1]);
+		expect(loader.peek('teams', 'a', ['id'])).toBeUndefined();
+
+		down = false;
+		await again();
+
+		expect(await load).toMatchObject({ id: 'a' });
+		expect(requests).toHaveLength(2);
+		expect(loader.peek('teams', 'a', ['id'])).toMatchObject({ id: 'a' });
+	});
+
+	test('which keeps failing gives null for all it asked for, does not reject, and is not held', async () => {
+		const { loader, tick, requests, waitingAgain, again } = setUp({ fail: (collection) => collection === 'teams' });
 
 		const loads = [loader.load('teams', 'a', ['id']), loader.load('people', '1', ['id'])];
 		tick();
+		await settle();
 
+		for (let attempt = 1; attempt <= RETRIES; attempt++) {
+			expect(waitingAgain()).toEqual([attempt]);
+			await again();
+		}
+
+		expect(waitingAgain()).toEqual([]);
 		expect(await Promise.all(loads)).toEqual([null, expect.objectContaining({ id: 1 })]);
+		expect(requests.filter((request) => request.collection === 'teams')).toHaveLength(1 + RETRIES);
+
+		// Nothing was learned of the team, so the next one who asks, asks the API.
+		expect(loader.peek('teams', 'a', ['id'])).toBeUndefined();
+		expect(loader.peek('people', '1', ['id'])).toMatchObject({ id: 1 });
 	});
 
-	test('nothing is known of what was never asked for', () => {
-		expect(setUp().loader.peek('people', '1', ['id'])).toBeUndefined();
+	test('does not hold up what is asked for meanwhile', async () => {
+		const { loader, tick, waitingAgain } = setUp({ fail: (collection) => collection === 'teams' });
+
+		void loader.load('teams', 'a', ['id']);
+		tick();
+		await settle();
+		expect(waitingAgain()).toEqual([1]);
+
+		const person = loader.load('people', '2', ['id']);
+		tick();
+
+		expect(await person).toMatchObject({ id: 2 });
+	});
+});
+
+describe('what the loader holds', () => {
+	test('is let go of once it is too old to be given out, when the loader next asks', async () => {
+		const { loader, tick, wait } = setUp();
+
+		const first = [loader.load('people', '1', ['id']), loader.load('people', '99', ['id']), loader.load('teams', 'a', ['id'])];
+		tick();
+		await Promise.all(first);
+		expect(loader.size()).toBe(3);
+
+		wait(LIFETIME + 1);
+		expect(loader.size()).toBe(3);
+
+		const next = loader.load('people', '2', ['id']);
+		tick();
+		await next;
+
+		expect(loader.size()).toBe(1);
+		expect(loader.peek('people', '2', ['id'])).toMatchObject({ id: 2 });
+	});
+
+	test('what was forgotten is not held', async () => {
+		const { loader, tick } = setUp();
+
+		const loads = [loader.load('people', '1', ['id']), loader.load('teams', 'a', ['id'])];
+		tick();
+		await Promise.all(loads);
+
+		loader.forget('people', '1');
+		expect(loader.size()).toBe(1);
 	});
 });

@@ -1,14 +1,15 @@
 // The labels of the entries: which template an item is drawn with, which fields that template needs from the API, and
-// the prefix, which is a template over the entry itself. No Vue, no DOM and no Directus: the unit tests run this file
-// in Node.
+// the prefix, which is a template over the extra fields of an entry. No Vue, no DOM and no Directus: the unit tests
+// run this file in Node.
 
+import { isObject } from './object';
 import type { Entry } from './value';
 
 const PLACEHOLDER = /{{\s*([^{}]+?)\s*}}/g;
 
 /**
- * The template an item of a collection is drawn with: that of its row in Collection Settings, or the display template
- * of the collection, or the primary key alone.
+ * The template an item of a collection is drawn with: that of its place in the Collections option, or the display
+ * template of the collection, or the primary key alone.
  */
 export function templateOf(own: string | null | undefined, ofCollection: string | null | undefined, primaryKey: string): string {
 	if (typeof own === 'string' && own.trim() !== '') return own;
@@ -47,8 +48,6 @@ export function fieldsOf(template: string, primaryKey: string): string[] {
 	return [...fields];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 function shown(value: unknown): string {
 	if (value === null || value === undefined) return '';
 	if (Array.isArray(value))
@@ -78,17 +77,22 @@ export function render(template: string, data: unknown): string {
 }
 
 /**
- * The prefix of an entry: the Prefix option drawn over the entry as it is read, so `{{ fields.role }}` is the value
- * of its extra field `role`. `null` when there is no prefix, and when the template names values of which the entry has
- * none: `{{ fields.role }}:` then leaves no lone colon behind. A template which names no value is always shown.
+ * The prefix of an entry: the Prefix option drawn over the extra fields of the entry, so `{{ fields.role }}` is the
+ * value of its extra field `role`. `null` when there is no prefix, and when the template names values of which the
+ * entry has none: `{{ fields.role }}:` then leaves no lone colon behind. A template which names no value is always
+ * shown.
+ *
+ * `fields` is all a prefix can name. A template is stored in the options of the projects which use the field, so what
+ * it can reach is a promise: the item and the way to it are left out of that, and a path to them gives nothing.
  */
 export function prefixOf(template: string | null, entry: Entry | null): string | null {
 	if (template === null || entry === null) return null;
 
+	const data = { fields: entry.fields ?? {} };
 	const paths = placeholders(template);
-	if (paths.length > 0 && paths.every((path) => at(entry, path) === '')) return null;
+	if (paths.length > 0 && paths.every((path) => at(data, path) === '')) return null;
 
-	const text = render(template, entry).trim();
+	const text = render(template, data).trim();
 	return text !== '' ? text : null;
 }
 
