@@ -68,25 +68,36 @@ const CONTACT_LIST = [
 	[4, PEOPLE, 1],
 ];
 
-const team = (number) => ({ collection: TEAMS, item: String(number) });
-const person = (number, more = {}) => ({ collection: PEOPLE, item: String(number), ...more });
+/** One item of a collection, as a part of the way to an entry. */
+const link = (collection, number) => ({ collection, item: String(number) });
 
-/** How an entry was picked: through a team and its field `members`, and for a duty on through the member. */
-const ofTeam = (number) => ({ via: [{ ...team(number), field: 'members' }] });
-const duty = (number, teamNumber, personNumber) => ({
-	collection: DUTIES,
-	item: String(number),
-	via: [
-		{ ...team(teamNumber), field: 'members' },
-		{ collection: PEOPLE, item: String(personNumber), field: 'duties' },
-	],
-});
+/**
+ * An entry as the field stores it: `item` is the whole way to its item as one list, the steps it was picked through
+ * first, each with the field which lists the next, and the item itself last. `via` are those steps.
+ */
+const entry = (collection, number, { via = [], ...more } = {}) => ({ item: [...via, link(collection, number)], ...more });
+
+const team = (number, more) => entry(TEAMS, number, more);
+const person = (number, more) => entry(PEOPLE, number, more);
+
+/** How an entry was picked: through a team and one of its fields. */
+const through = (field) => (number) => ({ via: [{ ...link(TEAMS, number), field }] });
+
+/** Through the members of a team, and for a duty on through the member. */
+const ofTeam = through('members');
+const duty = (number, teamNumber, personNumber) =>
+	entry(DUTIES, number, {
+		via: [
+			{ ...link(TEAMS, teamNumber), field: 'members' },
+			{ ...link(PEOPLE, personNumber), field: 'duties' },
+		],
+	});
 
 /** An entry which was picked from the roster of a team. */
-const onRoster = (number) => ({ via: [{ ...team(number), field: 'roster' }] });
+const onRoster = through('roster');
 
 /** An entry which was picked from the contacts of a team. */
-const amongContacts = (number) => ({ via: [{ ...team(number), field: 'contacts' }] });
+const amongContacts = through('contacts');
 
 const NAMES = { [TEAMS]: 'teams', [PEOPLE]: 'people', [DUTIES]: 'duties' };
 
@@ -215,7 +226,7 @@ const NESTED = [
 				},
 			],
 		},
-		values: [[person(4, onRoster(1)), { collection: DUTIES, item: '8', ...onRoster(1) }, person(1, onRoster(2))], [person(10, onRoster(3))], null],
+		values: [[person(4, onRoster(1)), entry(DUTIES, 8, onRoster(1)), person(1, onRoster(2))], [person(10, onRoster(3))], null],
 	}),
 	relations('contacts', 'Through a Builder (JSON) field', {
 		note: 'A team keeps its contacts in a field of this interface, with no relation. It is picked through like any other: the field is a place once for each collection it links to.',
@@ -231,11 +242,7 @@ const NESTED = [
 				},
 			],
 		},
-		values: [
-			[person(5, amongContacts(1)), { collection: DUTIES, item: '6', ...amongContacts(1) }, person(2, amongContacts(2))],
-			[person(1, amongContacts(4))],
-			null,
-		],
+		values: [[person(5, amongContacts(1)), entry(DUTIES, 6, amongContacts(1)), person(2, amongContacts(2))], [person(1, amongContacts(4))], null],
 	}),
 ];
 
@@ -327,7 +334,7 @@ const widthsOf = (fields, width, own = {}) => ({ name: 120, ...Object.fromEntrie
 const ABOUT_NESTED =
 	'Under a collection go the fields of it which list items, and under those the fields of the items they list: ' +
 	'a One to Many, a Many to Many, and a Many to Any or a field of this interface once for each collection it lists. ' +
-	'An entry remembers the way it was picked, and shows it after "from".';
+	'An entry remembers the way it was picked, and shows it in brackets after its name.';
 
 const demo = collection(DEMO, {
 	name: 'Builder (JSON)',
@@ -408,7 +415,7 @@ const teams = support(TEAMS, {
 	items: TEAM_LIST.map(([name, looks_after], index) => ({
 		name,
 		looks_after,
-		contacts: CONTACT_LIST.filter(([number]) => number === index + 1).map(([, collection, item]) => ({ collection, item: String(item) })),
+		contacts: CONTACT_LIST.filter(([number]) => number === index + 1).map(([, collection, item]) => entry(collection, item)),
 	})),
 });
 

@@ -3,6 +3,7 @@
 import { expect, test } from '../../../sandbox/support/fixtures.ts';
 import {
 	confirm,
+	drag,
 	drawers,
 	DUTIES,
 	fieldOf,
@@ -157,7 +158,10 @@ test('building Collections: a collection, the list fields under it, and theirs, 
 	await expect(lines).toHaveCount(1);
 
 	// A collection: chosen from a dropdown with a search box, in which People, a place already, is not offered again.
+	const title = place.locator('.header-bar .type-title');
+
 	await options.locator('.jro-add').click();
+	await expect(title).toHaveText('Collection');
 	await expect(place.locator('.field[data-field="template"]')).toHaveCount(0);
 	await openChoices('collection');
 
@@ -180,6 +184,8 @@ test('building Collections: a collection, the list fields under it, and theirs, 
 	// Under it: the fields of a team which list items, each with the collection it lists.
 	await lines.nth(1).locator('.jro-add-field').click();
 	await openChoices('field');
+	// Until a field is chosen the drawer is named for what it asks for.
+	await expect(title).toHaveText('Field');
 	// A Many to Any field, the roster, is there once for each collection it lists, and so is a field of this interface, the contacts.
 	await expect(choices).toHaveText([
 		/Members → Sandbox JSON Relations People/,
@@ -190,6 +196,8 @@ test('building Collections: a collection, the list fields under it, and theirs, 
 		/Contacts → Sandbox JSON Relations Duties/,
 	]);
 	await choices.filter({ hasText: 'Members' }).click();
+	// The drawer of a place under another is named after the items which are picked there.
+	await expect(title).toHaveText('Sandbox JSON Relations People');
 	await place.locator('.jro-confirm').click();
 
 	await expect(lines).toHaveCount(3);
@@ -233,6 +241,7 @@ test('building Collections: a collection, the list fields under it, and theirs, 
 	// Opened again, the place shows what it is, and can become the other collection of its field or stay.
 	await lines.nth(3).click();
 	await expect(fieldOf(place, 'field').locator('input').first()).toHaveValue(/Roster → Sandbox JSON Relations Duties/);
+	await expect(title).toHaveText('Sandbox JSON Relations Duties');
 	await place.locator('> .cancel button').click();
 	await expect(drawers(page)).toHaveCount(1);
 
@@ -254,10 +263,39 @@ test('building Collections: a collection, the list fields under it, and theirs, 
 	await place.locator('> .cancel button').click();
 	await expect(drawers(page)).toHaveCount(1);
 
-	// The order of the collections is the order of the menu: the teams go first.
-	await lines.nth(1).locator('.jro-up').click();
+	// The order of the collections is the order of the menu. A row is moved by its handle, with everything under it:
+	// the teams are dragged above the people, and go first.
+	await expect(lines.locator('.jro-up, .jro-down')).toHaveCount(0);
+	await drag(page, lines.nth(1).locator('.jro-handle'), lines.nth(0), 'above');
 	await expect(lines.nth(0)).toContainText('Sandbox JSON Relations Teams');
+	await expect(lines.nth(1)).toContainText('Members');
 	await expect(lines.nth(4)).toContainText('Sandbox JSON Relations People');
+	// The drag opened no drawer of a place.
+	await expect(drawers(page)).toHaveCount(1);
+
+	// A row under another moves among the rows beside it: the roster above the members, which have a row under them.
+	await drag(page, lines.nth(3).locator('.jro-handle'), lines.nth(1), 'above');
+	await expect(lines.nth(1)).toContainText('Roster');
+	await expect(lines.nth(2)).toContainText('Members');
+	await expect(lines.nth(3)).toHaveAttribute('data-depth', '2');
+	await expect(lines.nth(4)).toContainText('Sandbox JSON Relations People');
+
+	// And back below them, dragged down past both of their rows.
+	await drag(page, lines.nth(1).locator('.jro-handle'), lines.nth(3), 'below');
+	await expect(lines.nth(1)).toContainText('Members');
+	await expect(lines.nth(3)).toContainText('Roster');
+
+	// The arrow keys on a handle move its row one place, and the handle keeps the focus. They stop at the ends.
+	await lines.nth(0).locator('.jro-handle').focus();
+	await page.keyboard.press('ArrowDown');
+	await expect(lines.nth(0)).toContainText('Sandbox JSON Relations People');
+	await expect(lines.nth(1)).toContainText('Sandbox JSON Relations Teams');
+	await expect(lines.nth(1).locator('.jro-handle')).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(lines.nth(1)).toContainText('Sandbox JSON Relations Teams');
+	await page.keyboard.press('ArrowUp');
+	await expect(lines.nth(0)).toContainText('Sandbox JSON Relations Teams');
+	await expect(lines.nth(0).locator('.jro-handle')).toBeFocused();
 
 	await confirm(drawer);
 	await expect(drawers(page)).toHaveCount(0);

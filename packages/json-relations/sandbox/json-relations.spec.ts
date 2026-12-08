@@ -50,7 +50,7 @@ test('the bundle loads: the entries are drawn with their labels, and each collec
 	await expect(rows.nth(0)).toContainText('Harbour');
 	await expect(rows.nth(1)).toContainText('Ada');
 	await expect(rows.nth(2)).toContainText('Cleo');
-	await expect(rows.nth(2).locator('.jr-via')).toHaveText(/from\s*Lantern/);
+	await expect(rows.nth(2).locator('.jr-via')).toHaveText(/^\(\s*Lantern\s*\)$/);
 	await expect(rows.nth(3)).toContainText('Esme');
 
 	// With two collections to choose from, each entry says which it is of.
@@ -257,6 +257,11 @@ test('opening an entry shows its item, and what is saved in the drawer is saved 
 	await expect(name).toHaveValue('Dov');
 	await expect(drawer.locator('.jr-at-once')).toBeVisible();
 
+	// The notice sits on the middle line of the button beside it.
+	const notice = (await drawer.locator('.jr-at-once').boundingBox())!;
+	const button = (await drawer.locator('.header-bar .v-button:has(i[data-icon="check"])').boundingBox())!;
+	expect(Math.abs(notice.y + notice.height / 2 - (button.y + button.height / 2))).toBeLessThanOrEqual(1);
+
 	await name.fill('Dov Halloran');
 	await confirm(drawer);
 
@@ -294,7 +299,7 @@ test('creating: the new item is saved at once and linked', async ({ page, api })
 test('what cannot be loaded or read stays, is marked, and can be removed', async ({ page, api }) => {
 	const { people, teams } = world;
 	const gone = person('99999');
-	const stray = { collection: 'sandbox_json_relations_no_such', item: '1' };
+	const stray = { item: [{ collection: 'sandbox_json_relations_no_such', item: '1' }] };
 	const id = await makeItem(api, { one: [person(people.Ada), team(teams.Harbour)], links: [gone, 'not an entry', stray, person(people.Ada)] });
 
 	await openItem(page, MAIN, id);

@@ -221,12 +221,7 @@ export async function makeWorld(api: Api): Promise<World> {
 	]);
 
 	await api.patch(`/items/${TEAMS}/${harbour}`, {
-		contacts: [
-			{ collection: PEOPLE, item: String(bram) },
-			{ collection: PEOPLE, item: String(esme), fields: { note: 'On call' } },
-			{ collection: PEOPLE, item: '999999' },
-			{ collection: DUTIES, item: String(quay) },
-		],
+		contacts: [person(String(bram)), person(String(esme), { fields: { note: 'On call' } }), person('999999'), duty(String(quay))],
 	});
 
 	await api.post('/collections', {
@@ -273,12 +268,24 @@ export async function makeWorld(api: Api): Promise<World> {
 	};
 }
 
-export const team = (key: string) => ({ collection: TEAMS, item: key });
-export const person = (key: string, more: Record<string, unknown> = {}) => ({ collection: PEOPLE, item: key, ...more });
-export const duty = (key: string, more: Record<string, unknown> = {}) => ({ collection: DUTIES, item: key, ...more });
+interface Link {
+	collection: string;
+	item: string;
+	field?: string;
+}
 
-/** One step of the way of an entry: an item, and the field of it which lists what was picked next. */
-export const step = (link: { collection: string; item: string }, field: string) => ({ ...link, field });
+/** What an entry holds beside its item: `via`, the steps of the way to it, and whatever else is stored on it. */
+type More = { via?: Link[] } & Record<string, unknown>;
+
+/** An entry as the field stores it: `item` is the way to its item as one list, the steps first and the item itself last. */
+const entry = (collection: string, key: string, { via = [], ...more }: More = {}) => ({ item: [...via, { collection, item: key }] as Link[], ...more });
+
+export const team = (key: string, more: More = {}) => entry(TEAMS, key, more);
+export const person = (key: string, more: More = {}) => entry(PEOPLE, key, more);
+export const duty = (key: string, more: More = {}) => entry(DUTIES, key, more);
+
+/** One step of the way of an entry: the item of another entry, and the field of it which lists what was picked next. */
+export const step = (of: { item: Link[] }, field: string): Link => ({ ...of.item.at(-1)!, field });
 
 /** The way of an entry which was picked through a team: by its guests, unless another field is named. */
 export const from = (teamKey: string, field = 'guests') => ({ via: [step(team(teamKey), field)] });
@@ -330,6 +337,24 @@ export async function pickOne(page: Page, name: string) {
 	const drawer = topDrawer(page);
 	await drawer.locator('.v-table tbody tr.table-row').filter({ hasText: name }).click();
 	await confirm(drawer);
+}
+
+/**
+ * Drags a handle with the mouse, in steps as a hand does, until the row it moves is past another row, and lets go
+ * there: with its upper edge above that row, or its lower edge below it.
+ */
+export async function drag(page: Page, handle: Locator, target: Locator, side: 'above' | 'below') {
+	const from = (await handle.boundingBox())!;
+	const to = (await target.boundingBox())!;
+	const x = from.x + from.width / 2;
+	const start = from.y + from.height / 2;
+	const end = side === 'above' ? to.y + 2 : to.y + to.height - 2;
+
+	await page.mouse.move(x, start);
+	await page.mouse.down();
+	await page.mouse.move(x, (start + end) / 2, { steps: 6 });
+	await page.mouse.move(x, end, { steps: 6 });
+	await page.mouse.up();
 }
 
 /**

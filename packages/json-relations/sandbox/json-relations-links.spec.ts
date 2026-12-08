@@ -63,7 +63,7 @@ test('picking through a Many to Many field: a team first, then only its guests, 
 
 	await expect(drawers(page)).toHaveCount(0);
 	await expect(rowsOf(field)).toHaveCount(1);
-	await expect(rowsOf(field).first().locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(rowsOf(field).first().locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*\)$/);
 
 	// Through Harbour again, Cleo is no longer on offer.
 	await field.locator('.jr-add').click();
@@ -120,7 +120,7 @@ test('picking through a Builder (JSON) field of another item: a place for each c
 
 	await expect(drawers(page)).toHaveCount(0);
 	await expect(rowsOf(field)).toHaveCount(3);
-	await expect(rowsOf(field).nth(2).locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(rowsOf(field).nth(2).locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*\)$/);
 
 	// A team which links to nothing: the field says so.
 	await field.locator('.jr-add').click();
@@ -177,7 +177,7 @@ test('picking through a Many to Any field: a place for each collection it lists,
 
 	await expect(drawers(page)).toHaveCount(0);
 	await expect(rowsOf(field)).toHaveCount(2);
-	await expect(rowsOf(field).nth(1).locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(rowsOf(field).nth(1).locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*\)$/);
 
 	// A roster with nobody on it: the field says so.
 	await field.locator('.jr-add').click();
@@ -247,7 +247,7 @@ test('three levels: a team, one of its members, then the duties of that member',
 
 	await expect(drawers(page)).toHaveCount(0);
 	await expect(rowsOf(field)).toHaveCount(2);
-	await expect(rowsOf(field).first().locator('.jr-via')).toHaveText(/from\s*Harbour\s*›\s*Ada/);
+	await expect(rowsOf(field).first().locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*→\s*Ada\s*\)$/);
 
 	// A member without duties: the field says so, and opens no empty picker.
 	await field.locator('.jr-add').click();

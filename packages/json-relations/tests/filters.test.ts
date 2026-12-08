@@ -66,14 +66,17 @@ describe('putting filters together', () => {
 describe('what the field already holds', () => {
 	const through = (item: string, field = 'members') => ({ collection: 'teams', item, field });
 
+	/** An entry as it is stored: the way to its item, then the item. */
+	const entry = (collection: string, item: unknown, ...via: unknown[]) => ({ item: [...via, { collection, item }] });
+
 	const list = [
-		{ collection: 'people', item: '1' },
-		{ collection: 'people', item: 2 },
-		{ collection: 'people', item: '3', via: [through('a')] },
-		{ collection: 'people', item: '4', via: [through('b')] },
-		{ collection: 'people', item: '5', via: [through('a', 'guests')] },
-		{ collection: 'teams', item: '1' },
-		{ collection: 'people', item: '1' },
+		entry('people', '1'),
+		entry('people', 2),
+		entry('people', '3', through('a')),
+		entry('people', '4', through('b')),
+		entry('people', '5', through('a', 'guests')),
+		entry('teams', '1'),
+		entry('people', '1'),
 		'broken',
 	];
 

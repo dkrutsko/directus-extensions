@@ -627,9 +627,9 @@ function nudge(row: Row, by: number) {
 						<render-template v-else class="jr-item" :collection="row.own.collection" :item="labels.stateOf(row.own)" :template="row.own.template" />
 
 						<span v-if="row.way.length > 0" class="jr-via">
-							<span>· from</span>
+							<span class="jr-bracket">(</span>
 							<template v-for="(passed, depth) in row.way" :key="depth">
-								<span v-if="depth > 0" class="jr-then">›</span>
+								<span v-if="depth > 0" class="jr-then">→</span>
 								<render-template
 									v-if="labels.stateOf(passed)"
 									:collection="passed.collection"
@@ -638,6 +638,7 @@ function nudge(row: Row, by: number) {
 								/>
 								<code v-else-if="labels.stateOf(passed) === null">{{ passed.item }}</code>
 							</template>
+							<span class="jr-bracket">)</span>
 						</span>
 					</span>
 				</template>
@@ -909,14 +910,22 @@ function nudge(row: Row, by: number) {
 .jr-via {
 	display: inline-flex;
 	flex: 0 1 auto;
-	gap: 6px;
 	align-items: center;
 	min-inline-size: 0;
 	color: var(--theme--foreground-subdued);
 }
 
+.jr-via .render-template {
+	padding-inline-end: 0;
+}
+
+.jr-bracket {
+	flex: none;
+}
+
 .jr-then {
 	flex: none;
+	margin-inline: 6px;
 }
 
 .jr-spacer {
@@ -976,6 +985,7 @@ function nudge(row: Row, by: number) {
 }
 
 .jr-at-once {
+	align-self: center;
 	margin-inline-end: 8px;
 }
 

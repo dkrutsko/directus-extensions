@@ -5,7 +5,7 @@
 
 A relational field for [Directus](https://directus.io) without a relation: **Builder (JSON)** links a field to items of one or more collections and keeps the links as a JSON list on the item itself. There is no junction collection and nothing to set up in the data model beyond the field. In the form it does what Many to One, Many to Many and Builder (M2A) do, and three things they cannot: **fields on each link** which are kept in the value, **picking items through another item** (a team, then one of its members, then a duty of that member), and use as a **field of a Repeater**. A display draws the labels in tables.
 
-![An item form with three fields. "Owner" lists a team and three people, two of them marked "from Lantern", with a menu button "Add item" under it. "A single link" holds one person with icons to replace and to remove. "A single link with fields" holds one person with the prefix "Lead:" and a small form under it with a role and a share](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/json-relations/docs/images/form-light.png)
+![An item form with three fields. "Owner" lists a team and three people, two of them with "(Lantern)" after their name, with a menu button "Add item" under it. "A single link" holds one person with icons to replace and to remove. "A single link with fields" holds one person with the prefix "Lead:" and a small form under it with a role and a share](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/json-relations/docs/images/form-light.png)
 
 It is the right field where a link needs no integrity in the database: an owner, a list of related things, a reference in a block of content. It is the wrong one where the database must guarantee the link, or where the API has to filter by it. [Known gaps](#known-gaps) says what a field without a relation gives up.
 
@@ -29,8 +29,8 @@ The field stores what it links to, in the order shown:
 
 ```json
 [
-    { "collection": "teams", "item": "3" },
-    { "collection": "people", "item": "42" }
+    { "item": [{ "collection": "teams", "item": "3" }] },
+    { "item": [{ "collection": "people", "item": "42" }] }
 ]
 ```
 
@@ -38,7 +38,7 @@ For the table, choose the display **Builder (JSON)** for the field. It is the on
 
 ## Collections
 
-![The options of the interface. Under "Collections" a tree of three rows: "Teams", marked "not selectable"; indented under it "Members", which lists People; and indented under that "Duties". Each row has a plus and a cross, and a button "Add Collection" follows. Below, the other options in two columns](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/json-relations/docs/images/options-light.png)
+![The options of the interface. Under "Collections" a tree of three rows: "Teams", marked "not selectable"; indented under it "Members", which lists People; and indented under that "Duties". Each row has a handle to drag it by, a plus and a cross, and a button "Add Collection" follows. Below, the other options in two columns](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/json-relations/docs/images/options-light.png)
 
 The option **Collections** (`collections`) is a tree, built in the options of the interface:
 
@@ -47,7 +47,7 @@ The option **Collections** (`collections`) is a tree, built in the options of th
 - A Many to Any field lists items of several collections, and is offered once for each: "Roster → People" and "Roster → Duties" are two rows, each with its own settings.
 - A Builder (JSON) field of that collection is offered the same way, once for each collection whose items can be picked in it. Only a field of the collection itself counts, not one inside its Repeater, and the choices follow the options that field was last saved with.
 - A field has a plus of its own, for the fields of the items it lists, as deep as the fields go: a team, one of its members, a duty of that member.
-- A collection is offered once, and a field once under its row, or once for each collection it lists. The arrows move a row among the rows beside it; the order is the order of the menu to add entries.
+- A collection is offered once, and a field once under its row, or once for each collection it lists. A row is moved among the rows beside it, with everything under it, by dragging its handle, or with the arrow keys while the handle has the focus; the order is the order of the menu to add entries.
 
 A row opens its settings:
 
@@ -96,7 +96,7 @@ One field for what would otherwise take a Many to One and two junctions. People 
 }
 ```
 
-The menu to add entries then has "Teams", "Teams › Members" and "People". An entry which was picked through a team remembers it, and shows it: "Ada Lindqvist · from Harbour".
+The menu to add entries then has "Teams", "Teams › Members" and "People". An entry which was picked through a team remembers it, and shows it in brackets: "Ada Lindqvist (Harbour)".
 
 ### Only the members of a team
 
@@ -184,7 +184,7 @@ One item, with an icon to replace it and one to remove it. The value is still a 
 }
 ```
 
-Each entry gets an icon which opens its fields in a drawer. The value keeps them beside the link, `{ "collection": "people", "item": "17", "fields": { "role": "Backup" } }`, and the prefix shows the role before the name. The fields belong to the row they are set on: a team which is linked can have other fields than a member of a team.
+Each entry gets an icon which opens its fields in a drawer. The value keeps them beside the link, `{ "item": [{ "collection": "people", "item": "17" }], "fields": { "role": "Backup" } }`, and the prefix shows the role before the name. The fields belong to the row they are set on: a team which is linked can have other fields than a member of a team.
 
 ### A link in each row of a Repeater
 
@@ -194,7 +194,7 @@ In the Edit Fields of a stock Repeater, add a field of the type JSON and choose 
 
 A row under another in Collections is picked in steps, a drawer for each: an item of the collection, then an item of its field, and so on down to the row which was chosen in the menu. The last step takes any number of items; the steps before it take one.
 
-The entry stores the way it was picked as `via`: each item on the way, with the field of it which lists the next. It is a part of what the entry is: the same person picked through two teams is two entries, and both can be in a field which does not allow duplicates. The field shows the way after the item, "Open the quay · from Harbour › Ada Lindqvist".
+The entry stores the whole way as one list, `item`: each item it was picked through, with the field of it which lists the next, and the linked item last. The way is a part of what the entry is: the same person picked through two teams is two entries, and both can be in a field which does not allow duplicates. The field shows the way in brackets after the item, "Open the quay (Harbour → Ada Lindqvist)".
 
 ## The display
 
@@ -225,7 +225,7 @@ Everything is drawn with the stock components of Directus and the tokens of its 
 
 ## What the field stores
 
-A list of entries, or `null` for a field which links to nothing. Each entry has `collection` and `item`, the primary key as text; optionally `via`, the items it was picked through, each with the field which lists the next; and optionally `fields`, the values of its extra fields. The order of the list is the order of the entries. The full reference, with the rules for reading and writing it from outside, is [docs/format.md](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-relations/docs/format.md).
+A list of entries, or `null` for a field which links to nothing. Each entry has `item`, a list: the items it was picked through, each with its `collection`, its primary key as text under `item` and the `field` which lists the next, and the linked item itself last. An item which was picked directly is a list of one. Optionally an entry has `fields`, the values of its extra fields. The order of the list is the order of the entries. The full reference, with the rules for reading and writing it from outside, is [docs/format.md](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-relations/docs/format.md).
 
 ## Known gaps
 

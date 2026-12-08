@@ -18,7 +18,11 @@ export interface Step extends Link {
 	field: string;
 }
 
-/** One entry of the value, as far as this version reads it. */
+/**
+ * One entry of the value, as far as this version reads it. Stored, an entry has the whole way to its item as one list,
+ * `item`: the items it was picked through, each with the field which lists the next, and the item itself last. Read,
+ * the item is the entry and the way to it is `via`.
+ */
 export interface Entry extends Link {
 	/** The way the entry was picked, from the first item to the one which lists the entry. Left out for a direct pick. */
 	via?: Step[];
@@ -87,25 +91,23 @@ export function readStep(raw: unknown): Step | null {
 }
 
 /**
- * An entry, when `raw` is one, or `null` for what cannot be read. A `via` which is there and is not a list of steps
- * makes the whole entry unreadable: it is a part of what the entry is, and guessing would turn it into another entry.
- * An empty `via` is none. `fields` which is not an object is left out, as if it held nothing.
+ * An entry, when `raw` is one, or `null` for what cannot be read. Its `item` is a list: the last of it is the item
+ * of the entry, and everything before that a step of the way, which has to name its field. A list which is empty, or
+ * of which one part cannot be read, makes the whole entry unreadable: the way is a part of what the entry is, and
+ * guessing would turn it into another entry. `fields` which is not an object is left out, as if it held nothing.
  */
 export function readEntry(raw: unknown): Entry | null {
-	const link = readLink(raw);
-	if (link === null || !isObject(raw)) return null;
+	if (!isObject(raw)) return null;
+
+	const way = raw['item'];
+	if (!Array.isArray(way) || way.length === 0) return null;
+
+	const link = readLink(way.at(-1));
+	const steps = way.slice(0, -1).map(readStep);
+	if (link === null || steps.some((step) => step === null)) return null;
 
 	const entry: Entry = link;
-	const via = raw['via'];
-
-	if (via !== undefined && via !== null) {
-		if (!Array.isArray(via)) return null;
-
-		const steps = via.map(readStep);
-		if (steps.some((step) => step === null)) return null;
-		if (steps.length > 0) entry.via = steps as Step[];
-	}
-
+	if (steps.length > 0) entry.via = steps as Step[];
 	if (isObject(raw['fields'])) entry.fields = raw['fields'];
 
 	return entry;
@@ -127,10 +129,14 @@ export function identity(entry: Entry): string {
 	return JSON.stringify([entry.collection, entry.item, ...(entry.via ?? []).map((step) => [step.collection, step.item, step.field])]);
 }
 
-/** An entry as the field writes a new one: the link, then `via` where it has one. Nothing else is written unasked. */
+/** The way to an entry as it is stored: each step with its field, then the item itself. */
+function wayOf(entry: Entry): Record<string, unknown>[] {
+	return [...(entry.via ?? []).map(({ collection, item, field }) => ({ collection, item, field })), { collection: entry.collection, item: entry.item }];
+}
+
+/** An entry as the field writes a new one: `item`, the way and the item at its end. Nothing else is written unasked. */
 export function written(entry: Entry): Record<string, unknown> {
-	const raw: Record<string, unknown> = { collection: entry.collection, item: entry.item };
-	if (entry.via && entry.via.length > 0) raw['via'] = entry.via.map(({ collection, item, field }) => ({ collection, item, field }));
+	const raw: Record<string, unknown> = { item: wayOf(entry) };
 	if (entry.fields && Object.keys(entry.fields).length > 0) raw['fields'] = entry.fields;
 	return raw;
 }
@@ -202,16 +208,15 @@ export function move(list: readonly unknown[], from: number, to: number): unknow
 
 /**
  * The list with the entry at `index` pointing to another item. The entry keeps its place and everything else it
- * holds: the values of its extra fields say something of the place, such as a role, and not of who fills it. Only the
- * link is new, and `via`, which belongs to the link.
+ * holds: the values of its extra fields say something of the place, such as a role, and not of who fills it. Only
+ * `item` is new: the way and the item at its end.
  */
 export function replaceAt(list: readonly unknown[], index: number, entry: Entry): unknown[] {
 	return list.map((raw, at) => {
 		if (at !== index) return raw;
 		if (!isObject(raw)) return written(entry);
 
-		const { collection: _c, item: _i, via: _v, ...rest } = raw;
-		return { ...written({ collection: entry.collection, item: entry.item, ...(entry.via ? { via: entry.via } : {}) }), ...rest };
+		return { ...raw, item: wayOf(entry) };
 	});
 }
 
@@ -239,7 +244,7 @@ export function setFields(list: readonly unknown[], index: number, changes: Reco
 
 /** What can be wrong with a value. */
 export type Problem =
-	/** The entry is not an object with a collection and an item, or its `via` is not a list of steps. */
+	/** The entry is not an object whose `item` is a list of steps which ends in an item. */
 	| { index: number; code: 'shape' }
 	/** The options have no place for the entry: its collection, or the way it was picked, is not one of theirs. */
 	| { index: number; code: 'unlisted' }
@@ -278,7 +283,7 @@ export function check(value: unknown, limits: Limits): Problem[] {
 }
 
 /**
- * A value as this version writes it: `null` for an empty one, every key as text, and no empty `via` or `fields`. What
+ * A value as this version writes it: `null` for an empty one, every key as text, and no empty `fields`. What
  * cannot be read is left as it is, and so is every key this version does not know. It takes nothing away: what `check`
  * reports is still there afterwards.
  */
@@ -286,11 +291,8 @@ export function normalize(value: unknown): unknown[] | null {
 	const list = listOf(value).map((raw) => {
 		if (!isObject(raw) || readEntry(raw) === null) return raw;
 
-		const next: Record<string, unknown> = { ...raw, item: String(raw['item']) };
-
-		if (Array.isArray(raw['via']) && raw['via'].length > 0)
-			next['via'] = raw['via'].map((step: Record<string, unknown>) => ({ ...step, item: String(step['item']) }));
-		else delete next['via'];
+		const way = raw['item'] as Record<string, unknown>[];
+		const next: Record<string, unknown> = { ...raw, item: way.map((part) => ({ ...part, item: String(part['item']) })) };
 
 		if (isObject(raw['fields']) && Object.keys(raw['fields']).length === 0) delete next['fields'];
 

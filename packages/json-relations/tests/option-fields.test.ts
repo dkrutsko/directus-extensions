@@ -279,11 +279,22 @@ describe('the tree of Collections', () => {
 		expect(rowAt(removeRow(stored, [0, 0, 0]), [0, 0])).toEqual({ field: 'members' });
 	});
 
-	test('a place moves among the rows beside it, and not past the first or the last', () => {
-		expect(names(moveRow(stored, [1], -1)).map((row) => (row as unknown[])[0])).toEqual(['people', 'teams', 'rooms']);
+	const first = (rows: unknown) => names(rows as never).map((row) => (row as unknown[])[0]);
+
+	test('a place moves to another place among the rows beside it, with what is under it, and the rows between close the gap', () => {
+		expect(first(moveRow(stored, [1], 0))).toEqual(['people', 'teams', 'rooms']);
+		expect(first(moveRow(stored, [0], 2))).toEqual(['people', 'rooms', 'teams']);
+		expect(first(moveRow(stored, [2], 0))).toEqual(['rooms', 'teams', 'people']);
+		expect(names(moveRow(stored, [0], 2))[2]).toEqual(names(stored)[0]);
 		expect(names(moveRow(stored, [0, 0], 1))[0]).toEqual(['teams', ['guests'], ['members', ['duties']]]);
+	});
+
+	test('a move to where it is, or to no place among the rows beside it, changes nothing', () => {
+		expect(moveRow(stored, [0], 0)).toEqual(stored);
 		expect(moveRow(stored, [0], -1)).toEqual(stored);
-		expect(moveRow(stored, [2], 1)).toEqual(stored);
+		expect(moveRow(stored, [2], 3)).toEqual(stored);
+		expect(moveRow(stored, [1], 0.5)).toEqual(stored);
+		expect(moveRow(stored, [7], 0)).toEqual(stored);
 	});
 
 	test('no change touches the rows it is given', () => {

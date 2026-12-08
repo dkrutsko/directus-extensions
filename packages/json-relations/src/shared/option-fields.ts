@@ -431,13 +431,16 @@ export function removeRow(rows: readonly Row[], where: Where): Row[] {
 	return within(rows, where, (siblings, index) => siblings.filter((_, at) => at !== index));
 }
 
-/** The rows with the one at a place moved one up (`-1`) or down (`1`) among the rows beside it. */
-export function moveRow(rows: readonly Row[], where: Where, by: -1 | 1): Row[] {
+/**
+ * The rows with the one at a place moved to the place `to` among the rows beside it, with everything under it. The
+ * rows between the two close the gap. A place which is not among them changes nothing.
+ */
+export function moveRow(rows: readonly Row[], where: Where, to: number): Row[] {
 	return within(rows, where, (siblings, index) => {
-		const to = index + by;
-		if (to < 0 || to >= siblings.length) return siblings;
+		if (!Number.isInteger(to) || to < 0 || to >= siblings.length || to === index || index >= siblings.length) return siblings;
 
-		[siblings[index], siblings[to]] = [siblings[to]!, siblings[index]!];
+		const [moved] = siblings.splice(index, 1);
+		siblings.splice(to, 0, moved!);
 		return siblings;
 	});
 }

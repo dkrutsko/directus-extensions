@@ -302,11 +302,16 @@ describe('a Builder (JSON) field', () => {
 	test('reads the keys of the entries of its collection, however each was picked, each once', () => {
 		const item = {
 			links: [
-				{ collection: 'people', item: '4' },
-				{ collection: 'duties', item: '9', via: [{ collection: 'people', item: '5', field: 'duties' }] },
-				{ collection: 'people', item: 7, fields: { role: 'Lead' } },
-				{ collection: 'people', item: '4' },
-				{ collection: 'rooms', item: '12' },
+				{ item: [{ collection: 'people', item: '4' }] },
+				{
+					item: [
+						{ collection: 'people', item: '5', field: 'duties' },
+						{ collection: 'duties', item: '9' },
+					],
+				},
+				{ item: [{ collection: 'people', item: 7 }], fields: { role: 'Lead' } },
+				{ item: [{ collection: 'people', item: '4' }] },
+				{ item: [{ collection: 'rooms', item: '12' }] },
 			],
 		};
 
@@ -317,13 +322,20 @@ describe('a Builder (JSON) field', () => {
 
 	test('an entry the field cannot read is none', () => {
 		const item = {
-			links: [{ collection: 'people' }, { collection: 'people', item: '4', via: 'teams' }, 'people', null, { collection: 'people', item: '6' }],
+			links: [
+				{ item: [{ collection: 'people' }] },
+				{ collection: 'people', item: '4' },
+				{ item: ['teams', { collection: 'people', item: '5' }] },
+				'people',
+				null,
+				{ item: [{ collection: 'people', item: '6' }] },
+			],
 		};
 		expect(keysOf(people, item, 'id')).toEqual(['6']);
 	});
 
 	test('a value which is text is read as JSON, and an empty one has none', () => {
-		expect(keysOf(people, { links: '[{"collection":"people","item":"4"}]' }, 'id')).toEqual(['4']);
+		expect(keysOf(people, { links: '[{"item":[{"collection":"people","item":"4"}]}]' }, 'id')).toEqual(['4']);
 		expect(keysOf(people, { links: null }, 'id')).toEqual([]);
 		expect(keysOf(people, {}, 'id')).toEqual([]);
 		expect(keysOf(people, null, 'id')).toEqual([]);

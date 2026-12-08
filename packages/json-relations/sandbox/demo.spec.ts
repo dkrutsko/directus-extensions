@@ -28,24 +28,24 @@ test('the demo shows what its notes say: people of a team, a duty three levels d
 	await expect(rows('owner')).toHaveCount(4);
 	await expect(rows('owner').nth(0)).toContainText('Harbour');
 	await expect(rows('owner').nth(1)).toContainText('Dov Halloran (Lamplighter)');
-	await expect(rows('owner').nth(1).locator('.jr-via')).toHaveText(/from\s*Lantern/);
+	await expect(rows('owner').nth(1).locator('.jr-via')).toHaveText(/^\(\s*Lantern\s*\)$/);
 
 	// A duty which was picked through a team and one of its members says so, in that order.
 	await expect(rows('duties').nth(0)).toContainText('Open the quay');
-	await expect(rows('duties').nth(0).locator('.jr-via')).toHaveText(/from\s*Harbour\s*›\s*Ada Lindqvist/);
+	await expect(rows('duties').nth(0).locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*→\s*Ada Lindqvist/);
 
 	// The roster of a team is a Many to Any field: a person and a duty from it are each at a place of their own.
 	await expect(rows('roster')).toHaveCount(3);
 	await expect(rows('roster').nth(0)).toContainText('Dov Halloran (Lamplighter)');
 	await expect(rows('roster').nth(1)).toContainText('Plot the route');
-	await expect(rows('roster').nth(1).locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(rows('roster').nth(1).locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*\)$/);
 	await expect(page.locator('main .field[data-field="roster"] .jr-warning')).toHaveCount(0);
 
 	// The contacts of a team are a field of this interface: what was picked through it is at a place as well.
 	await expect(rows('contacts')).toHaveCount(3);
 	await expect(rows('contacts').nth(0)).toContainText('Esme Tanaka (Signaller)');
 	await expect(rows('contacts').nth(1)).toContainText('Answer the signals');
-	await expect(rows('contacts').nth(1).locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(rows('contacts').nth(1).locator('.jr-via')).toHaveText(/^\(\s*Harbour\s*\)$/);
 	await expect(page.locator('main .field[data-field="contacts"] .jr-warning')).toHaveCount(0);
 
 	// The fields of an entry are those of the place it was picked at: a share for a team, a role for a member.

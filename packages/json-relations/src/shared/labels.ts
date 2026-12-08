@@ -78,7 +78,7 @@ export function render(template: string, data: unknown): string {
 }
 
 /**
- * The prefix of an entry: the Prefix option drawn over the entry as it is stored, so `{{ fields.role }}` is the value
+ * The prefix of an entry: the Prefix option drawn over the entry as it is read, so `{{ fields.role }}` is the value
  * of its extra field `role`. `null` when there is no prefix, and when the template names values of which the entry has
  * none: `{{ fields.role }}:` then leaves no lone colon behind. A template which names no value is always shown.
  */
