@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { useApi, useStores } from '@directus/extensions-sdk';
-import { computed, inject, nextTick, ref, resolveComponent, shallowRef, watch, type Ref } from 'vue';
+import { computed, inject, nextTick, ref, resolveComponent, watch, type Ref } from 'vue';
 import { useAppText } from './app/i18n';
 import { useItemSource } from './app/items';
-import { useLabels } from './app/use-labels';
+import { type Labelled, useLabels } from './app/use-labels';
 import { allOf, fill, type Filter, held, keyFilter } from './shared/filters';
 import { prefixOf } from './shared/labels';
 import { ADD_LABEL } from './shared/option-fields';
-import { creatable, readOptions, type Source, sourcesOf } from './shared/options';
+import { allowed, creatable, type Place, placesAlong, sourcesOf, wayTo } from './shared/options';
 import { landing, pageCount, pageWithin, shownOf } from './shared/paging';
 import { endpointOf, openable, routeOf } from './shared/system';
-import { type Relation, throughPlan } from './shared/through';
-import { add, check, type Entry, type Link, listOf, move, type Problem, readEntry, removeAt, replaceAt, setFields, valueOf } from './shared/value';
+import { deepToAsk, fieldsToAsk, keysOf } from './shared/through';
+import { add, check, type Entry, listOf, move, type Problem, readEntry, removeAt, replaceAt, setFields, type Step, valueOf } from './shared/value';
 
 /**
- * Relations (JSON): links to items of one or more collections, kept as a JSON array in the field itself. `docs/format.md`
+ * Builder (JSON): links to items of one or more collections, kept as a JSON array in the field itself. `docs/format.md`
  * describes the value and `docs/design.md` why it is built this way. All paths below are of the Directus 11.17.4 source.
  *
  * Everything which decides something is in `src/shared`, without Vue, where the unit tests run it: this component
@@ -33,6 +33,11 @@ import { add, check, type Entry, type Link, listOf, move, type Problem, readEntr
  * 3. **The field is not `relational`,** so the Repeater offers it for its rows
  *    (app/src/interfaces/_system/system-interface/system-interface.vue:35-36). Inside a row, the values a filter can
  *    name with `{{ field }}` are those of the row: every form provides its own (app/src/components/v-form/v-form.vue:172).
+ *
+ * **A drawer is mounted closed and opened a tick later, and stays mounted when it closes.** The app slides a drawer
+ * in and out with its dialog transition (app/src/components/v-dialog.vue:114-126), which plays for a change and not
+ * for what is mounted as it is, or taken away as it is: a drawer mounted open, or unmounted to close it, appears and
+ * goes without the slide.
  */
 
 // The options arrive as props, one for each key, as stored: JSON which anyone can write. They are typed `unknown` and
@@ -42,7 +47,6 @@ const props = defineProps<{
 	disabled?: boolean;
 	nonEditable?: boolean;
 	collections?: unknown;
-	collectionSettings?: unknown;
 	maxItems?: unknown;
 	enableSelect?: unknown;
 	enableCreate?: unknown;
@@ -53,23 +57,21 @@ const props = defineProps<{
 	viewLimit?: unknown;
 	prefix?: unknown;
 	addLabel?: unknown;
-	fields?: unknown;
 }>();
 
 const emit = defineEmits<{ input: [value: unknown[] | null] }>();
 
 const api = useApi();
-const { useNotificationsStore, usePermissionsStore, useRelationsStore } = useStores();
+const { useNotificationsStore, usePermissionsStore } = useStores();
 const notifications = useNotificationsStore();
 const permissions = usePermissionsStore();
-const relations = useRelationsStore();
 const items = useItemSource();
 const text = useAppText();
 
 /** The values of the form the field is in, for the `{{ field }}` of a filter. */
 const formValues = inject<Ref<Record<string, unknown>>>('values', ref({}));
 
-const options = computed(() => readOptions(props));
+const options = items.optionsOf(() => props);
 const list = computed(() => listOf(props.value));
 
 /** A field which can be looked at and not changed: read-only, or one this user may not change. */
@@ -85,14 +87,45 @@ interface Row {
 	index: number;
 	raw: unknown;
 	entry: Entry | null;
+	/** The place of the options the entry belongs to: where it was picked. `null` where the options have none for it. */
+	place: Place | null;
+	/** The item of the entry, with the template of its place. */
+	own: Labelled | null;
+	/** The items it was picked through, from the first, each with the template of its place. */
+	way: Labelled[];
 }
 
-const rows = computed<Row[]>(() => list.value.map((raw, index) => ({ index, raw, entry: readEntry(raw) })));
+const rows = computed<Row[]>(() =>
+	list.value.map((raw, index) => {
+		const entry = readEntry(raw);
+		if (entry === null) return { index, raw, entry, place: null, own: null, way: [] };
+
+		// The label of each item is drawn with the template of the place it was picked at, as far as the options
+		// still have one, and else with what its collection falls back to.
+		const along = placesAlong(options.value.places, entry);
+		const labelled = (collection: string, item: string, at: number): Labelled => ({
+			collection,
+			item,
+			template: items.templateFor(collection, along[at]?.template),
+		});
+		const steps = entry.via ?? [];
+
+		return {
+			index,
+			raw,
+			entry,
+			place: along.at(-1) ?? null,
+			own: labelled(entry.collection, entry.item, steps.length),
+			way: steps.map((step, at) => labelled(step.collection, step.item, at)),
+		};
+	}),
+);
 
 const problems = computed(() => {
 	const byIndex = new Map<number, Problem[]>();
+	const { places, maxItems, allowDuplicates } = options.value;
 
-	for (const problem of check(props.value, options.value)) {
+	for (const problem of check(props.value, { allowed: (entry) => allowed(places, entry), maxItems, allowDuplicates })) {
 		const found = byIndex.get(problem.index);
 		if (found) found.push(problem);
 		else byIndex.set(problem.index, [problem]);
@@ -115,14 +148,13 @@ const pages = computed(() => pageCount(list.value.length, options.value.limit));
 const shown = computed(() => shownOf(list.value.length, viewOnly.value, page.value, options.value.limit, options.value.viewLimit));
 const visible = computed(() => rows.value.slice(shown.value.start, shown.value.end));
 
-const labels = useLabels(
-	items,
-	() => options.value,
-	() => visible.value.flatMap(({ entry }) => (entry ? [{ collection: entry.collection, item: entry.item }, ...(entry.via ? [entry.via] : [])] : [])),
-);
+const labels = useLabels(items, () => visible.value.flatMap((row) => (row.own ? [row.own, ...row.way] : [])));
 
-/** The collection is named where it is not plain from the field: with several to choose from, or with one which is not among them. */
-const namesCollection = (entry: Entry) => options.value.collections.length > 1 || !options.value.collections.includes(entry.collection);
+const sources = computed(() => sourcesOf(options.value));
+
+/** The collection is named where it is not plain from the field: with several to pick from, or for an entry without a place. */
+const severalCollections = computed(() => new Set(sources.value.map((place) => place.collection)).size > 1);
+const namesCollection = (row: Row) => severalCollections.value || row.place === null;
 
 /** What cannot be read, for the eye: its JSON, cut where it gets long. */
 function brief(raw: unknown): string {
@@ -135,7 +167,7 @@ function warningOf(row: Row): string | null {
 	const parts: string[] = [];
 
 	for (const problem of found) {
-		if (problem.code === 'collection') parts.push('This collection is no longer one of the Collections of the field.');
+		if (problem.code === 'unlisted') parts.push('The options of the field no longer have a place for this entry.');
 		if (problem.code === 'duplicate') parts.push('The field already holds this entry, and duplicates are not allowed.');
 		if (problem.code === 'over') parts.push(`The field takes at most ${options.value.maxItems}.`);
 	}
@@ -180,8 +212,8 @@ function remove(index: number) {
 }
 
 /** Takes what a picker or a new item hands back: one entry replaces the one at `replace`, or all go to the end. */
-function take(collection: string, keys: readonly string[], via: Link | null, replace: number | null) {
-	const entries: Entry[] = keys.map((item) => ({ collection, item, ...(via ? { via } : {}) }));
+function take(collection: string, keys: readonly string[], via: readonly Step[], replace: number | null) {
+	const entries: Entry[] = keys.map((item) => ({ collection, item, ...(via.length > 0 ? { via: [...via] } : {}) }));
 	if (entries.length === 0) return;
 
 	if (replace !== null && replace < list.value.length) {
@@ -200,15 +232,25 @@ function take(collection: string, keys: readonly string[], via: Link | null, rep
 // ---------------------------------------------------------------------------------------------------------------
 // Picking
 
-const sources = computed(() => sourcesOf(options.value));
+/**
+ * What a place is called: its collection, or the field which lists its items. A field of a Many to Any which lists
+ * several collections has the one which is meant after it: "Members (People)".
+ */
+function placeName(place: Place) {
+	if (place.parent === null || place.field === null) return items.nameOf(place.collection);
 
-const sourceLabel = (source: Source) =>
-	source.through ? `${items.nameOf(source.collection)} from ${items.nameOf(source.through)}` : items.nameOf(source.collection);
+	const name = items.fieldName(place.parent.collection, place.field);
+	return place.list?.several ? `${name} (${items.nameOf(place.collection)})` : name;
+}
+
+/** The way to a place in words, as the menu to add entries lists it: "Teams › Members". */
+const sourceLabel = (place: Place) => wayTo(place).map(placeName).join(' › ');
 
 const addLabel = computed(() => options.value.addLabel ?? ADD_LABEL);
 
 interface Picker {
 	id: number;
+	open: boolean;
 	collection: string;
 	multiple: boolean;
 	filter: Filter | undefined;
@@ -216,108 +258,83 @@ interface Picker {
 	done(keys: string[]): void;
 }
 
-// One picker at a time, mounted only while it is open, as the stock Builder mounts its own
-// (app/src/interfaces/list-m2a/list-m2a.vue:508-515). `drawer-collection` hands back the selection and then closes
-// itself: the second step of picking through is opened after that, and after the keys it needs have arrived.
-const picker = shallowRef<Picker | null>(null);
-const pickerOpen = ref(false);
-let pickers = 0;
+// The pickers which are mounted: the one which is open, and the one before it while it slides out. A place under
+// another is picked in steps, a drawer for each, and the next one opens while the last one closes.
+const pickers = ref<Picker[]>([]);
+let lastPicker = 0;
 
-function openPicker(next: Omit<Picker, 'id'>) {
-	picker.value = { ...next, id: ++pickers };
-	pickerOpen.value = true;
+async function openPicker(next: Omit<Picker, 'id' | 'open'>) {
+	const id = ++lastPicker;
+
+	// Whatever closed before the last one has long gone from the screen.
+	pickers.value = [...pickers.value.filter((picker, at, all) => picker.open || at === all.length - 1), { ...next, id, open: false }];
+
+	await nextTick();
+	pickers.value = pickers.value.map((picker) => (picker.id === id ? { ...picker, open: true } : picker));
 }
 
-function picked(keys: (string | number)[] | null) {
-	if (picker.value && Array.isArray(keys)) picker.value.done(keys.map(String));
+/** A picker closing itself closes only itself: by then the next step may be open already. */
+function pickerClosed(id: number, active: boolean) {
+	if (!active) pickers.value = pickers.value.map((picker) => (picker.id === id ? { ...picker, open: false } : picker));
+}
+
+function picked(picker: Picker, keys: (string | number)[] | null) {
+	if (Array.isArray(keys)) picker.done(keys.map(String));
 }
 
 /**
- * A picker closing itself closes only itself. It says so right after it handed back its selection
- * (app/src/views/private/components/drawer-collection.vue:130-134), and by then the next step may be open already.
+ * One step of picking at a place. `way` is the way to the place, from its collection down, and `via` the items which
+ * were picked on it so far. The first step picks an item of the collection. Each later one asks the item before it for
+ * the keys its field lists, and offers those. The last step picks the entries; the steps before it pick one item each.
  */
-function pickerClosed(id: number, active: boolean) {
-	if (!active && picker.value?.id === id) pickerOpen.value = false;
-}
+async function step(way: Place[], via: Step[], replace: number | null) {
+	const place = way[via.length]!;
+	const last = via.length === way.length - 1;
+	const primaryKey = items.primaryKeyOf(place.collection);
+	const before = via.at(-1);
+	let listed: Filter | undefined;
 
-/** Opens the picker of a collection. `via` is the item it is picked through, `more` what that leaves to pick from. */
-function pickFrom(collection: string, via: Link | null, replace: number | null, more?: Filter) {
-	const settings = options.value.settings.get(collection);
-	const primaryKey = items.primaryKeyOf(collection);
-
-	// What the field holds already is left out, as the stock Builder does (app/src/interfaces/list-m2a/list-m2a.vue:285-330).
-	const taken = options.value.allowDuplicates ? [] : held(list.value, collection, via);
-
-	const room = replace !== null ? 1 : options.value.maxItems === null ? null : options.value.maxItems - list.value.length;
-
-	openPicker({
-		collection,
-		multiple: room !== 1,
-		filter: allOf(fill(settings?.filter, formValues.value), more, keyFilter(primaryKey, taken, false)),
-		title: via ? `${items.nameOf(collection)} from ${items.nameOf(via.collection)}` : text('select_item', 'Select Item'),
-		done: (keys) => take(collection, keys, via, replace),
-	});
-}
-
-/** The second step of picking through: what belongs to the item which was picked, then the picker of those. */
-async function pickBelonging(source: Source, throughKey: string, replace: number | null) {
-	// Not within the click which closes the first step: the next picker opens once that one has gone.
-	await nextTick();
-
-	const through = source.through!;
-	const settings = options.value.settings.get(source.collection)!;
-	const primaryKey = items.primaryKeyOf(source.collection);
-	const parts: (Filter | undefined)[] = [];
-
-	if (settings.throughField) {
-		const plan = throughPlan(relations.relations as Relation[], through, settings.throughField, source.collection, primaryKey);
-
-		if (plan === null) {
-			notify(`"${settings.throughField}" of ${items.nameOf(through)} is not a relational field which lists ${items.nameOf(source.collection)}.`, 'error');
-			return;
-		}
-
+	if (before && place.list) {
 		let keys: string[];
 
 		try {
-			const response = await api.get(`${endpointOf(through)}/${encodeURIComponent(throughKey)}`, {
-				params: { fields: plan.fields, deep: { [settings.throughField]: { _limit: -1 } } },
+			const response = await api.get(`${endpointOf(before.collection)}/${encodeURIComponent(before.item)}`, {
+				params: { fields: fieldsToAsk(place.list, primaryKey), deep: deepToAsk(place.list) },
 			});
 
-			keys = plan.keys(response.data?.data);
+			keys = keysOf(place.list, response.data?.data, primaryKey);
 		} catch (error) {
 			failed(error);
 			return;
 		}
 
 		if (keys.length === 0) {
-			notify(`Nothing of ${items.nameOf(source.collection)} belongs to what was picked.`, 'info');
+			notify(`${placeName(place)}: nothing is listed there for what was picked.`, 'info');
 			return;
 		}
 
-		parts.push(keyFilter(primaryKey, keys, true));
+		listed = keyFilter(primaryKey, keys, true);
 	}
 
-	if (settings.throughFilter) parts.push(fill(settings.throughFilter, formValues.value, throughKey));
+	// What the field holds already is left out, as the stock Builder does (app/src/interfaces/list-m2a/list-m2a.vue:285-330).
+	const taken = last && !options.value.allowDuplicates ? held(list.value, place.collection, via) : [];
+	const room = !last || replace !== null ? 1 : options.value.maxItems === null ? null : options.value.maxItems - list.value.length;
 
-	pickFrom(source.collection, { collection: through, item: throughKey }, replace, allOf(...parts));
-}
-
-function pick(source: Source, replace: number | null = null) {
-	if (source.through === null) {
-		pickFrom(source.collection, null, replace);
-		return;
-	}
-
-	openPicker({
-		collection: source.through,
-		multiple: false,
-		filter: allOf(fill(options.value.settings.get(source.through)?.filter, formValues.value)),
-		title: `${sourceLabel(source)}: ${text('select_item', 'Select Item')}`,
+	await openPicker({
+		collection: place.collection,
+		multiple: room !== 1,
+		filter: allOf(fill(place.filter, formValues.value), listed, keyFilter(primaryKey, taken, false)),
+		title: way.length > 1 ? sourceLabel(way.at(-1)!) : text('select_item', 'Select Item'),
 		done: (keys) => {
-			if (keys[0] !== undefined) void pickBelonging(source, keys[0], replace);
+			if (last) take(place.collection, keys, via, replace);
+			else if (keys[0] !== undefined)
+				void step(way, [...via, { collection: place.collection, item: keys[0], field: way[via.length + 1]!.field! }], replace);
 		},
 	});
+}
+
+function pick(place: Place, replace: number | null = null) {
+	void step(wayTo(place), [], replace);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -333,14 +350,17 @@ interface Editing {
 	replace: number | null;
 }
 
-const editing = shallowRef<Editing | null>(null);
+const editing = ref<Editing | null>(null);
 const editingOpen = ref(false);
 let drawers = 0;
 
-const createIn = computed(() => creatable(options.value).filter((collection) => permissions.hasPermission(collection, 'create')));
+const createIn = computed(() => creatable(options.value).filter((place) => permissions.hasPermission(place.collection, 'create')));
 
-function openDrawer(next: Omit<Editing, 'id'>) {
+async function openDrawer(next: Omit<Editing, 'id'>) {
+	editingOpen.value = false;
 	editing.value = { ...next, id: ++drawers };
+
+	await nextTick();
 	editingOpen.value = true;
 }
 
@@ -348,14 +368,14 @@ function openDrawer(next: Omit<Editing, 'id'>) {
  * A row opens its item. One which cannot be loaded has nothing to open, and a key which could lead a request
  * elsewhere is never handed to the drawer (`openable`).
  */
-const opens = (row: Row) => row.entry !== null && openable(row.entry.collection, row.entry.item) && labels.stateOf(row.entry) != null;
+const opens = (row: Row) => row.entry !== null && row.own !== null && openable(row.entry.collection, row.entry.item) && labels.stateOf(row.own) != null;
 
 function open(row: Row) {
-	if (row.entry && opens(row)) openDrawer({ collection: row.entry.collection, key: row.entry.item, edits: {}, replace: null });
+	if (row.entry && opens(row)) void openDrawer({ collection: row.entry.collection, key: row.entry.item, edits: {}, replace: null });
 }
 
-function create(collection: string, replace: number | null = null) {
-	openDrawer({ collection, key: '+', edits: {}, replace });
+function create(place: Place, replace: number | null = null) {
+	void openDrawer({ collection: place.collection, key: '+', edits: {}, replace });
 }
 
 /**
@@ -374,7 +394,7 @@ async function save(edits: Record<string, unknown>) {
 			const key: unknown = response.data?.data?.[primaryKey];
 
 			if (typeof key !== 'string' && typeof key !== 'number') throw new Error('The item was saved, but the API did not return its key.');
-			take(current.collection, [String(key)], null, current.replace);
+			take(current.collection, [String(key)], [], current.replace);
 		} else {
 			// The drawer adds the key of the item to what it hands back (overlay-item.vue:559-561); it is in the address.
 			const { [primaryKey]: _, ...changes } = edits;
@@ -384,7 +404,7 @@ async function save(edits: Record<string, unknown>) {
 		}
 	} catch (error) {
 		failed(error);
-		openDrawer({ ...current, edits });
+		void openDrawer({ ...current, edits });
 	}
 }
 
@@ -395,27 +415,33 @@ const linkOf = (entry: Entry) => (options.value.enableLink && typeof routerLink 
 // ---------------------------------------------------------------------------------------------------------------
 // The extra fields
 
-/** The extra fields as `v-form` takes fields. One without an interface gets the one the form picks for its type. */
-const formFields = computed(() =>
-	options.value.fields.map((field) => ({
+/** The extra fields of a row, as `v-form` takes fields: those of the place it was picked at. One without an interface gets the one the form picks for its type. */
+const formFieldsOf = (row: Row | undefined) =>
+	(row?.place?.fields ?? []).map((field) => ({
 		field: field.field,
 		name: field.name,
 		type: field.type,
 		schema: null,
 		meta: { width: 'full', ...field.meta, field: field.field, required: field.meta['required'] === true },
-	})),
-);
+	}));
 
 // A form gets the stored values as what it starts from and hands back only what was changed, with `null` for a value
 // which was taken away (app/src/components/v-form/v-form.vue:89-95 and 295-303), which is what `setFields` takes.
 const valuesOf = (row: Row | undefined): Record<string, unknown> => ({ ...(row?.entry?.fields ?? {}) });
 
-const fieldsOf = ref<{ index: number; stored: Record<string, unknown>; draft: Record<string, unknown> } | null>(null);
+interface FieldsOf {
+	index: number;
+	fields: ReturnType<typeof formFieldsOf>;
+	stored: Record<string, unknown>;
+	draft: Record<string, unknown>;
+}
+
+const fieldsOf = ref<FieldsOf | null>(null);
 const fieldsOpen = ref(false);
 const fieldsErrors = ref<Record<string, unknown>[]>([]);
 
 function openFields(row: Row) {
-	fieldsOf.value = { index: row.index, stored: valuesOf(row), draft: {} };
+	fieldsOf.value = { index: row.index, fields: formFieldsOf(row), stored: valuesOf(row), draft: {} };
 	fieldsErrors.value = [];
 	fieldsOpen.value = true;
 }
@@ -428,7 +454,7 @@ function saveFields() {
 
 	// Nothing on the server knows these fields, so this is the one place a required one is asked for.
 	const merged = { ...current.stored, ...current.draft };
-	const missing = options.value.fields.filter((field) => field.meta['required'] === true && empty(merged[field.field]));
+	const missing = current.fields.filter((field) => field.meta.required && empty(merged[field.field]));
 
 	if (missing.length > 0) {
 		fieldsErrors.value = missing.map((field) => ({ code: 'FAILED_VALIDATION', field: field.field, type: 'nnull' }));
@@ -542,7 +568,7 @@ function nudge(row: Row, by: number) {
 	under a field which is full of its one item.
 -->
 <template>
-	<v-notice v-if="options.collections.length === 0 && list.length === 0" type="warning">
+	<v-notice v-if="options.places.length === 0 && list.length === 0" type="warning">
 		Choose the collections this field links to, under Collections in the options of its interface.
 	</v-notice>
 
@@ -579,7 +605,7 @@ function nudge(row: Row, by: number) {
 					<v-icon name="drag_handle" />
 				</span>
 
-				<template v-if="row.entry === null">
+				<template v-if="row.entry === null || row.own === null">
 					<v-icon name="error_outline" small class="jr-lead" />
 					<span class="jr-label jr-off">
 						Unreadable entry
@@ -588,33 +614,30 @@ function nudge(row: Row, by: number) {
 				</template>
 
 				<template v-else>
-					<span class="jr-label" :class="{ 'jr-off': labels.stateOf(row.entry) === null }">
-						<span v-if="namesCollection(row.entry)" class="jr-collection">{{ items.nameOf(row.entry.collection) }}:</span>
+					<span class="jr-label" :class="{ 'jr-off': labels.stateOf(row.own) === null }">
+						<span v-if="namesCollection(row)" class="jr-collection">{{ items.nameOf(row.entry.collection) }}:</span>
 						<span v-if="prefixOf(options.prefix, row.entry)" class="jr-prefix">{{ prefixOf(options.prefix, row.entry) }}</span>
 
-						<v-skeleton-loader v-if="labels.stateOf(row.entry) === undefined" type="text" class="jr-loading" />
-						<span v-else-if="labels.stateOf(row.entry) === null" class="jr-unavailable">
+						<v-skeleton-loader v-if="labels.stateOf(row.own) === undefined" type="text" class="jr-loading" />
+						<span v-else-if="labels.stateOf(row.own) === null" class="jr-unavailable">
 							<v-icon name="link_off" small />
 							<code>{{ row.entry.item }}</code>
 							<span>unavailable</span>
 						</span>
-						<render-template
-							v-else
-							class="jr-item"
-							:collection="row.entry.collection"
-							:item="labels.stateOf(row.entry)"
-							:template="labels.templateOf(row.entry.collection)"
-						/>
+						<render-template v-else class="jr-item" :collection="row.own.collection" :item="labels.stateOf(row.own)" :template="row.own.template" />
 
-						<span v-if="row.entry.via" class="jr-via">
+						<span v-if="row.way.length > 0" class="jr-via">
 							<span>· from</span>
-							<render-template
-								v-if="labels.stateOf(row.entry.via)"
-								:collection="row.entry.via.collection"
-								:item="labels.stateOf(row.entry.via)"
-								:template="labels.templateOf(row.entry.via.collection)"
-							/>
-							<code v-else-if="labels.stateOf(row.entry.via) === null">{{ row.entry.via.item }}</code>
+							<template v-for="(passed, depth) in row.way" :key="depth">
+								<span v-if="depth > 0" class="jr-then">›</span>
+								<render-template
+									v-if="labels.stateOf(passed)"
+									:collection="passed.collection"
+									:item="labels.stateOf(passed)"
+									:template="passed.template"
+								/>
+								<code v-else-if="labels.stateOf(passed) === null">{{ passed.item }}</code>
+							</template>
 						</span>
 					</span>
 				</template>
@@ -625,7 +648,7 @@ function nudge(row: Row, by: number) {
 					<v-icon v-if="warningOf(row)" v-tooltip="warningOf(row)" name="warning" class="jr-warning" />
 
 					<v-icon
-						v-if="row.entry && formFields.length > 0 && !single"
+						v-if="row.entry && formFieldsOf(row).length > 0 && !single"
 						v-tooltip="viewOnly ? 'Fields' : 'Edit Fields'"
 						name="edit_note"
 						clickable
@@ -647,9 +670,9 @@ function nudge(row: Row, by: number) {
 								<v-icon v-tooltip="'Replace'" name="swap_horiz" clickable class="jr-replace" @click="toggle" />
 							</template>
 							<v-list>
-								<v-list-item v-for="source in sources" :key="sourceLabel(source)" clickable @click="pick(source, row.index)">
-									<v-list-item-icon><v-icon :name="items.iconOf(source.collection)" /></v-list-item-icon>
-									<v-list-item-content>{{ sourceLabel(source) }}</v-list-item-content>
+								<v-list-item v-for="place in sources" :key="place.path" clickable @click="pick(place, row.index)">
+									<v-list-item-icon><v-icon :name="items.iconOf(place.collection)" /></v-list-item-icon>
+									<v-list-item-content>{{ sourceLabel(place) }}</v-list-item-content>
 								</v-list-item>
 							</v-list>
 						</v-menu>
@@ -664,9 +687,9 @@ function nudge(row: Row, by: number) {
 			</v-list-item>
 		</v-list>
 
-		<div v-if="single && list.length === 1 && formFields.length > 0 && rows[0]?.entry" class="jr-inline">
+		<div v-if="single && list.length === 1 && rows[0]?.entry && formFieldsOf(rows[0]).length > 0" class="jr-inline">
 			<v-form
-				:fields="formFields"
+				:fields="formFieldsOf(rows[0])"
 				:initial-values="valuesOf(rows[0])"
 				:model-value="{}"
 				primary-key="+"
@@ -689,9 +712,9 @@ function nudge(row: Row, by: number) {
 							</v-button>
 						</template>
 						<v-list>
-							<v-list-item v-for="source in sources" :key="sourceLabel(source)" clickable @click="pick(source)">
-								<v-list-item-icon><v-icon :name="items.iconOf(source.collection)" /></v-list-item-icon>
-								<v-list-item-content>{{ sourceLabel(source) }}</v-list-item-content>
+							<v-list-item v-for="place in sources" :key="place.path" clickable @click="pick(place)">
+								<v-list-item-icon><v-icon :name="items.iconOf(place.collection)" /></v-list-item-icon>
+								<v-list-item-content>{{ sourceLabel(place) }}</v-list-item-content>
 							</v-list-item>
 						</v-list>
 					</v-menu>
@@ -709,9 +732,9 @@ function nudge(row: Row, by: number) {
 							</v-button>
 						</template>
 						<v-list>
-							<v-list-item v-for="collection in createIn" :key="collection" clickable @click="create(collection)">
-								<v-list-item-icon><v-icon :name="items.iconOf(collection)" /></v-list-item-icon>
-								<v-list-item-content>{{ items.nameOf(collection) }}</v-list-item-content>
+							<v-list-item v-for="place in createIn" :key="place.path" clickable @click="create(place)">
+								<v-list-item-icon><v-icon :name="items.iconOf(place.collection)" /></v-list-item-icon>
+								<v-list-item-content>{{ items.nameOf(place.collection) }}</v-list-item-content>
 							</v-list-item>
 						</v-list>
 					</v-menu>
@@ -724,15 +747,15 @@ function nudge(row: Row, by: number) {
 		</div>
 
 		<drawer-collection
-			v-if="picker && pickerOpen"
+			v-for="picker in pickers"
 			:key="`pick-${picker.id}`"
-			:active="pickerOpen"
+			:active="picker.open"
 			:collection="picker.collection"
 			:multiple="picker.multiple"
 			:filter="picker.filter"
 			:selection="[]"
 			:drawer-props="{ title: picker.title }"
-			@input="picked"
+			@input="picked(picker, $event)"
 			@update:active="pickerClosed(picker.id, $event)"
 		/>
 
@@ -778,7 +801,7 @@ function nudge(row: Row, by: number) {
 			<div v-if="fieldsOf" class="jr-drawer">
 				<v-form
 					v-model="fieldsOf.draft"
-					:fields="formFields"
+					:fields="fieldsOf.fields"
 					:initial-values="fieldsOf.stored"
 					primary-key="+"
 					:disabled="viewOnly"
@@ -892,6 +915,10 @@ function nudge(row: Row, by: number) {
 	color: var(--theme--foreground-subdued);
 }
 
+.jr-then {
+	flex: none;
+}
+
 .jr-spacer {
 	flex: 1 1 0;
 }
@@ -911,7 +938,7 @@ function nudge(row: Row, by: number) {
 }
 
 .jr-actions .jr-link:hover,
-.jr-actions .v-icon.clickable:hover {
+.jr-actions .v-icon.has-click:hover {
 	color: var(--theme--foreground);
 }
 

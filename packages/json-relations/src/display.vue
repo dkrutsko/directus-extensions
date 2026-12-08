@@ -2,14 +2,14 @@
 import { computed } from 'vue';
 import { useAppText } from './app/i18n';
 import { useItemSource } from './app/items';
-import { useLabels } from './app/use-labels';
+import { type Labelled, useLabels } from './app/use-labels';
 import { prefixOf } from './shared/labels';
-import { readDisplayOptions, readOptions } from './shared/options';
+import { placeOf, readDisplayOptions } from './shared/options';
 import { type Entry, listOf, readEntry } from './shared/value';
 
 /**
- * The labels of the first entries of a Relations (JSON) value as chips, then "+N more", or the number of entries
- * alone. `display.ts` says where the templates come from and how the items are loaded.
+ * The labels of the first entries of a Builder (JSON) value as chips, then "+N more", or the number of entries alone.
+ * `display.ts` says where the templates come from and how the items are loaded.
  *
  * An entry whose item cannot be loaded shows its key, greyed: the table of a user who may not read a collection still
  * shows that something is linked, and what.
@@ -25,17 +25,32 @@ const items = useItemSource();
 const text = useAppText();
 
 const own = computed(() => readDisplayOptions(props));
-const options = computed(() => readOptions(props.interfaceOptions));
+const options = items.optionsOf(() => props.interfaceOptions);
 
 const entries = computed(() => listOf(props.value).map(readEntry));
-const shown = computed(() => (own.value.format === 'labels' ? entries.value.slice(0, own.value.limit) : []));
+
+interface Chip {
+	entry: Entry | null;
+	/** The item of the entry, with the template of the place it was picked at. */
+	label: Labelled | null;
+}
+
+const shown = computed<Chip[]>(() => {
+	if (own.value.format !== 'labels') return [];
+
+	return entries.value.slice(0, own.value.limit).map((entry) => ({
+		entry,
+		label: entry && {
+			collection: entry.collection,
+			item: entry.item,
+			template: items.templateFor(entry.collection, placeOf(options.value.places, entry)?.template),
+		},
+	}));
+});
+
 const rest = computed(() => entries.value.length - shown.value.length);
 
-const labels = useLabels(
-	items,
-	() => options.value,
-	() => shown.value.filter((entry): entry is Entry => entry !== null).map(({ collection, item }) => ({ collection, item })),
-);
+const labels = useLabels(items, () => shown.value.flatMap((chip) => (chip.label ? [chip.label] : [])));
 
 const count = computed(() => {
 	const total = entries.value.length;
@@ -47,19 +62,19 @@ const count = computed(() => {
 	<span v-if="own.format === 'count'" class="json-relations-labels jrl-count">{{ count }}</span>
 
 	<span v-else class="json-relations-labels">
-		<template v-for="(entry, index) in shown" :key="index">
-			<v-chip v-if="entry === null" small disabled class="jrl-chip jrl-off">?</v-chip>
+		<template v-for="(chip, index) in shown" :key="index">
+			<v-chip v-if="chip.entry === null || chip.label === null" small disabled class="jrl-chip jrl-off">?</v-chip>
 
-			<v-chip v-else small class="jrl-chip" :class="{ 'jrl-off': labels.stateOf(entry) === null }">
-				<span v-if="prefixOf(options.prefix, entry)" class="jrl-prefix">{{ prefixOf(options.prefix, entry) }}</span>
+			<v-chip v-else small class="jrl-chip" :class="{ 'jrl-off': labels.stateOf(chip.label) === null }">
+				<span v-if="prefixOf(options.prefix, chip.entry)" class="jrl-prefix">{{ prefixOf(options.prefix, chip.entry) }}</span>
 
 				<render-template
-					v-if="labels.stateOf(entry)"
-					:collection="entry.collection"
-					:item="labels.stateOf(entry)"
-					:template="labels.templateOf(entry.collection)"
+					v-if="labels.stateOf(chip.label)"
+					:collection="chip.label.collection"
+					:item="labels.stateOf(chip.label)"
+					:template="chip.label.template"
 				/>
-				<code v-else-if="labels.stateOf(entry) === null">{{ entry.item }}</code>
+				<code v-else-if="labels.stateOf(chip.label) === null">{{ chip.entry.item }}</code>
 				<span v-else class="jrl-loading" />
 			</v-chip>
 		</template>

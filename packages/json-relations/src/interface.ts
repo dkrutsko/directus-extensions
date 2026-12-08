@@ -5,7 +5,7 @@ import OptionsComponent from './options.vue';
 import preview from './preview';
 
 /**
- * Relations (JSON)
+ * Builder (JSON)
  *
  * A field which links to items of one or more collections and keeps the links as a JSON array on the item itself:
  * no junction collection and no Directus relation. In the form it does what Many to One, Many to Many and Builder
@@ -22,7 +22,7 @@ import preview from './preview';
  */
 export default defineInterface({
 	id: 'list-json-relations',
-	name: 'Relations (JSON)',
+	name: 'Builder (JSON)',
 	description:
 		'Links to items of one or more collections, kept as JSON on the item itself: with fields on each link, picking through another item, and use inside a Repeater',
 	icon: 'link',

@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/directus-extension-json-relations)](https://www.npmjs.com/package/directus-extension-json-relations)
 [![license](https://img.shields.io/npm/l/directus-extension-json-relations)](https://opensource.org/licenses/MIT)
 
-A relational field for [Directus](https://directus.io) without a relation: **Relations (JSON)** links a field to items of one or more collections and keeps the links as a JSON list on the item itself. There is no junction collection and nothing to set up in the data model beyond the field. In the form it does what Many to One, Many to Many and Builder (M2A) do, and three things they cannot: **fields on each link** which are kept in the value, **picking items through another item** (people, picked from a team), and use as a **field of a Repeater**. A display draws the labels in tables.
+A relational field for [Directus](https://directus.io) without a relation: **Builder (JSON)** links a field to items of one or more collections and keeps the links as a JSON list on the item itself. There is no junction collection and nothing to set up in the data model beyond the field. In the form it does what Many to One, Many to Many and Builder (M2A) do, and three things they cannot: **fields on each link** which are kept in the value, **picking items through another item** (a team, then one of its members, then a duty of that member), and use as a **field of a Repeater**. A display draws the labels in tables.
 
 ![An item form with three fields. "Owner" lists a team and three people, two of them marked "from Lantern", with a menu button "Add item" under it. "A single link" holds one person with icons to replace and to remove. "A single link with fields" holds one person with the prefix "Lead:" and a small form under it with a role and a share](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/json-relations/docs/images/form-light.png)
 
@@ -21,8 +21,8 @@ Restart Directus after an install by npm or into a folder, and reload the Data S
 
 ## Quick start
 
-1. In Settings, Data Model, create a field and choose **Relations (JSON)**, in the "Relational" group. The field is of the type JSON.
-2. Under **Collections** tick the collections the field links to.
+1. In Settings, Data Model, create a field and choose **Builder (JSON)**, in the "Relational" group. The field is of the type JSON.
+2. Under **Collections** press **Add Collection** and choose a collection whose items the field links to. Add more the same way.
 3. Save. In an item, **Add item** opens the picker of the collection, or a menu of them.
 
 The field stores what it links to, in the order shown:
@@ -34,56 +34,50 @@ The field stores what it links to, in the order shown:
 ]
 ```
 
-For the table, choose the display **Relations (JSON)** for the field. It is the one the interface recommends.
+For the table, choose the display **Builder (JSON)** for the field. It is the one the interface recommends.
+
+## Collections
+
+![The options of the interface. Under "Collections" a tree of three rows: "Teams", marked "not selectable"; indented under it "Members", which lists People; and indented under that "Duties". Each row has a plus and a cross, and a button "Add Collection" follows. Below, the other options in two columns](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/json-relations/docs/images/options-light.png)
+
+The option **Collections** (`collections`) is a tree, built in the options of the interface:
+
+- **Add Collection** adds a collection at the top. Its items can be linked.
+- The **plus** of a row adds, under it, a field of that collection which lists items: a One to Many, a Many to Many, a Many to Any, or another Builder (JSON) field. Items of such a field are picked in two steps, an item of the collection first and then items which its field lists.
+- A Many to Any field lists items of several collections, and is offered once for each: "Roster → People" and "Roster → Duties" are two rows, each with its own settings.
+- A Builder (JSON) field of that collection is offered the same way, once for each collection whose items can be picked in it. Only a field of the collection itself counts, not one inside its Repeater, and the choices follow the options that field was last saved with.
+- A field has a plus of its own, for the fields of the items it lists, as deep as the fields go: a team, one of its members, a duty of that member.
+- A collection is offered once, and a field once under its row, or once for each collection it lists. The arrows move a row among the rows beside it; the order is the order of the menu to add entries.
+
+A row opens its settings:
+
+| Option | Key | Default | What it does |
+|---|---|---|---|
+| Collection | `collection` | none | The collection, for a row at the top. |
+| Field | `field`, `collection` | none | For a row under another: the field of the row above which lists the items, and the collection of those items. Both are one choice in the form, "Members → People". Without `collection` it is the first collection the field lists, which for a One to Many and a Many to Many is the only one. |
+| Selectable | `selectable` | on | Whether an item can be picked here. Off leaves the row as a step to what is under it: teams which cannot be linked themselves, only their members. |
+| Display Template | `template` | none | The label of an item. Empty uses the display template of its collection, then the primary key. |
+| Filter | `filter` | none | Limits the items which can be picked here. `{{ field }}` is the value of that field in the form the interface is in, as in the filter of the stock Many to One. |
+| Edit Fields | `fields` | none | Extra fields of each entry picked here, kept in the value beside the link. Each has a key, a type, an interface and its options, as a field of a stock Repeater has, and is stored in the same shape. |
+
+The rows under a row are stored in its `children`.
 
 ## Options
-
-The options are in four sections. An option which means what an option of a stock interface means has its key.
-
-### Collections
-
-| Option | Key | Default | What it does |
-|---|---|---|---|
-| Collections | `collections` | none | The collections an entry can link to. Their order is the order of the menu to add entries. Required. |
-| Collection Settings | `collectionSettings` | none | One row for each collection which needs more than the defaults. See below. |
-
-A row of **Collection Settings**:
-
-| Option | Key | Default | What it does |
-|---|---|---|---|
-| Collection | `collection` | none | One of the Collections of the field. |
-| Direct Selection | `direct` | on | Whether items can be picked directly. Off leaves picking through. |
-| Display Template | `template` | none | The label of an item. Empty uses the display template of the collection, then the primary key. |
-| Filter | `filter` | none | Limits the items which can be picked. `{{ field }}` is the value of that field in the form the interface is in, as in the filter of the stock Many to One. |
-| Pick Through | `through` | none | A collection to pick through: an item of it is picked first, then items which belong to it. |
-| Through Field | `throughField` | none | A One to Many, Many to Many or Many to Any field of the through collection which lists the items. |
-| Through Filter | `throughFilter` | none | For what no field lists: a filter on the collection in which `{{ $THROUGH }}` is the key of the item picked through. |
-
-### Items
 
 | Option | Key | Default | What it does |
 |---|---|---|---|
 | Maximum Items | `maxItems` | no limit | The most entries the field takes. With 1 it looks and works like a Many to One. |
+| Items Shown When Read-only | `viewLimit` | -1 | A read-only field has no pagination: it shows this many entries and says how many follow. -1 lists all. |
+| Per Page | `limit` | 15 | How many entries a page of the field shows. |
 | Allow Duplicates | `allowDuplicates` | off | Whether the same entry can be in the field twice. |
 | Selecting Items | `enableSelect` | on | Whether existing items can be picked. |
-| Creating Items | `enableCreate` | off | Whether a new item can be made from the field. It is saved at once: see [Known gaps](#known-gaps). |
 | Sort | `enableSort` | on | Whether entries can be dragged into another order. |
+| Creating Items | `enableCreate` | off | Whether a new item can be made from the field. It is saved at once: see [Known gaps](#known-gaps). |
 | Item link | `enableLink` | off | Gives each entry a link to the page of its item. |
-
-### Display
-
-| Option | Key | Default | What it does |
-|---|---|---|---|
-| Per Page | `limit` | 15 | How many entries a page of the field shows. |
-| Items Shown When Read-only | `viewLimit` | -1 | A read-only field has no pagination: it shows this many entries and says how many follow. -1 lists all. |
 | Prefix | `prefix` | none | Shown before each item, made of the entry itself: `{{ fields.role }}` is the value of the extra field `role`. |
 | Add Button Label | `addLabel` | "Add item" | What the button to add entries says. |
 
-### Extra Fields
-
-| Option | Key | Default | What it does |
-|---|---|---|---|
-| Edit Fields | `fields` | none | Fields of each entry, kept in the value beside the link. Each has a key, a type, an interface and its options, as a field of a stock Repeater has, and is stored in the same shape. |
+An option which means what an option of a stock interface means has its key.
 
 ## Recipes
 
@@ -95,17 +89,83 @@ One field for what would otherwise take a Many to One and two junctions. People 
 
 ```json
 {
-    "collections": ["teams", "people"],
-    "collectionSettings": [{ "collection": "people", "through": "teams", "throughField": "members" }]
+    "collections": [
+        { "collection": "teams", "children": [{ "field": "members", "collection": "people" }] },
+        { "collection": "people" }
+    ]
 }
 ```
 
-The menu to add entries then has "Teams", "People" and "People from Teams". An entry which was picked through a team remembers it, and shows it: "Ada Lindqvist · from Harbour".
+The menu to add entries then has "Teams", "Teams › Members" and "People". An entry which was picked through a team remembers it, and shows it: "Ada Lindqvist · from Harbour".
+
+### Only the members of a team
+
+```json
+{ "collections": [{ "collection": "teams", "selectable": false, "children": [{ "field": "members", "collection": "people" }] }] }
+```
+
+A team is picked first, and then people among its members. The team is only the step to them: it cannot be linked itself.
+
+### Three levels
+
+```json
+{
+    "collections": [
+        {
+            "collection": "teams",
+            "selectable": false,
+            "children": [
+                { "field": "members", "collection": "people", "children": [{ "field": "duties", "collection": "duties" }] }
+            ]
+        }
+    ]
+}
+```
+
+A team, one of its members, then duties of that member. A member can be linked as well as a duty; with `"selectable": false` on `members` only a duty could.
+
+### Through a Many to Any field
+
+```json
+{
+    "collections": [
+        {
+            "collection": "teams",
+            "selectable": false,
+            "children": [
+                { "field": "roster", "collection": "people", "template": "{{ name }} ({{ job }})" },
+                { "field": "roster", "collection": "duties" }
+            ]
+        }
+    ]
+}
+```
+
+The roster of a team is a Many to Any field of people and duties. Each of the two is a row of its own, and the menu to add entries has "Teams › Roster (People)" and "Teams › Roster (Duties)". Leave one out and only the other can be picked.
+
+### Through another Builder (JSON) field
+
+```json
+{
+    "collections": [
+        {
+            "collection": "teams",
+            "selectable": false,
+            "children": [
+                { "field": "contacts", "collection": "people", "template": "{{ name }} ({{ job }})" },
+                { "field": "contacts", "collection": "duties" }
+            ]
+        }
+    ]
+}
+```
+
+A team keeps its contacts in a Builder (JSON) field of its own, which links to people and duties. That field is picked through like a relation: a team first, then the people it links to, or the duties. A link of the team to an item which is gone is not offered.
 
 ### A single link
 
 ```json
-{ "collections": ["people"], "maxItems": 1 }
+{ "collections": [{ "collection": "people" }], "maxItems": 1 }
 ```
 
 One item, with an icon to replace it and one to remove it. The value is still a list, with one entry.
@@ -114,30 +174,31 @@ One item, with an icon to replace it and one to remove it. The value is still a 
 
 ```json
 {
-    "collections": ["people"],
-    "prefix": "{{ fields.role }}:",
-    "fields": [{ "field": "role", "name": "role", "type": "string", "meta": { "field": "role", "type": "string", "interface": "input" } }]
+    "collections": [
+        {
+            "collection": "people",
+            "fields": [{ "field": "role", "name": "role", "type": "string", "meta": { "field": "role", "type": "string", "interface": "input" } }]
+        }
+    ],
+    "prefix": "{{ fields.role }}:"
 }
 ```
 
-Each entry gets an icon which opens its fields in a drawer. The value keeps them beside the link, `{ "collection": "people", "item": "17", "fields": { "role": "Backup" } }`, and the prefix shows the role before the name.
+Each entry gets an icon which opens its fields in a drawer. The value keeps them beside the link, `{ "collection": "people", "item": "17", "fields": { "role": "Backup" } }`, and the prefix shows the role before the name. The fields belong to the row they are set on: a team which is linked can have other fields than a member of a team.
 
 ### A link in each row of a Repeater
 
-In the Edit Fields of a stock Repeater, add a field of the type JSON and choose **Relations (JSON)** as its interface: it is offered there because it is not a relational interface. With a maximum of 1, the fields of the one link are shown under it, so a row needs no drawer inside its drawer.
+In the Edit Fields of a stock Repeater, add a field of the type JSON and choose **Builder (JSON)** as its interface: it is offered there because it is not a relational interface. With a maximum of 1, the fields of the one link are shown under it, so a row needs no drawer inside its drawer.
 
 ## Picking through
 
-**Pick Through** names the collection which is picked first. What belongs to the item which was picked is said in one of two ways, or both:
+A row under another in Collections is picked in steps, a drawer for each: an item of the collection, then an item of its field, and so on down to the row which was chosen in the menu. The last step takes any number of items; the steps before it take one.
 
-- **Through Field** is a relational field of that collection which lists the items: a One to Many, a Many to Many or a Many to Any. The picker then offers the items the field lists.
-- **Through Filter** is a filter on the collection of the entries, in which `{{ $THROUGH }}` stands for the key of the item which was picked. `{ "team": { "_eq": "{{ $THROUGH }}" } }` offers the people whose team it is.
-
-The entry stores the item it was picked through as `via`. It is a part of what the entry is: the same person picked through two teams is two entries, and both can be in a field which does not allow duplicates.
+The entry stores the way it was picked as `via`: each item on the way, with the field of it which lists the next. It is a part of what the entry is: the same person picked through two teams is two entries, and both can be in a field which does not allow duplicates. The field shows the way after the item, "Open the quay · from Harbour › Ada Lindqvist".
 
 ## The display
 
-**Relations (JSON)** as a display draws the labels of the first entries as chips, and "+2 more" for the rest. It uses the templates and the prefix of the field's interface, so they are set once.
+**Builder (JSON)** as a display draws the labels of the first entries as chips, and "+2 more" for the rest. It uses the templates and the prefix of the field's interface, so they are set once.
 
 | Option | Key | Default | What it does |
 |---|---|---|---|
@@ -154,7 +215,7 @@ A table asks for the items behind its labels together: one request for each coll
 - **Reordering.** Drag the handle of an entry. With the keyboard, focus the handle and press the up or down arrow.
 - **Opening.** A click on an entry opens its item in a drawer. In a read-only field the drawer cannot be edited, and the entries still open.
 - **Removing.** The cross at the end of an entry takes the link away, never the item.
-- **What cannot be loaded.** An entry whose item was deleted, or which this user may not read, shows its key and "unavailable". An entry of a collection which the field no longer allows is marked with a warning. Both stay until someone removes them.
+- **What cannot be loaded.** An entry whose item was deleted, or which this user may not read, shows its key and "unavailable". An entry which the options of the field no longer have a row for is marked with a warning. Both stay until someone removes them.
 
 ## Themes
 
@@ -164,18 +225,17 @@ Everything is drawn with the stock components of Directus and the tokens of its 
 
 ## What the field stores
 
-A list of entries, or `null` for a field which links to nothing. Each entry has `collection` and `item`, the primary key as text; optionally `via`, the item it was picked through; and optionally `fields`, the values of its extra fields. The order of the list is the order of the entries. The full reference, with the rules for reading and writing it from outside, is [docs/format.md](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-relations/docs/format.md).
+A list of entries, or `null` for a field which links to nothing. Each entry has `collection` and `item`, the primary key as text; optionally `via`, the items it was picked through, each with the field which lists the next; and optionally `fields`, the values of its extra fields. The order of the list is the order of the entries. The full reference, with the rules for reading and writing it from outside, is [docs/format.md](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-relations/docs/format.md).
 
 ## Known gaps
 
 There is no relation behind the field, and these follow from it. [docs/design.md](https://github.com/dkrutsko/directus-extensions/blob/main/packages/json-relations/docs/design.md) has the reasons.
 
 - **No referential integrity.** Deleting a linked item leaves its entry behind. The field shows it as unavailable.
-- **Nothing on the server enforces the options.** Maximum Items, the allowed collections, required extra fields and that the items exist are checked in the form only. A write through the API skips all of it.
+- **Nothing on the server enforces the options.** Maximum Items, the collections and fields which can be picked, required extra fields and that the items exist are checked in the form only. A write through the API skips all of it.
 - **Linked items are saved at once.** An item which is made or changed from the field is saved when its drawer is confirmed, not with the item the field is on, and cancelling that does not undo it. The drawer says so, and Creating Items is off by default.
 - **No querying through the field.** The API cannot expand the links (`fields=owner.name`), filter by them or follow them back. A text search with `_contains` is the closest.
 - **Permissions are those of the linked collections.** A user who may not read one sees the keys of its entries.
-- **One collection to pick through for each collection.** People can be picked through teams, but not also through projects.
 
 ## Compatibility
 
@@ -193,7 +253,7 @@ npm run build
 npm run validate
 ```
 
-`npm run sandbox` in the repository root starts a Directus with a demo of this extension under **Demos, Relations (JSON)**: teams, people, and a field for each set-up above.
+`npm run sandbox` in the repository root starts a Directus with a demo of this extension under **Demos, Builder (JSON)**: teams, people, duties, and a field for each set-up above.
 
 ## License
 

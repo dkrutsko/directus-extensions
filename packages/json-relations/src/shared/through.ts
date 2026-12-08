@@ -1,9 +1,15 @@
-// Picking through: how to read, from the item which was picked through, the keys of the items which belong to it.
-// No Vue, no DOM and no Directus: the unit tests run this file in Node.
+// The fields of a collection which list items: what can be nested under a collection in the options, and how to read,
+// from an item which was picked, the keys of the items one of its fields lists. No Vue, no DOM and no Directus: the
+// unit tests run this file in Node.
 //
-// Through Field names a relational field of the through collection which lists the items: a One to Many, a Many to
-// Many or a Many to Any. The relations of Directus say which it is, and with that, which fields to ask the API for and
-// where the keys are in its answer. They are public: `GET /relations` returns them in this shape.
+// The relations of Directus say which fields these are, and so do the fields themselves for one kind which has no
+// relation: a Builder (JSON) field, which names the items it lists in its own value. Both are public: `GET /relations`
+// and `GET /fields` return them in these shapes.
+
+import { listOf, readEntry } from './value';
+
+/** The id of the interface of this package, as `src/interface.ts` defines it: what makes a field a Builder (JSON) field. */
+export const BUILDER = 'list-json-relations';
 
 /** A relation, as far as it is read here. */
 export interface Relation {
@@ -18,15 +24,160 @@ export interface Relation {
 	} | null;
 }
 
-/** How to get the keys of the items which belong to one item of the through collection. */
-export interface ThroughPlan {
-	/** The fields to ask for, on the item which was picked through. */
-	fields: string[];
-	/** The keys, out of that item as the API returned it. */
-	keys(item: unknown): string[];
+/** A field, as far as it is read here. */
+export interface Field {
+	collection: string;
+	field: string;
+	meta?: {
+		interface?: string | null;
+		options?: unknown;
+	} | null;
+}
+
+/** What says which fields list items: every relation and every field of the project, or at least those of the collections asked about. */
+export interface Schema {
+	relations: readonly Relation[];
+	fields: readonly Field[];
+}
+
+/**
+ * A field of a collection, and one collection whose items it lists. A One to Many and a Many to Many list items of one
+ * collection. A Many to Any and a Builder (JSON) field list items of several, and are here once for each of them.
+ */
+export interface ListField {
+	/** The key of the field. */
+	field: string;
+	/** The collection of the items it lists. */
+	collection: string;
+	/** The field of the junction which points to those items. `null` for a One to Many, which has no junction. */
+	junction: string | null;
+	/** The field of the junction which names the collection of each row, for a Many to Any. `null` for the others. */
+	collectionField: string | null;
+	/** Whether the items are named in the value of the field itself, as a Builder (JSON) field does: there is no relation to ask. */
+	json: boolean;
+	/** Whether the field lists items of other collections too: its name alone does not say which items are meant. */
+	several: boolean;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * What the relation at the other end of `back` lists.
+ *
+ * - **One to Many:** the items of another collection point back to this one. The field lists them.
+ * - **Many to Many:** the field lists the rows of a junction, each of which points to one item of another collection.
+ * - **Many to Any:** the rows of the junction each name a collection and an item of it. The field lists items of every
+ *   collection it allows, so it is returned once for each: a place in the options is of one collection.
+ */
+function listed(relations: readonly Relation[], back: Relation): ListField[] {
+	const field = back.meta?.one_field;
+	if (!field) return [];
+
+	const junction = back.meta?.junction_field;
+	if (!junction) return [{ field, collection: back.collection, junction: null, collectionField: null, json: false, several: false }];
+
+	const onward = relations.find((relation) => relation.collection === back.collection && relation.field === junction);
+	if (!onward) return [];
+
+	const collectionField = onward.meta?.one_collection_field;
+
+	if (collectionField) {
+		const allowed = onward.meta?.one_allowed_collections;
+		const collections = [...new Set(Array.isArray(allowed) ? allowed.filter((name) => typeof name === 'string' && name !== '') : [])];
+
+		return collections.map((collection) => ({ field, collection, junction, collectionField, json: false, several: collections.length > 1 }));
+	}
+
+	return onward.related_collection ? [{ field, collection: onward.related_collection, junction, collectionField: null, json: false, several: false }] : [];
+}
+
+/**
+ * The collections whose items can be picked in a Builder (JSON) field, in the order of its Collections option: that of
+ * every place where an item can be picked, each once. The rows are read as they are stored (`options.ts` describes
+ * them), and not as places: what a field of this kind lists must not hang on what another one lists, or two which nest
+ * through each other would never be read to the end. So a row under another counts by the `collection` it names, which
+ * the options form always stores, and one without it does not count.
+ */
+export function collectionsIn(options: unknown): string[] {
+	const collections = new Set<string>();
+
+	const read = (rows: unknown, top: boolean) => {
+		if (!Array.isArray(rows)) return;
+
+		for (const row of rows) {
+			const collection = top && typeof row === 'string' ? row : isObject(row) ? row['collection'] : null;
+			const selectable = !isObject(row) || row['selectable'] !== false;
+
+			if (selectable && typeof collection === 'string' && collection.trim() !== '') collections.add(collection);
+			if (isObject(row)) read(row['children'], false);
+		}
+	};
+
+	read(isObject(options) ? options['collections'] : null, true);
+	return [...collections];
+}
+
+/**
+ * Every field of a collection which lists items: the relational ones in the order of the relations, then the Builder
+ * (JSON) fields in the order of the fields. A Many to Any and a Builder (JSON) field are there once for each collection
+ * they list.
+ */
+export function listFields(schema: Schema, collection: string): ListField[] {
+	const fields: ListField[] = [];
+
+	const add = (field: ListField) => {
+		if (!fields.some((known) => known.field === field.field && known.collection === field.collection)) fields.push(field);
+	};
+
+	for (const relation of schema.relations) {
+		if (relation.related_collection === collection) listed(schema.relations, relation).forEach(add);
+	}
+
+	for (const field of schema.fields) {
+		if (field.collection !== collection || field.meta?.interface !== BUILDER) continue;
+		// A relation names the field already: whatever its interface says, it is the relation which is asked.
+		if (fields.some((known) => known.field === field.field && !known.json)) continue;
+
+		const collections = collectionsIn(field.meta.options);
+
+		for (const target of collections) {
+			add({ field: field.field, collection: target, junction: null, collectionField: null, json: true, several: collections.length > 1 });
+		}
+	}
+
+	return fields;
+}
+
+/**
+ * One field of a collection, when it lists items, for one collection of them. Without `target` it is the first
+ * collection the field lists, which for a One to Many and a Many to Many is the only one.
+ */
+export function listField(schema: Schema, collection: string, field: string, target?: string | null): ListField | null {
+	return listFields(schema, collection).find((known) => known.field === field && (target == null || known.collection === target)) ?? null;
+}
+
+/**
+ * What to ask for, on the item whose field it is, to get the keys of what the field lists: the fields, and what goes
+ * into `deep` so that every row comes back, and of a Many to Any only the rows of the one collection. A Builder (JSON)
+ * field is asked for its value, which has no rows to page.
+ */
+export function fieldsToAsk(list: ListField, targetKey: string): string[] {
+	if (list.json) return [list.field];
+	if (list.junction === null) return [`${list.field}.${targetKey}`];
+	if (list.collectionField === null) return [`${list.field}.${list.junction}`];
+
+	return [`${list.field}.${list.collectionField}`, `${list.field}.${list.junction}`];
+}
+
+export function deepToAsk(list: ListField): Record<string, Record<string, unknown>> {
+	if (list.json) return {};
+
+	const rows: Record<string, unknown> = { _limit: -1 };
+
+	if (list.collectionField !== null) rows['_filter'] = { [list.collectionField]: { _eq: list.collection } };
+
+	return { [list.field]: rows };
+}
 
 /** A primary key as the value stores it, or `null` for what is none. The API hands a related item over as its key or as an object. */
 function keyOf(value: unknown, primaryKey: string): string | null {
@@ -37,59 +188,28 @@ function keyOf(value: unknown, primaryKey: string): string | null {
 	return null;
 }
 
-const rowsOf = (item: unknown, field: string): unknown[] => (isObject(item) && Array.isArray(item[field]) ? item[field] : []);
-
-const unique = (keys: (string | null)[]): string[] => [...new Set(keys.filter((key): key is string => key !== null))];
-
 /**
- * The plan for one Through Field, or `null` when the field is not a relation which lists items of the target.
- *
- * - **One to Many:** the items of the target point back to the through item. The field lists them.
- * - **Many to Many:** the field lists the rows of a junction, each of which points to one item of the target.
- * - **Many to Any:** the same, and each row also names the collection its item is of. Only the rows of the target count.
- *
- * `relations` is every relation of the project, or at least those of the through collection and of its junctions.
+ * The keys of the items a field lists, out of the item as the API returned it for `fieldsToAsk`. Each once. Of a Many
+ * to Any, only the rows of the one collection count, whatever came back. Of a Builder (JSON) field it is the entries
+ * of that collection which the field itself can read, however each was picked.
  */
-export function throughPlan(relations: readonly Relation[], through: string, field: string, target: string, targetKey: string): ThroughPlan | null {
-	// The relation which the field is the other end of: its many side points to the through collection.
-	const back = relations.find((relation) => relation.related_collection === through && relation.meta?.one_field === field);
-	if (!back) return null;
+export function keysOf(list: ListField, item: unknown, targetKey: string): string[] {
+	if (list.json) {
+		const entries = listOf(isObject(item) ? item[list.field] : null).map(readEntry);
 
-	const junctionField = back.meta?.junction_field;
-
-	if (!junctionField) {
-		if (back.collection !== target) return null;
-
-		return {
-			fields: [`${field}.${targetKey}`],
-			keys: (item) => unique(rowsOf(item, field).map((row) => keyOf(row, targetKey))),
-		};
+		return [...new Set(entries.flatMap((entry) => (entry !== null && entry.collection === list.collection ? [entry.item] : [])))];
 	}
 
-	const onward = relations.find((relation) => relation.collection === back.collection && relation.field === junctionField);
-	if (!onward) return null;
+	const rows: unknown[] = isObject(item) && Array.isArray(item[list.field]) ? (item[list.field] as unknown[]) : [];
+	const { junction, collectionField } = list;
 
-	const collectionField = onward.meta?.one_collection_field;
+	const keys = rows.map((row) => {
+		if (junction === null) return keyOf(row, targetKey);
+		if (!isObject(row)) return null;
+		if (collectionField !== null && row[collectionField] !== list.collection) return null;
 
-	if (collectionField) {
-		const allowed = onward.meta?.one_allowed_collections;
-		if (Array.isArray(allowed) && !allowed.includes(target)) return null;
+		return keyOf(row[junction], targetKey);
+	});
 
-		return {
-			fields: [`${field}.${collectionField}`, `${field}.${junctionField}`],
-			keys: (item) =>
-				unique(
-					rowsOf(item, field)
-						.filter((row) => isObject(row) && row[collectionField] === target)
-						.map((row) => keyOf((row as Record<string, unknown>)[junctionField], targetKey)),
-				),
-		};
-	}
-
-	if (onward.related_collection !== target) return null;
-
-	return {
-		fields: [`${field}.${junctionField}`],
-		keys: (item) => unique(rowsOf(item, field).map((row) => (isObject(row) ? keyOf(row[junctionField], targetKey) : null))),
-	};
+	return [...new Set(keys.filter((key): key is string => key !== null))];
 }

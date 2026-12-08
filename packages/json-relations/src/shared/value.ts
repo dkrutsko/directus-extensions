@@ -1,10 +1,10 @@
-// The stored value of a Relations (JSON) field, and every change the interface makes to it. No Vue, no DOM and no
+// The stored value of a Builder (JSON) field, and every change the interface makes to it. No Vue, no DOM and no
 // Directus here, so the unit tests run this file in Node, and a hook can use it one day. `docs/format.md` describes the
 // format for those who read it from outside.
 //
 // The value is kept as the list of what was stored, entry by entry and untouched. Every change copies the list and
 // touches only the entry it is about, so the two promises of the format hold by construction: a key this version does
-// not know stays where it is, and an entry which cannot be read, or whose collection is no longer allowed, is never
+// not know stays where it is, and an entry which cannot be read, or which the options no longer allow, is never
 // dropped on the way.
 
 /** One item of one collection. The key is always text, whatever its type in the database. */
@@ -13,18 +13,23 @@ export interface Link {
 	item: string;
 }
 
+/** One step of the way to an entry: an item which was picked, and the field of it which lists what was picked next. */
+export interface Step extends Link {
+	field: string;
+}
+
 /** One entry of the value, as far as this version reads it. */
 export interface Entry extends Link {
-	/** The item the entry was picked through. One level only. */
-	via?: Link;
+	/** The way the entry was picked, from the first item to the one which lists the entry. Left out for a direct pick. */
+	via?: Step[];
 	/** The values of the extra fields. */
 	fields?: Record<string, unknown>;
 }
 
 /** What limits a value: the part of the options which `add` and `check` need. */
 export interface Limits {
-	/** The collections an entry may point to. */
-	collections: readonly string[];
+	/** Whether the options have a place for an entry: its collection, and the way it was picked. */
+	allowed(entry: Entry): boolean;
 	/** The most entries a value may hold, or `null` for no limit. */
 	maxItems: number | null;
 	allowDuplicates: boolean;
@@ -72,21 +77,33 @@ export function readLink(raw: unknown): Link | null {
 	return null;
 }
 
+/** A step, when `raw` is one: a link, and the name of a field. */
+export function readStep(raw: unknown): Step | null {
+	const link = readLink(raw);
+	if (link === null || !isObject(raw)) return null;
+
+	const { field } = raw;
+	return typeof field === 'string' && field !== '' ? { ...link, field } : null;
+}
+
 /**
- * An entry, when `raw` is one, or `null` for what cannot be read. A `via` which is there and is not a link makes the
- * whole entry unreadable: it is a part of what the entry is, and guessing would turn it into another entry. `fields`
- * which is not an object is left out, as if it held nothing.
+ * An entry, when `raw` is one, or `null` for what cannot be read. A `via` which is there and is not a list of steps
+ * makes the whole entry unreadable: it is a part of what the entry is, and guessing would turn it into another entry.
+ * An empty `via` is none. `fields` which is not an object is left out, as if it held nothing.
  */
 export function readEntry(raw: unknown): Entry | null {
 	const link = readLink(raw);
 	if (link === null || !isObject(raw)) return null;
 
 	const entry: Entry = link;
+	const via = raw['via'];
 
-	if (raw['via'] !== undefined && raw['via'] !== null) {
-		const via = readLink(raw['via']);
-		if (via === null) return null;
-		entry.via = via;
+	if (via !== undefined && via !== null) {
+		if (!Array.isArray(via)) return null;
+
+		const steps = via.map(readStep);
+		if (steps.some((step) => step === null)) return null;
+		if (steps.length > 0) entry.via = steps as Step[];
 	}
 
 	if (isObject(raw['fields'])) entry.fields = raw['fields'];
@@ -94,15 +111,26 @@ export function readEntry(raw: unknown): Entry | null {
 	return entry;
 }
 
-/** What makes two entries the same one: the collection, the item, and the item it was picked through. */
+/** Whether two ways are the same one: the same items through the same fields, in the same order. */
+export function sameWay(first: readonly Step[] | undefined, second: readonly Step[] | undefined): boolean {
+	const one = first ?? [];
+	const other = second ?? [];
+
+	return (
+		one.length === other.length &&
+		one.every((step, index) => step.collection === other[index]!.collection && step.item === other[index]!.item && step.field === other[index]!.field)
+	);
+}
+
+/** What makes two entries the same one: the collection, the item, and the way it was picked. */
 export function identity(entry: Entry): string {
-	return JSON.stringify([entry.collection, entry.item, entry.via?.collection ?? null, entry.via?.item ?? null]);
+	return JSON.stringify([entry.collection, entry.item, ...(entry.via ?? []).map((step) => [step.collection, step.item, step.field])]);
 }
 
 /** An entry as the field writes a new one: the link, then `via` where it has one. Nothing else is written unasked. */
 export function written(entry: Entry): Record<string, unknown> {
 	const raw: Record<string, unknown> = { collection: entry.collection, item: entry.item };
-	if (entry.via) raw['via'] = { collection: entry.via.collection, item: entry.via.item };
+	if (entry.via && entry.via.length > 0) raw['via'] = entry.via.map(({ collection, item, field }) => ({ collection, item, field }));
 	if (entry.fields && Object.keys(entry.fields).length > 0) raw['fields'] = entry.fields;
 	return raw;
 }
@@ -211,10 +239,10 @@ export function setFields(list: readonly unknown[], index: number, changes: Reco
 
 /** What can be wrong with a value. */
 export type Problem =
-	/** The entry is not an object with a collection and an item, or its `via` is not a link. */
+	/** The entry is not an object with a collection and an item, or its `via` is not a list of steps. */
 	| { index: number; code: 'shape' }
-	/** The entry points to a collection which the options do not allow. */
-	| { index: number; code: 'collection'; collection: string }
+	/** The options have no place for the entry: its collection, or the way it was picked, is not one of theirs. */
+	| { index: number; code: 'unlisted' }
 	/** The entry is the same one as an earlier entry, and duplicates are not allowed. */
 	| { index: number; code: 'duplicate'; of: number }
 	/** The entry is one more than the maximum. */
@@ -234,7 +262,7 @@ export function check(value: unknown, limits: Limits): Problem[] {
 		if (entry === null) {
 			problems.push({ index, code: 'shape' });
 		} else {
-			if (!limits.collections.includes(entry.collection)) problems.push({ index, code: 'collection', collection: entry.collection });
+			if (!limits.allowed(entry)) problems.push({ index, code: 'unlisted' });
 
 			const id = identity(entry);
 			const first = seen.get(id);
@@ -250,9 +278,9 @@ export function check(value: unknown, limits: Limits): Problem[] {
 }
 
 /**
- * A value as this version writes it: `null` for an empty one, every key as text, and no empty `fields`. What cannot be
- * read is left as it is, and so is every key this version does not know. It takes nothing away: what `check` reports
- * is still there afterwards.
+ * A value as this version writes it: `null` for an empty one, every key as text, and no empty `via` or `fields`. What
+ * cannot be read is left as it is, and so is every key this version does not know. It takes nothing away: what `check`
+ * reports is still there afterwards.
  */
 export function normalize(value: unknown): unknown[] | null {
 	const list = listOf(value).map((raw) => {
@@ -260,7 +288,8 @@ export function normalize(value: unknown): unknown[] | null {
 
 		const next: Record<string, unknown> = { ...raw, item: String(raw['item']) };
 
-		if (isObject(raw['via'])) next['via'] = { ...raw['via'], item: String(raw['via']['item']) };
+		if (Array.isArray(raw['via']) && raw['via'].length > 0)
+			next['via'] = raw['via'].map((step: Record<string, unknown>) => ({ ...step, item: String(step['item']) }));
 		else delete next['via'];
 
 		if (isObject(raw['fields']) && Object.keys(raw['fields']).length === 0) delete next['fields'];

@@ -1,12 +1,9 @@
 // The filters which the pickers get: what an option holds, with its placeholders filled in, and what keeps out the
 // items the field already has. No Vue, no DOM and no Directus: the unit tests run this file in Node.
 
-import { type Entry, readEntry } from './value';
+import { readEntry, sameWay, type Step } from './value';
 
 export type Filter = Record<string, unknown>;
-
-/** What stands in a Through Filter for the key of the item which was picked through. */
-export const THROUGH = '$THROUGH';
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -28,26 +25,20 @@ const PART = /{{\s*([^{}\s]+)\s*}}/g;
 /**
  * A filter with its placeholders filled in. `{{ key }}` is the value of that field in the form the interface sits in,
  * as in the filter of the stock Many to One (app/src/interfaces/select-dropdown-m2o/select-dropdown-m2o.vue:56-68 in
- * Directus 11.17.4), and `{{ $THROUGH }}` is `through`, the key of the item which was picked through.
+ * Directus 11.17.4). The stock filter input takes such a placeholder on a field of any type
+ * (app/src/interfaces/_system/system-filter/input-component.vue:85-99).
  *
  * A placeholder which is all of a value is replaced by the value itself, a number as a number, so `_eq` on a number
  * compares numbers. One inside a longer text is written into it. A field without a value gives `null`, which the API
  * reads as "is empty" under `_eq`, and not the text "undefined".
- *
- * The placeholder has braces and not the bare `$THROUGH` because the stock filter input, on a field which is a number
- * or a UUID, only takes a value which is one, a variable of its own list or a `{{ ... }}`
- * (app/src/interfaces/_system/system-filter/input-component.vue:85-99, packages/utils/shared/is-dynamic-variable.ts:1).
- * The bare word is read too, for a filter written by hand.
  */
-export function fill<T>(filter: T, values: Record<string, unknown>, through?: string | null): T {
-	const valueOf = (path: string): unknown => (path === THROUGH ? (through ?? null) : (lookup(values, path) ?? null));
+export function fill<T>(filter: T, values: Record<string, unknown>): T {
+	const valueOf = (path: string): unknown => lookup(values, path) ?? null;
 
 	const walk = (node: unknown): unknown => {
 		if (Array.isArray(node)) return node.map(walk);
 		if (isObject(node)) return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, walk(value)]));
 		if (typeof node !== 'string') return node;
-
-		if (node === THROUGH) return through ?? null;
 
 		const whole = WHOLE.exec(node);
 		if (whole) return valueOf(whole[1]!);
@@ -77,20 +68,17 @@ export function keyFilter(primaryKey: string, keys: readonly string[], keep: boo
 }
 
 /**
- * The keys which the field already holds of one collection, picked the same way: directly, or through the same item.
- * The picker leaves them out, as the stock Builder leaves out what it holds
- * (app/src/interfaces/list-m2a/list-m2a.vue:285-330). The same item picked through another item is another entry, and
- * stays on offer.
+ * The keys which the field already holds of one collection, picked the same way: directly, or through the same items
+ * and fields. The picker leaves them out, as the stock Builder leaves out what it holds
+ * (app/src/interfaces/list-m2a/list-m2a.vue:285-330). The same item picked another way is another entry, and stays on
+ * offer.
  */
-export function held(list: readonly unknown[], collection: string, via: Entry['via'] | null): string[] {
+export function held(list: readonly unknown[], collection: string, via: readonly Step[]): string[] {
 	const keys = new Set<string>();
 
 	for (const raw of list) {
 		const entry = readEntry(raw);
-		if (entry === null || entry.collection !== collection) continue;
-
-		const same = via ? entry.via?.collection === via.collection && entry.via.item === via.item : entry.via === undefined;
-		if (same) keys.add(entry.item);
+		if (entry && entry.collection === collection && sameWay(entry.via, via)) keys.add(entry.item);
 	}
 
 	return [...keys];

@@ -3,10 +3,12 @@
 // it decides is in `src/shared`, where the unit tests reach it.
 
 import { useApi, useExtensions, useStores } from '@directus/extensions-sdk';
+import { computed, type ComputedRef } from 'vue';
 import { fieldsOf, templateOf } from '../shared/labels';
 import { createLoader, type Item, type Loader } from '../shared/loader';
-import type { Options } from '../shared/options';
+import { type Options, readOptions, titleOf } from '../shared/options';
 import { endpointOf } from '../shared/system';
+import type { Field, Relation, Schema } from '../shared/through';
 
 /**
  * One loader for the whole Data Studio. The interface and the display are entries of one bundle, so they share this
@@ -25,8 +27,14 @@ export interface Items {
 	/** What the app calls a collection, and its icon. */
 	nameOf(collection: string): string;
 	iconOf(collection: string): string;
-	/** The template the items of a collection are drawn with in a field with these options. */
-	templateFor(collection: string, options: Options): string;
+	/** What the app calls a field of a collection. */
+	fieldName(collection: string, field: string): string;
+	/** Every relation and every field of the project: what says which fields list items. */
+	schema(): Schema;
+	/** The options of a field, from what is stored for it. Computed: it follows the stored options, the relations and the fields. */
+	optionsOf(stored: () => unknown): ComputedRef<Options>;
+	/** The template an item of a collection is drawn with: that of its place, or what the collection falls back to. */
+	templateFor(collection: string, own: string | null | undefined): string;
 	/** The fields to ask the API for so that the template can be drawn. */
 	fieldsFor(collection: string, template: string): string[];
 }
@@ -34,9 +42,12 @@ export interface Items {
 /** Call in `setup`: the stores and the API of the app are injected. */
 export function useItemSource(): Items {
 	const api = useApi();
-	const { useCollectionsStore, useFieldsStore } = useStores();
+	const { useCollectionsStore, useFieldsStore, useRelationsStore } = useStores();
 	const collectionsStore = useCollectionsStore();
 	const fieldsStore = useFieldsStore();
+	const relationsStore = useRelationsStore();
+
+	const schema = (): Schema => ({ relations: relationsStore.relations as Relation[], fields: fieldsStore.fields as Field[] });
 	const { displays } = useExtensions();
 
 	const primaryKeyOf = (collection: string): string => fieldsStore.getPrimaryKeyFieldForCollection(collection)?.field ?? 'id';
@@ -93,12 +104,10 @@ export function useItemSource(): Items {
 		exists: (collection) => collectionsStore.getCollection(collection) !== null,
 		nameOf: (collection) => collectionsStore.getCollection(collection)?.name ?? collection,
 		iconOf: (collection) => collectionsStore.getCollection(collection)?.icon ?? 'box',
-		templateFor: (collection, options) =>
-			templateOf(
-				options.settings.get(collection)?.template,
-				collectionsStore.getCollection(collection)?.meta?.display_template,
-				primaryKeyOf(collection),
-			),
+		fieldName: (collection, field) => fieldsStore.getField(collection, field)?.name ?? titleOf(field),
+		schema,
+		optionsOf: (stored) => computed(() => readOptions(stored(), schema())),
+		templateFor: (collection, own) => templateOf(own, collectionsStore.getCollection(collection)?.meta?.display_template, primaryKeyOf(collection)),
 		fieldsFor,
 	};
 }

@@ -1,8 +1,28 @@
 import { describe, expect, test } from 'vitest';
-import { add, check, identity, listOf, move, normalize, readEntry, readLink, removeAt, replaceAt, setFields, valueOf, written } from '../src/shared/value';
+import {
+	add,
+	check,
+	type Entry,
+	identity,
+	listOf,
+	move,
+	normalize,
+	readEntry,
+	readLink,
+	readStep,
+	removeAt,
+	replaceAt,
+	sameWay,
+	setFields,
+	valueOf,
+	written,
+} from '../src/shared/value';
 
 const TEAM = { collection: 'teams', item: '3f0c9a52-6b1e-4c7d-9a0e-2d5f8b1c4e77' };
-const LIMITS = { collections: ['teams', 'people'], maxItems: null, allowDuplicates: false };
+const LIMITS = { allowed: (entry: Entry) => ['teams', 'people'].includes(entry.collection), maxItems: null, allowDuplicates: false };
+
+/** A step of a way: an item of the teams, through its field `members`. */
+const through = (item: string, field = 'members') => ({ collection: 'teams', item, field });
 
 describe('the empty value', () => {
 	test('null, nothing and an empty list all read as no entries', () => {
@@ -44,11 +64,23 @@ describe('reading a value', () => {
 
 	test('a key which arrives as a number is read as its text', () => {
 		expect(readLink({ collection: 'people', item: 42 })).toEqual({ collection: 'people', item: '42' });
-		expect(readEntry({ collection: 'people', item: 17, via: { collection: 'teams', item: 3 } })).toEqual({
+		expect(readEntry({ collection: 'people', item: 17, via: [{ collection: 'teams', item: 3, field: 'members' }] })).toEqual({
 			collection: 'people',
 			item: '17',
-			via: { collection: 'teams', item: '3' },
+			via: [{ collection: 'teams', item: '3', field: 'members' }],
 		});
+	});
+
+	test('the way of an entry is read step by step, from the first item', () => {
+		const way = [through('1'), { collection: 'people', item: '4', field: 'duties' }];
+		expect(readEntry({ collection: 'duties', item: '9', via: way })?.via).toEqual(way);
+	});
+
+	test('a step is a link and the name of a field', () => {
+		expect(readStep({ collection: 'teams', item: '1', field: 'members' })).toEqual(through('1'));
+		expect(readStep({ collection: 'teams', item: '1' })).toBeNull();
+		expect(readStep({ collection: 'teams', item: '1', field: '' })).toBeNull();
+		expect(readStep({ collection: 'teams', field: 'members' })).toBeNull();
 	});
 
 	test.each([
@@ -66,13 +98,16 @@ describe('reading a value', () => {
 		expect(readEntry(raw)).toBeNull();
 	});
 
-	test('a via which is there and is not a link makes the entry unreadable', () => {
+	test('a via which is there and is not a list of steps makes the entry unreadable', () => {
 		expect(readEntry({ collection: 'people', item: '4', via: 'teams' })).toBeNull();
-		expect(readEntry({ collection: 'people', item: '4', via: { collection: 'teams' } })).toBeNull();
+		expect(readEntry({ collection: 'people', item: '4', via: { collection: 'teams', item: '1', field: 'members' } })).toBeNull();
+		expect(readEntry({ collection: 'people', item: '4', via: [{ collection: 'teams', item: '1' }] })).toBeNull();
+		expect(readEntry({ collection: 'people', item: '4', via: [through('1'), 'broken'] })).toBeNull();
 	});
 
-	test('a via of null is no via', () => {
+	test('a via of null, and an empty one, are no via', () => {
 		expect(readEntry({ collection: 'people', item: '4', via: null })).toEqual({ collection: 'people', item: '4' });
+		expect(readEntry({ collection: 'people', item: '4', via: [] })).toEqual({ collection: 'people', item: '4' });
 	});
 
 	test('fields which is not an object is left out', () => {
@@ -83,11 +118,23 @@ describe('reading a value', () => {
 
 describe('identity', () => {
 	const direct = { collection: 'people', item: '4' };
-	const viaOne = { ...direct, via: { collection: 'teams', item: '1' } };
-	const viaTwo = { ...direct, via: { collection: 'teams', item: '2' } };
+	const viaOne = { ...direct, via: [through('1')] };
+	const viaTwo = { ...direct, via: [through('2')] };
 
 	test('the same item picked directly and through two teams is three entries', () => {
 		expect(new Set([identity(direct), identity(viaOne), identity(viaTwo)]).size).toBe(3);
+	});
+
+	test('the same item through the same team by another field is another entry', () => {
+		expect(identity({ ...direct, via: [through('1', 'guests')] })).not.toBe(identity(viaOne));
+	});
+
+	test('a longer way is another entry, and the order of its steps counts', () => {
+		const first = { collection: 'x', item: '1', field: 'a' };
+		const second = { collection: 'y', item: '2', field: 'b' };
+
+		expect(identity({ ...direct, via: [first, second] })).not.toBe(identity({ ...direct, via: [first] }));
+		expect(identity({ ...direct, via: [first, second] })).not.toBe(identity({ ...direct, via: [second, first] }));
 	});
 
 	test('the fields of an entry are no part of what it is', () => {
@@ -100,6 +147,14 @@ describe('identity', () => {
 
 	test('a key is not confused with a collection which ends like it', () => {
 		expect(identity({ collection: 'a', item: 'b,c' })).not.toBe(identity({ collection: 'a,b', item: 'c' }));
+	});
+
+	test('two ways are the same when their steps are, one by one', () => {
+		expect(sameWay([through('1')], [through('1')])).toBe(true);
+		expect(sameWay(undefined, [])).toBe(true);
+		expect(sameWay([through('1')], [through('2')])).toBe(false);
+		expect(sameWay([through('1')], [through('1'), through('2')])).toBe(false);
+		expect(sameWay([through('1')], undefined)).toBe(false);
 	});
 });
 
@@ -126,8 +181,8 @@ describe('adding', () => {
 	});
 
 	test('the same item through another team is not a duplicate', () => {
-		const first = { collection: 'people', item: '1', via: { collection: 'teams', item: 'a' } };
-		const second = { collection: 'people', item: '1', via: { collection: 'teams', item: 'b' } };
+		const first = { collection: 'people', item: '1', via: [through('a')] };
+		const second = { collection: 'people', item: '1', via: [through('b')] };
 
 		expect(add([first], [second, first], LIMITS)).toMatchObject({ added: 1, duplicates: 1 });
 	});
@@ -153,10 +208,10 @@ describe('adding', () => {
 	});
 
 	test('a new entry is written with its link and its via, and nothing else', () => {
-		expect(written({ collection: 'people', item: '1', via: { collection: 'teams', item: 'a' } })).toEqual({
+		expect(written({ collection: 'people', item: '1', via: [through('a')] })).toEqual({
 			collection: 'people',
 			item: '1',
-			via: { collection: 'teams', item: 'a' },
+			via: [through('a')],
 		});
 
 		expect(Object.keys(written({ collection: 'people', item: '1' }))).toEqual(['collection', 'item']);
@@ -223,13 +278,13 @@ describe('moving and removing', () => {
 
 describe('replacing', () => {
 	test('a via goes with the link it belonged to', () => {
-		const picked = { collection: 'people', item: '1', via: { collection: 'teams', item: 'a' }, fields: { role: 'lead' } };
+		const picked = { collection: 'people', item: '1', via: [through('a')], fields: { role: 'lead' } };
 
 		expect(replaceAt([picked], 0, { collection: 'people', item: '2' })).toEqual([{ collection: 'people', item: '2', fields: { role: 'lead' } }]);
 		expect(replaceAt([{ collection: 'people', item: '2' }], 0, picked)[0]).toEqual({
 			collection: 'people',
 			item: '1',
-			via: { collection: 'teams', item: 'a' },
+			via: [through('a')],
 		});
 	});
 
@@ -267,7 +322,7 @@ describe('the extra fields', () => {
 
 describe('checking a value against the options', () => {
 	test('a value which fits has no problems', () => {
-		expect(check([TEAM, { collection: 'people', item: '1', via: TEAM }], LIMITS)).toEqual([]);
+		expect(check([TEAM, { collection: 'people', item: '1', via: [through('1')] }], LIMITS)).toEqual([]);
 		expect(check(null, LIMITS)).toEqual([]);
 	});
 
@@ -275,15 +330,18 @@ describe('checking a value against the options', () => {
 		expect(check([TEAM, 'broken'], LIMITS)).toEqual([{ index: 1, code: 'shape' }]);
 	});
 
-	test('an entry whose collection is not allowed is named, and stays', () => {
+	test('an entry which the options have no place for is named, and stays', () => {
 		const value = [TEAM, { collection: 'projects', item: '1' }];
 
-		expect(check(value, LIMITS)).toEqual([{ index: 1, code: 'collection', collection: 'projects' }]);
+		expect(check(value, LIMITS)).toEqual([{ index: 1, code: 'unlisted' }]);
 		expect(normalize(value)).toEqual(value);
 	});
 
-	test('the collection an entry was picked through need not be allowed', () => {
-		expect(check([{ collection: 'people', item: '1', via: { collection: 'projects', item: '1' } }], LIMITS)).toEqual([]);
+	test('whether there is a place is asked of the options, with the entry as it was read', () => {
+		const asked: Entry[] = [];
+		check([{ collection: 'people', item: 4, via: [through('1')] }], { ...LIMITS, allowed: (entry) => (asked.push(entry), true) });
+
+		expect(asked).toEqual([{ collection: 'people', item: '4', via: [through('1')] }]);
 	});
 
 	test('a duplicate names the entry it repeats, unless duplicates are allowed', () => {
@@ -304,14 +362,15 @@ describe('checking a value against the options', () => {
 });
 
 describe('normalizing', () => {
-	test('keys become text, in the entry and in its via', () => {
-		expect(normalize([{ collection: 'people', item: 4, via: { collection: 'teams', item: 2 } }])).toEqual([
-			{ collection: 'people', item: '4', via: { collection: 'teams', item: '2' } },
+	test('keys become text, in the entry and in every step of its via', () => {
+		expect(normalize([{ collection: 'people', item: 4, via: [{ collection: 'teams', item: 2, field: 'members' }] }])).toEqual([
+			{ collection: 'people', item: '4', via: [{ collection: 'teams', item: '2', field: 'members' }] },
 		]);
 	});
 
-	test('empty fields and a via of null are left out', () => {
+	test('empty fields, a via of null and an empty via are left out', () => {
 		expect(normalize([{ collection: 'people', item: '4', via: null, fields: {} }])).toEqual([{ collection: 'people', item: '4' }]);
+		expect(normalize([{ collection: 'people', item: '4', via: [] }])).toEqual([{ collection: 'people', item: '4' }]);
 	});
 
 	test('what cannot be read is left as it is', () => {

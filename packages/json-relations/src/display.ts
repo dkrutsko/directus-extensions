@@ -4,7 +4,7 @@ import { LABELS_SHOWN } from './shared/options';
 import { listOf } from './shared/value';
 
 /**
- * The display of a Relations (JSON) field, for tables and other layouts: the labels of the first entries, and how
+ * The display of a Builder (JSON) field, for tables and other layouts: the labels of the first entries, and how
  * many more there are, or their number alone.
  *
  * It draws the labels with the templates of the field's interface. Directus 11.17.4 hands a display the options of
@@ -21,7 +21,7 @@ import { listOf } from './shared/value';
  */
 export default defineDisplay({
 	id: 'json-relations-labels',
-	name: 'Relations (JSON)',
+	name: 'Builder (JSON)',
 	description: 'The labels of the linked items, or how many there are',
 	icon: 'link',
 	types: ['json'],

@@ -1,21 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { allOf, fill, held, keyFilter, THROUGH } from '../src/shared/filters';
+import { allOf, fill, held, keyFilter } from '../src/shared/filters';
 
 describe('placeholders in a filter', () => {
 	const values = { region: 'north', floor: 3, owner: { id: 'u-1' }, empty: null };
 
-	test('{{ $THROUGH }} is the key of the item picked through', () => {
-		expect(fill({ team: { _eq: '{{ $THROUGH }}' } }, {}, 'team-7')).toEqual({ team: { _eq: 'team-7' } });
-		expect(fill({ team: { _eq: '{{$THROUGH}}' } }, {}, 'team-7')).toEqual({ team: { _eq: 'team-7' } });
-	});
-
-	test('the bare word is read too, for a filter written by hand', () => {
-		expect(THROUGH).toBe('$THROUGH');
-		expect(fill({ team: { _eq: '$THROUGH' } }, {}, 'team-7')).toEqual({ team: { _eq: 'team-7' } });
-	});
-
 	test('{{ field }} is the value of that field of the form, with its type', () => {
 		expect(fill({ region: { _eq: '{{ region }}' }, floor: { _gte: '{{ floor }}' } }, values)).toEqual({ region: { _eq: 'north' }, floor: { _gte: 3 } });
+		expect(fill({ region: { _eq: '{{region}}' } }, values)).toEqual({ region: { _eq: 'north' } });
 	});
 
 	test('a path reaches into a value which is an object', () => {
@@ -34,25 +25,21 @@ describe('placeholders in a filter', () => {
 		});
 	});
 
-	test('without an item picked through, $THROUGH is null', () => {
-		expect(fill({ team: { _eq: '{{ $THROUGH }}' } }, values)).toEqual({ team: { _eq: null } });
-	});
-
 	test('every level is filled: lists, _and and _or, and relations', () => {
-		const filter = { _and: [{ team: { id: { _eq: '{{ $THROUGH }}' } } }, { _or: [{ region: { _in: ['{{ region }}', 'south'] } }] }] };
+		const filter = { _and: [{ team: { region: { _eq: '{{ region }}' } } }, { _or: [{ region: { _in: ['{{ region }}', 'south'] } }] }] };
 
-		expect(fill(filter, values, '9')).toEqual({ _and: [{ team: { id: { _eq: '9' } } }, { _or: [{ region: { _in: ['north', 'south'] } }] }] });
+		expect(fill(filter, values)).toEqual({ _and: [{ team: { region: { _eq: 'north' } } }, { _or: [{ region: { _in: ['north', 'south'] } }] }] });
 	});
 
 	test('what is no placeholder stays, the variables of Directus among it', () => {
 		const filter = { owner: { _eq: '$CURRENT_USER' }, active: { _eq: true }, count: { _gt: 2 }, note: { _null: true } };
-		expect(fill(filter, values, '9')).toEqual(filter);
+		expect(fill(filter, values)).toEqual(filter);
 	});
 
 	test('the filter which is stored is not changed', () => {
-		const stored = { team: { _eq: '{{ $THROUGH }}' } };
-		fill(stored, {}, '9');
-		expect(stored).toEqual({ team: { _eq: '{{ $THROUGH }}' } });
+		const stored = { region: { _eq: '{{ region }}' } };
+		fill(stored, values);
+		expect(stored).toEqual({ region: { _eq: '{{ region }}' } });
 	});
 
 	test('no filter stays no filter', () => {
@@ -77,26 +64,30 @@ describe('putting filters together', () => {
 });
 
 describe('what the field already holds', () => {
+	const through = (item: string, field = 'members') => ({ collection: 'teams', item, field });
+
 	const list = [
 		{ collection: 'people', item: '1' },
 		{ collection: 'people', item: 2 },
-		{ collection: 'people', item: '3', via: { collection: 'teams', item: 'a' } },
-		{ collection: 'people', item: '4', via: { collection: 'teams', item: 'b' } },
+		{ collection: 'people', item: '3', via: [through('a')] },
+		{ collection: 'people', item: '4', via: [through('b')] },
+		{ collection: 'people', item: '5', via: [through('a', 'guests')] },
 		{ collection: 'teams', item: '1' },
 		{ collection: 'people', item: '1' },
 		'broken',
 	];
 
 	test('a direct pick leaves out what was picked directly', () => {
-		expect(held(list, 'people', null)).toEqual(['1', '2']);
+		expect(held(list, 'people', [])).toEqual(['1', '2']);
 	});
 
-	test('a pick through an item leaves out only what was picked through that item', () => {
-		expect(held(list, 'people', { collection: 'teams', item: 'a' })).toEqual(['3']);
-		expect(held(list, 'people', { collection: 'teams', item: 'c' })).toEqual([]);
+	test('a pick through an item leaves out only what was picked through that item, by that field', () => {
+		expect(held(list, 'people', [through('a')])).toEqual(['3']);
+		expect(held(list, 'people', [through('a', 'guests')])).toEqual(['5']);
+		expect(held(list, 'people', [through('c')])).toEqual([]);
 	});
 
 	test('another collection has its own keys', () => {
-		expect(held(list, 'teams', null)).toEqual(['1']);
+		expect(held(list, 'teams', [])).toEqual(['1']);
 	});
 });

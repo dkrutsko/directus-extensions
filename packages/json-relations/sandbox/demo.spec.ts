@@ -1,4 +1,4 @@
-// The smoke test of the demo of Relations (JSON) (../demo/demo.mjs): the sandbox builds it from its definition, every
+// The smoke test of the demo of Builder (JSON) (../demo/demo.mjs): the sandbox builds it from its definition, every
 // field of its form draws the interface, also the one inside the Repeater's rows, and every value in its table and in
 // each bookmark of the table is drawn by the display. ../../../sandbox/README.md, "Demos", has how demos work.
 import { checkDemo } from '../../../sandbox/support/demo.ts';
@@ -11,7 +11,10 @@ test('the demo builds, and every field and every column draws its links', async 
 	});
 });
 
-test('the demo shows what its notes say: people of a team, a prefix, and what is no longer there', async ({ page, api }) => {
+test('the demo shows what its notes say: people of a team, a duty three levels down, a roster, contacts, a prefix, and what is no longer there', async ({
+	page,
+	api,
+}) => {
 	const first = (await api.get('/items/demo_json_relations?sort=id&limit=1&fields=id'))[0].id;
 	await page.goto(`/admin/content/demo_json_relations/${first}`);
 	await page.locator('main .v-form .field').first().waitFor();
@@ -26,6 +29,28 @@ test('the demo shows what its notes say: people of a team, a prefix, and what is
 	await expect(rows('owner').nth(0)).toContainText('Harbour');
 	await expect(rows('owner').nth(1)).toContainText('Dov Halloran (Lamplighter)');
 	await expect(rows('owner').nth(1).locator('.jr-via')).toHaveText(/from\s*Lantern/);
+
+	// A duty which was picked through a team and one of its members says so, in that order.
+	await expect(rows('duties').nth(0)).toContainText('Open the quay');
+	await expect(rows('duties').nth(0).locator('.jr-via')).toHaveText(/from\s*Harbour\s*›\s*Ada Lindqvist/);
+
+	// The roster of a team is a Many to Any field: a person and a duty from it are each at a place of their own.
+	await expect(rows('roster')).toHaveCount(3);
+	await expect(rows('roster').nth(0)).toContainText('Dov Halloran (Lamplighter)');
+	await expect(rows('roster').nth(1)).toContainText('Plot the route');
+	await expect(rows('roster').nth(1).locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(page.locator('main .field[data-field="roster"] .jr-warning')).toHaveCount(0);
+
+	// The contacts of a team are a field of this interface: what was picked through it is at a place as well.
+	await expect(rows('contacts')).toHaveCount(3);
+	await expect(rows('contacts').nth(0)).toContainText('Esme Tanaka (Signaller)');
+	await expect(rows('contacts').nth(1)).toContainText('Answer the signals');
+	await expect(rows('contacts').nth(1).locator('.jr-via')).toHaveText(/from\s*Harbour/);
+	await expect(page.locator('main .field[data-field="contacts"] .jr-warning')).toHaveCount(0);
+
+	// The fields of an entry are those of the place it was picked at: a share for a team, a role for a member.
+	await expect(rows('roles_by_place').nth(0).locator('.jr-prefix')).toHaveText('40:');
+	await expect(rows('roles_by_place').nth(2).locator('.jr-prefix')).toHaveText('Lead:');
 
 	await expect(rows('roles').nth(0).locator('.jr-prefix')).toHaveText('Lead:');
 	await expect(rows('paged')).toHaveCount(3);

@@ -1,4 +1,4 @@
-// What the browser tests of Relations (JSON) share: the collections they run on, and how they reach the parts of the
+// What the browser tests of Builder (JSON) share: the collections they run on, and how they reach the parts of the
 // Data Studio the field opens. See ../../../sandbox/README.md.
 import { type Api, expect, type openItem } from '../../../sandbox/support/fixtures.ts';
 
@@ -11,6 +11,8 @@ export const MAIN = 'sandbox_json_relations';
 export const TEAMS = 'sandbox_json_relations_teams';
 export const PEOPLE = 'sandbox_json_relations_people';
 export const GUESTS = 'sandbox_json_relations_guests';
+export const DUTIES = 'sandbox_json_relations_duties';
+export const ROSTER = 'sandbox_json_relations_roster';
 
 const ID = { field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } };
 
@@ -27,37 +29,61 @@ const relations = (field: string, options: Record<string, unknown>, meta: Record
 /** The options of the fields of the main collection, by their key. */
 export const FIELDS: Record<string, Record<string, unknown>> = {
 	// Two collections, and people also through a team, by the Many to Many field `guests` of the team.
-	links: { collections: [TEAMS, PEOPLE], collectionSettings: [{ collection: PEOPLE, through: TEAMS, throughField: 'guests' }] },
-	// People through a team only, by a filter: those whose own team it is.
-	by_filter: {
-		collections: [PEOPLE],
-		collectionSettings: [{ collection: PEOPLE, direct: false, through: TEAMS, throughFilter: { team: { _eq: '{{ $THROUGH }}' } } }],
+	links: { collections: [{ collection: TEAMS, children: [{ field: 'guests' }] }, { collection: PEOPLE }] },
+	// People of a team only, by the One to Many field `members`: the team is the step to them, and cannot be linked.
+	members: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members' }] }] },
+	// Three levels: the duties of a member of a team. Only a duty can be linked.
+	duties: { collections: [{ collection: TEAMS, selectable: false, children: [{ field: 'members', selectable: false, children: [{ field: 'duties' }] }] }] },
+	// A Many to Any field of the team, `roster`, which lists people and duties: a place for each of the two.
+	roster: {
+		collections: [
+			{
+				collection: TEAMS,
+				selectable: false,
+				children: [
+					{ field: 'roster', collection: PEOPLE },
+					{ field: 'roster', collection: DUTIES },
+				],
+			},
+		],
 	},
-	one: { collections: [PEOPLE], maxItems: 1 },
-	capped: { collections: [PEOPLE], maxItems: 3 },
-	paged: { collections: [PEOPLE], limit: 2 },
-	roles: { collections: [PEOPLE], fields: [ROLE, WEIGHT], prefix: '{{ fields.role }}:' },
-	maker: {
-		collections: [PEOPLE],
-		enableCreate: true,
-		enableLink: true,
-		collectionSettings: [{ collection: PEOPLE, template: '{{ name }} of {{ team.name }}' }],
+	// A field of this interface on the team, `contacts`, which links to people and duties: a place for each of the two.
+	contacts: {
+		collections: [
+			{
+				collection: TEAMS,
+				selectable: false,
+				children: [
+					{ field: 'contacts', collection: PEOPLE },
+					{ field: 'contacts', collection: DUTIES },
+				],
+			},
+		],
 	},
-	frozen: { collections: [TEAMS, PEOPLE], limit: 5, viewLimit: 2 },
+	one: { collections: [{ collection: PEOPLE }], maxItems: 1 },
+	capped: { collections: [{ collection: PEOPLE }], maxItems: 3 },
+	paged: { collections: [{ collection: PEOPLE }], limit: 2 },
+	roles: { collections: [{ collection: PEOPLE, fields: [ROLE, WEIGHT] }], prefix: '{{ fields.role }}:' },
+	maker: { collections: [{ collection: PEOPLE, template: '{{ name }} of {{ team.name }}' }], enableCreate: true, enableLink: true },
+	frozen: { collections: [{ collection: TEAMS }, { collection: PEOPLE }], limit: 5, viewLimit: 2 },
 };
 
 export interface World {
 	teams: Record<'Harbour' | 'Lantern', string>;
 	people: Record<'Ada' | 'Bram' | 'Cleo' | 'Dov' | 'Esme', string>;
+	duties: Record<'Open the quay' | 'Log the arrivals' | 'Light the lamps', string>;
 }
 
 /**
- * Makes the collections afresh: two teams and five people. Each person but Esme has a team of their own, which the
- * team lists as `members` (One to Many). A team also has `guests` (Many to Many): Cleo and Esme at Harbour, Ada at
- * Lantern.
+ * Makes the collections afresh: two teams, five people and three duties. Each person but Esme has a team of their
+ * own, which the team lists as `members` (One to Many). A team also has `guests` (Many to Many): Cleo and Esme at
+ * Harbour, Ada at Lantern. A person lists their `duties` (One to Many): two of Ada, one of Cleo. And a team has a
+ * `roster` (Many to Any) of people and duties: Dov, Esme and the duty of Cleo at Harbour, nothing at Lantern. And
+ * `contacts`, a field of this interface: Bram, Esme, a person who is no longer there and the first duty of Ada at
+ * Harbour, nothing at Lantern.
  */
 export async function makeWorld(api: Api): Promise<World> {
-	await api.drop(MAIN, GUESTS, PEOPLE, TEAMS);
+	await api.drop(MAIN, ROSTER, GUESTS, DUTIES, PEOPLE, TEAMS);
 
 	await api.post('/collections', {
 		collection: TEAMS,
@@ -88,6 +114,26 @@ export async function makeWorld(api: Api): Promise<World> {
 		],
 	});
 
+	await api.post('/collections', {
+		collection: DUTIES,
+		meta: { icon: 'task_alt', display_template: '{{name}}' },
+		schema: {},
+		fields: [
+			ID,
+			{ field: 'name', type: 'string', schema: {}, meta: { interface: 'input' } },
+			{ field: 'person', type: 'integer', schema: {}, meta: { interface: 'select-dropdown-m2o', special: ['m2o'] } },
+		],
+	});
+
+	await api.post(`/fields/${PEOPLE}`, { field: 'duties', type: 'alias', meta: { interface: 'list-o2m', special: ['o2m'] } });
+	await api.post('/relations', {
+		collection: DUTIES,
+		field: 'person',
+		related_collection: PEOPLE,
+		meta: { one_field: 'duties' },
+		schema: { on_delete: 'SET NULL' },
+	});
+
 	await api.post(`/fields/${TEAMS}`, { field: 'members', type: 'alias', meta: { interface: 'list-o2m', special: ['o2m'] } });
 	await api.post(`/fields/${TEAMS}`, { field: 'guests', type: 'alias', meta: { interface: 'list-m2m', special: ['m2m'] } });
 
@@ -113,6 +159,34 @@ export async function makeWorld(api: Api): Promise<World> {
 		schema: { on_delete: 'SET NULL' },
 	});
 
+	await api.post('/collections', {
+		collection: ROSTER,
+		meta: { hidden: true, icon: 'import_export' },
+		schema: {},
+		fields: [
+			ID,
+			{ field: 'team', type: 'integer', schema: {}, meta: { hidden: true } },
+			{ field: 'item', type: 'string', schema: {}, meta: { hidden: true } },
+			{ field: 'collection', type: 'string', schema: {}, meta: { hidden: true } },
+		],
+	});
+
+	await api.post(`/fields/${TEAMS}`, { field: 'roster', type: 'alias', meta: { interface: 'list-m2a', special: ['m2a'] } });
+	await api.post('/relations', {
+		collection: ROSTER,
+		field: 'team',
+		related_collection: TEAMS,
+		meta: { one_field: 'roster', junction_field: 'item' },
+		schema: { on_delete: 'SET NULL' },
+	});
+	await api.post('/relations', {
+		collection: ROSTER,
+		field: 'item',
+		meta: { junction_field: 'team', one_collection_field: 'collection', one_allowed_collections: [PEOPLE, DUTIES] },
+	});
+
+	await api.post(`/fields/${TEAMS}`, relations('contacts', { collections: [{ collection: PEOPLE }, { collection: DUTIES }] }));
+
 	const teams = await api.post<{ id: number }[]>(`/items/${TEAMS}`, [{ name: 'Harbour' }, { name: 'Lantern' }]);
 	const [harbour, lantern] = teams.map((team) => team.id) as [number, number];
 
@@ -131,6 +205,29 @@ export async function makeWorld(api: Api): Promise<World> {
 		{ team: harbour, person: esme },
 		{ team: lantern, person: ada },
 	]);
+
+	const duties = await api.post<{ id: number }[]>(`/items/${DUTIES}`, [
+		{ name: 'Open the quay', person: ada },
+		{ name: 'Log the arrivals', person: ada },
+		{ name: 'Light the lamps', person: cleo },
+	]);
+
+	const [quay, arrivals, lamps] = duties.map((duty) => duty.id) as [number, number, number];
+
+	await api.post(`/items/${ROSTER}`, [
+		{ team: harbour, collection: PEOPLE, item: String(dov) },
+		{ team: harbour, collection: PEOPLE, item: String(esme) },
+		{ team: harbour, collection: DUTIES, item: String(lamps) },
+	]);
+
+	await api.patch(`/items/${TEAMS}/${harbour}`, {
+		contacts: [
+			{ collection: PEOPLE, item: String(bram) },
+			{ collection: PEOPLE, item: String(esme), fields: { note: 'On call' } },
+			{ collection: PEOPLE, item: '999999' },
+			{ collection: DUTIES, item: String(quay) },
+		],
+	});
 
 	await api.post('/collections', {
 		collection: MAIN,
@@ -159,7 +256,7 @@ export async function makeWorld(api: Api): Promise<World> {
 									field: 'who',
 									type: 'json',
 									interface: 'list-json-relations',
-									options: { collections: [PEOPLE], maxItems: 1, fields: [ROLE] },
+									options: { collections: [{ collection: PEOPLE, fields: [ROLE] }], maxItems: 1 },
 								},
 							},
 						],
@@ -172,11 +269,19 @@ export async function makeWorld(api: Api): Promise<World> {
 	return {
 		teams: { Harbour: String(harbour), Lantern: String(lantern) },
 		people: { Ada: String(ada), Bram: String(bram), Cleo: String(cleo), Dov: String(dov), Esme: String(esme) },
+		duties: { 'Open the quay': String(quay), 'Log the arrivals': String(arrivals), 'Light the lamps': String(lamps) },
 	};
 }
 
 export const team = (key: string) => ({ collection: TEAMS, item: key });
 export const person = (key: string, more: Record<string, unknown> = {}) => ({ collection: PEOPLE, item: key, ...more });
+export const duty = (key: string, more: Record<string, unknown> = {}) => ({ collection: DUTIES, item: key, ...more });
+
+/** One step of the way of an entry: an item, and the field of it which lists what was picked next. */
+export const step = (link: { collection: string; item: string }, field: string) => ({ ...link, field });
+
+/** The way of an entry which was picked through a team: by its guests, unless another field is named. */
+export const from = (teamKey: string, field = 'guests') => ({ via: [step(team(teamKey), field)] });
 
 /** Makes an item of the main collection and returns its key. */
 export async function makeItem(api: Api, values: Record<string, unknown>): Promise<number> {

@@ -1,4 +1,4 @@
-// Browser tests of the Relations (JSON) interface in the sandbox Directus (see ../../../sandbox/README.md): the built
+// Browser tests of the Builder (JSON) interface in the sandbox Directus (see ../../../sandbox/README.md): the built
 // bundle loads, and entries are drawn, added, reordered, removed, opened, changed and made.
 import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
 import {
@@ -6,6 +6,7 @@ import {
 	confirm,
 	drawers,
 	fieldOf,
+	from,
 	MAIN,
 	makeItem,
 	makeWorld,
@@ -33,7 +34,7 @@ test.beforeAll(async ({ api }) => {
 test('the bundle loads: the entries are drawn with their labels, and each collection is asked once', async ({ page, api }) => {
 	const { people, teams } = world;
 	const id = await makeItem(api, {
-		links: [team(teams.Harbour), person(people.Ada), person(people.Cleo, { via: team(teams.Lantern) }), person(people.Esme)],
+		links: [team(teams.Harbour), person(people.Ada), person(people.Cleo, from(teams.Lantern)), person(people.Esme)],
 	});
 
 	const asked: string[] = [];
