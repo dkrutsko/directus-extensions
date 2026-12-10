@@ -11,36 +11,26 @@ let endRunning: (() => void) | null = null;
 import { useStores } from '@directus/extensions-sdk';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
 import {
-	clippersOf,
-	describe,
+	dialogsInMotion,
 	findTarget,
 	focusablesIn,
-	dialogsInMotion,
+	frameOf,
 	hostOf,
 	isThere,
 	localStore,
-	menuIsOpen,
+	movesToShow,
 	openDialogs,
 	prefersReducedMotion,
 	radiusOf,
 	rectOf,
+	scrollAlong,
+	scrollAround,
 } from './dom';
+import type { Found, Frame, Move } from './dom';
 import { useAppText } from './i18n';
-import { cutOut, holePath, mix, place, visiblePart } from './placement';
-import type { Rect } from './placement';
-import {
-	announcement,
-	arrowMove,
-	hashOf,
-	markSeen,
-	progressText,
-	readOptions,
-	storageKey,
-	stepBefore,
-	storagePrefix,
-	usesArrows,
-	wasSeen,
-} from './tour';
+import { PADDING, boundsOf, cutOut, ease, grow, highlightOf, holePath, morph, place } from './placement';
+import type { Point, Rect } from './placement';
+import { announcement, arrowMove, hashOf, leftOutText, markSeen, progressText, readOptions, stepBefore, storageKey, storagePrefix, wasSeen } from './tour';
 import type { Direction, Step, Target } from './tour';
 
 /**
@@ -49,8 +39,10 @@ import type { Direction, Step, Target } from './tour';
  * In the form it is one button. A click starts the tour: a layer over the
  * whole window which dims the page, with a hole around the target of the
  * step, and a box beside the hole with the text of the step, the progress
- * and Back and Next. The layer is the only thing the tour adds to the page,
- * and nothing of the page is changed; it is gone when the tour ends or the
+ * and Back and Next. The layer takes every click, so nothing of the page
+ * can be used while a tour runs, the highlighted part included; only the
+ * box can. The layer is the only thing the tour adds to the page, and
+ * nothing of the page is changed; it is gone when the tour ends or the
  * field goes away.
  *
  * The form passes `collection`, `field`, `loading`, `batchMode` and
@@ -75,19 +67,30 @@ const props = defineProps<{
 	steps?: unknown;
 	buttonLabel?: unknown;
 	buttonIcon?: unknown;
+	buttonType?: unknown;
 	autoStart?: unknown;
 }>();
 
-/** How long a target which is not there yet is waited for, in milliseconds: long enough for a drawer to open. */
+/** How long a target which is not there yet is waited for, in milliseconds: long enough for a form to draw its fields. */
 const WAIT = 500;
 
-/** How long the cut-out takes from one target to the next, in milliseconds. */
-const GLIDE = 200;
+/** How long the way from one step to the next takes, in milliseconds: the page scrolling, the cut-out and the box. */
+const GLIDE = 350;
+
+/** How often a target is looked for again while its step is shown, in milliseconds. */
+const RECHECK = 500;
+
+const NOWHERE: Frame = { clippers: [], root: null };
 
 const t = useAppText();
 const id = useId();
 
 const options = computed(() => readOptions(props));
+
+// The stock button draws Info, Success, Warning and Danger itself (`kind`,
+// app/src/components/v-button.vue:14). Normal is its quiet look, and Primary
+// the one it has when nothing is said.
+const kind = computed(() => (options.value.buttonType === 'normal' || options.value.buttonType === 'primary' ? 'normal' : options.value.buttonType));
 
 // A batch edit and a comparison of versions or revisions are no place for a
 // tour: there is no button, and nothing starts by itself.
@@ -108,7 +111,7 @@ const tour = shallowRef<Step[]>([]);
 const index = ref(-1);
 const host = shallowRef<HTMLElement>(document.body);
 const outline = ref('');
-const position = ref({ x: 0, y: 0 });
+const position = ref<Point>({ x: 0, y: 0 });
 const placed = ref(false);
 const direction = ref<Direction>('ltr');
 
@@ -117,38 +120,62 @@ const direction = ref<Direction>('ltr');
 const paused = ref(false);
 
 // The step Back leads to, the height a docked box may have, whether the text
-// is longer than its part of the box, and whether the layer has just come.
+// is longer than its part of the box, whether the layer has just come, and
+// what an administrator is told about the fields of the step.
 const backTo = ref<number | null>(null);
 const maxHeight = ref<number | null>(null);
 const scrolls = ref(false);
 const fresh = ref(false);
+const note = ref('');
 
 const step = computed(() => tour.value[index.value] ?? null);
 const last = computed(() => index.value === tour.value.length - 1);
 const announced = computed(() => (step.value ? announcement(index.value, tour.value.length, step.value.title) : ''));
 
-// What the frames in between need and the template does not.
-let target: HTMLElement | null = null;
-let clippers: Element[] = [];
+/**
+ * The way from one step to the next. The page scrolls (`moves`), the
+ * cut-out goes from the shape it had to the one it will have (`from`, `to`)
+ * and the box from where it was (`fromBox`) to where it belongs beside
+ * `to`, all by one clock. Where everything ends is measured before
+ * anything moves, so nothing has to catch up with anything else.
+ *
+ * Without `from` there was no cut-out to come from, as on the first step:
+ * the cut-out then is where its target is on every frame, and only the
+ * page moves.
+ */
+type Glide = { since: number; moves: Move[]; from: Rect[] | null; to: Rect[]; fromBox: Point | null };
+
+// What the frames in between need and the template does not: the elements
+// which are highlighted, what clips and scrolls them, the shape of their
+// cut-out from the corner of the first of them, how they lay when that was
+// worked out, and when.
+let targets: HTMLElement[] = [];
+let frame = NOWHERE;
+let shape: Rect[] = [];
+let layout = '';
+let located = 0;
+
 let radius = 0;
-let drawn: Rect | null = null;
-let glide: { from: Rect; since: number } | null = null;
-let frame = 0;
+let drawn: Rect[] = [];
+let glide: Glide | null = null;
+let animation = 0;
 let search = 0;
 let moving = false;
 let shown = false;
 let started = false;
 
-// The dialogs and drawers which held the target of a step of this tour.
-let visited: HTMLElement[] = [];
+// A finger which is on the dimming, by the pointer it is and where it was last.
+let finger: { id: number; at: Point } | null = null;
 
-/** The id of the user, for what is remembered per user. `null` where the app does not say. */
-function currentUser(): string | null {
+/** The user: the id for what is remembered per user, `null` where the app does not say, and whether it is an administrator. */
+function currentUser(): { id: string | null; admin: boolean } {
 	try {
-		const user: unknown = useStores()['useUserStore']().currentUser?.id;
-		return typeof user === 'string' ? user : null;
+		const store = useStores()['useUserStore']();
+		const user: unknown = store.currentUser?.id;
+
+		return { id: typeof user === 'string' ? user : null, admin: store.isAdmin === true };
 	} catch {
-		return null;
+		return { id: null, admin: false };
 	}
 }
 
@@ -156,25 +183,26 @@ const user = currentUser();
 
 // What the browser remembers a tour by: the user, the collection, the key of
 // this field and the steps the tour has.
-const seenPrefix = () => storagePrefix(user, props.collection ?? '', props.field ?? '');
-const seenKey = (steps: Step[]) => storageKey(user, props.collection ?? '', props.field ?? '', hashOf(steps));
+const seenPrefix = () => storagePrefix(user.id, props.collection ?? '', props.field ?? '');
+const seenKey = (steps: Step[]) => storageKey(user.id, props.collection ?? '', props.field ?? '', hashOf(steps));
 
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 const find = (wanted: Target) => (root.value ? findTarget(root.value, props.collection, wanted) : null);
 
+const inBox = (node: EventTarget | null) => node instanceof Node && box.value?.contains(node) === true;
+
 /**
- * Whether a dialog or drawer of the app belongs to the tour as it stands: it
- * holds the Tour field, or the target of the step which is shown. A step
- * without a target has nothing to be held, and stays with a drawer which
- * the tour has been led into before, so that a closing word can follow a
- * step in a drawer. Any other open dialog is the app's own business, a
- * question it asks or a drawer the user has opened, and pauses the tour.
+ * Whether a dialog of the app is open which is not the tour's own place.
+ * The tour runs in the form its field is in: on the page, or in the drawer
+ * of a related item, which then is the topmost thing open. Anything else
+ * which is open above that, a question the app asks or a drawer, is the
+ * app's own business and pauses the tour. A drawer under the one the field
+ * is in, from which that one was opened, does not.
  */
-function isOurs(dialog: HTMLElement) {
-	if (root.value && dialog.contains(root.value)) return true;
-	if (target && dialog.contains(target)) return true;
-	return step.value?.target === null && visited.includes(dialog);
+function isBlocked(dialogs: readonly HTMLElement[]) {
+	const top = dialogs.at(-1);
+	return top !== undefined && !(root.value !== null && top.contains(root.value));
 }
 
 function start() {
@@ -189,21 +217,19 @@ function start() {
 	index.value = -1;
 	placed.value = false;
 	shown = false;
-	visited = [];
 	host.value = hostOf(dialogs);
-	outline.value = holePath(viewport(), null, 0);
+	outline.value = holePath(viewport(), [], 0);
 	fresh.value = true;
 
 	// Under a dialog which is not the tour's, as a tour which starts by itself
 	// can find itself, it waits for the dialog to go before it shows a step.
-	paused.value = dialogs.some((dialog) => !isOurs(dialog));
+	paused.value = isBlocked(dialogs);
 	active.value = true;
 
 	// On the window and while the event travels down, so the tour hears a key
-	// or a click before anything in the page can keep it to itself.
+	// before anything in the page can keep it to itself.
 	window.addEventListener('keydown', onKey, true);
-	window.addEventListener('click', onClick, true);
-	frame = requestAnimationFrame(follow);
+	animation = requestAnimationFrame(follow);
 
 	if (!paused.value) void go(0, 1);
 }
@@ -222,16 +248,17 @@ function end(returnFocus = true) {
 	backTo.value = null;
 	maxHeight.value = null;
 	scrolls.value = false;
+	note.value = '';
 	moving = false;
-	target = null;
-	clippers = [];
-	visited = [];
-	drawn = null;
+	targets = [];
+	frame = NOWHERE;
+	shape = [];
+	drawn = [];
 	glide = null;
+	finger = null;
 
-	cancelAnimationFrame(frame);
+	cancelAnimationFrame(animation);
 	window.removeEventListener('keydown', onKey, true);
-	window.removeEventListener('click', onClick, true);
 	if (endRunning === stop) endRunning = null;
 
 	// Finished or left, the tour has been seen. One which never found a step
@@ -244,25 +271,23 @@ function end(returnFocus = true) {
 const stop = () => end();
 
 /**
- * What gets the focus when the tour ends: the button which starts it. When
- * that button is behind an open dialog or drawer, as after a tour which led
- * from the page into a drawer, it cannot keep the focus, which the drawer
- * takes back; the first control of that drawer gets it instead.
+ * What gets the focus when the tour ends: the button which starts it. Not
+ * while a dialog of the app lies over that button, which would take the
+ * focus straight back.
  */
 function focusAfter(): HTMLElement | null {
 	const button = startButton.value?.$el?.querySelector<HTMLElement>('button') ?? null;
 	const top = openDialogs().at(-1);
 
-	if (!top || (button && top.contains(button))) return button;
-	return focusablesIn(top).find((control) => layer.value?.contains(control) !== true) ?? button;
+	return !top || (button !== null && top.contains(button)) ? button : null;
 }
 
 /**
  * Shows the first step from `from` on, in the direction `by`, which has
  * something to show. A target which is not on the page is waited for, for
- * as long as a drawer takes to open, and then the step is skipped; the
- * steps after it get no wait of their own. When nothing is left the tour
- * ends going forwards, and stays where it is going backwards.
+ * as long as a form takes to draw its fields, and then the step is skipped;
+ * the steps after it get no wait of their own. When nothing is left the
+ * tour ends going forwards, and stays where it is going backwards.
  */
 async function go(from: number, by: 1 | -1) {
 	const mine = ++search;
@@ -271,12 +296,12 @@ async function go(from: number, by: 1 | -1) {
 
 	for (let next = from; next >= 0 && next < tour.value.length; next += by) {
 		const wanted = tour.value[next]!.target;
-		const element = wanted ? await waitFor(wanted, deadline, mine) : null;
+		const found = wanted ? await waitFor(wanted, deadline, mine) : null;
 
 		if (mine !== search) return;
-		if (wanted && !element) continue;
+		if (wanted && !found) continue;
 
-		await show(next, element, mine);
+		await show(next, found, mine);
 		return;
 	}
 
@@ -284,13 +309,13 @@ async function go(from: number, by: 1 | -1) {
 	if (by === 1) end();
 }
 
-function waitFor(wanted: Target, deadline: number, mine: number): Promise<HTMLElement | null> {
+function waitFor(wanted: Target, deadline: number, mine: number): Promise<Found | null> {
 	return new Promise((resolve) => {
 		const look = () => {
 			if (mine !== search) return resolve(null);
 
-			const element = find(wanted);
-			if (element || performance.now() >= deadline) return resolve(element);
+			const found = find(wanted);
+			if (found || performance.now() >= deadline) return resolve(found);
 
 			requestAnimationFrame(look);
 		};
@@ -299,19 +324,65 @@ function waitFor(wanted: Target, deadline: number, mine: number): Promise<HTMLEl
 	});
 }
 
-async function show(next: number, element: HTMLElement | null, mine: number) {
+/** How the highlighted elements lie to each other, as text: the same again as long as they only move together. */
+function layoutOf(rects: readonly Rect[]) {
+	const corner = rects[0];
+	return corner ? rects.map((rect) => [rect.x - corner.x, rect.y - corner.y, rect.width, rect.height].map(Math.round).join()).join(';') : '';
+}
+
+/**
+ * Takes what a step highlights from the page: the elements, what clips and
+ * scrolls them, and the shape of the cut-out around them. For a step which
+ * names several fields that shape depends on the fields around them, which
+ * is a good deal to read, so it is kept from the corner of the first
+ * element and moved with it for as long as the elements only move together.
+ *
+ * It gives back where the elements are, for whoever goes on from there.
+ */
+function locate(wanted: Target, found = find(wanted)): Rect[] {
+	located = performance.now();
+	targets = found?.elements ?? [];
+	frame = targets.length > 0 ? frameOf(targets) : NOWHERE;
+
+	const rects = targets.map(rectOf);
+	const corner = rects[0];
+
+	layout = layoutOf(rects);
+	shape = corner ? highlightOf(rects, found!.others.map(rectOf)).map((rect) => ({ ...rect, x: rect.x - corner.x, y: rect.y - corner.y })) : [];
+
+	// Fields which are on the page and not highlighted are a slip in the steps,
+	// which whoever wrote them wants to hear of.
+	const missing = found && found.elements.length < found.there ? leftOutText(found.elements.length, found.there) : '';
+	if (missing !== note.value) note.value = missing;
+
+	return rects;
+}
+
+/**
+ * The cut-out around the target where it is now, as far as it shows.
+ * Nothing without a target. `rects` is where the highlighted elements are,
+ * for a caller which has just read that.
+ */
+function holeNow(view: { width: number; height: number }, rects: readonly Rect[] = targets.map(rectOf)): Rect[] {
+	const corner = rects[0];
+	if (!corner) return [];
+
+	return cutOut(
+		shape.map((rect) => ({ ...rect, x: rect.x + corner.x, y: rect.y + corner.y })),
+		boundsOf(rects),
+		frame.clippers.map(rectOf),
+		view,
+	);
+}
+
+async function show(next: number, found: Found | null, mine: number) {
+	const first = !placed.value;
 	const from = drawn;
-
-	target = element;
-	clippers = element ? clippersOf(element) : [];
-
-	if (element) {
-		bringIntoView(element);
-		for (const dialog of openDialogs()) if (dialog.contains(element) && !visited.includes(dialog)) visited.push(dialog);
-	}
+	const fromBox = position.value;
 
 	index.value = next;
 	shown = true;
+	locate(tour.value[next]!.target, found);
 
 	// Back leads to the nearest earlier step which could be shown at this
 	// moment. Looked at once, here, and without waiting for anything.
@@ -322,16 +393,33 @@ async function show(next: number, element: HTMLElement | null, mine: number) {
 	if (mine !== search) return;
 
 	radius = layer.value ? radiusOf(layer.value) : 0;
-	glide = from && element && !prefersReducedMotion() ? { from, since: performance.now() } : null;
+
+	// A target which does not show in full is scrolled into view. Where the
+	// cut-out will be then is measured with the page scrolled there, and the
+	// page is put back for the way there, unless the user asks for less
+	// motion: then it stays, and nothing glides.
+	const view = viewport();
+	const around = boundsOf(targets.map(rectOf));
+	const moves = around ? movesToShow(grow(around, PADDING), frame, view) : [];
+
+	for (const move of moves) scrollAlong(move, 1);
+	const to = holeNow(view);
+
+	if (prefersReducedMotion() || (first && moves.length === 0)) {
+		glide = null;
+	} else {
+		for (const move of moves) scrollAlong(move, 0);
+		glide = { since: performance.now(), moves, from: first ? null : from, to, fromBox: first ? null : fromBox };
+	}
 
 	measure();
 	placed.value = true;
 	moving = false;
 
-	// A drawer which this step led into may still be sliding in: until it has
-	// arrived the layer is not in it, and the drawer keeps the focus from
-	// anything outside itself. And a dialog which has just been closed, after
-	// which the tour is back, hands the focus to where it was before.
+	// A drawer the tour is in may still be sliding in: until it has arrived
+	// the layer is not in it, and the drawer keeps the focus from anything
+	// outside itself. And a dialog which has just been closed, after which the
+	// tour is back, hands the focus to where it was before.
 	await nextTick();
 	await settled(mine);
 	if (mine !== search || paused.value) return;
@@ -340,8 +428,7 @@ async function show(next: number, element: HTMLElement | null, mine: number) {
 	await nextTick();
 	if (mine !== search || paused.value) return;
 
-	// Next or Done, so that Enter goes on. A step which waits for a click has
-	// neither, and the box itself takes the focus.
+	// Next or Done, so that Enter goes on.
 	const button = primaryButton.value?.$el?.querySelector('button');
 	(button ?? box.value)?.focus({ preventScroll: true });
 }
@@ -359,40 +446,22 @@ function settled(mine: number): Promise<void> {
 }
 
 /**
- * Scrolls a target which is not in full view into the middle of what scrolls
- * it, or to its top when the target is taller than half the window. At once:
- * the cut-out is measured right after.
- */
-function bringIntoView(element: HTMLElement) {
-	const rect = rectOf(element);
-	const view = viewport();
-	const visible = visiblePart(rect, clippers.map(rectOf), view);
-
-	if (visible && visible.width >= rect.width - 1 && visible.height >= rect.height - 1) return;
-
-	element.scrollIntoView({ block: rect.height > view.height / 2 ? 'start' : 'center', inline: 'nearest', behavior: 'instant' });
-}
-
-/**
- * Puts the cut-out and the box where the target is now. It runs on every
- * frame for as long as the tour runs: a target moves when anything around
- * it scrolls, when the window changes size, when a drawer slides in and
- * when the form changes its layout, and one measurement per frame follows
- * all of them. Nothing is written unless something moved.
+ * Puts the page, the cut-out and the box where they belong now. It runs on
+ * every frame for as long as the tour runs: on the way to a step it moves
+ * all three a little further, and after that it follows the target, which
+ * moves when anything around it scrolls, when the window changes size, when
+ * a drawer slides in and when the form changes its layout. One measurement
+ * per frame follows all of them. Nothing is written unless something moved.
  */
 function measure() {
 	if (!active.value) return;
 
+	const now = performance.now();
 	const dialogs = openDialogs();
+	const blocked = isBlocked(dialogs);
 
-	// Not while a step is being looked for: a drawer which a click has just
-	// opened may be where the tour is going.
-	if (!moving) {
-		const blocked = dialogs.some((dialog) => !isOurs(dialog));
-
-		if (blocked && !paused.value) pause();
-		else if (!blocked && paused.value) resume();
-	}
+	if (blocked && !paused.value) pause();
+	else if (!blocked && paused.value) resume();
 
 	if (paused.value) return;
 
@@ -404,27 +473,28 @@ function measure() {
 
 	if (layer.value) direction.value = getComputedStyle(layer.value).direction === 'rtl' ? 'rtl' : 'ltr';
 
-	let hole: Rect | null = null;
+	// The page first: what is measured after it is where things are on this frame.
+	let part = 1;
+
+	if (glide) {
+		part = Math.min(1, (now - glide.since) / GLIDE);
+		for (const move of glide.moves) scrollAlong(move, ease(part));
+		if (part === 1) glide = null;
+	}
+
+	// Where the highlighted elements are is read once a frame, for the look at
+	// their layout and for the cut-out.
+	let rects = targets.map(rectOf);
 
 	if (current?.target) {
-		// The app may have drawn the target again, as another element.
-		if (!isThere(target)) {
-			target = find(current.target);
-			clippers = target ? clippersOf(target) : [];
-		}
-
-		if (target) hole = cutOut(rectOf(target), clippers.map(rectOf), view);
+		// The app may have drawn a target again, as another element, the form may
+		// have changed its layout, and a field may have come or gone.
+		const gone = targets.length === 0 || targets.some((target) => !isThere(target));
+		if (gone || now - located > RECHECK || layoutOf(rects) !== layout) rects = locate(current.target);
 	}
 
-	drawn = hole;
-
-	if (glide && hole) {
-		const part = (performance.now() - glide.since) / GLIDE;
-		if (part < 1) drawn = mix(glide.from, hole, 1 - (1 - part) ** 3);
-		else glide = null;
-	} else {
-		glide = null;
-	}
+	const hole = holeNow(view, rects);
+	drawn = glide?.from ? morph(glide.from, glide.to, ease(part)) : hole;
 
 	const path = holePath(view, drawn, radius);
 	if (path !== outline.value) outline.value = path;
@@ -432,9 +502,12 @@ function measure() {
 	if (!box.value || !current) return;
 
 	const size = { width: box.value.offsetWidth, height: box.value.offsetHeight };
-	const next = place({ target: hole, box: size, viewport: view, side: current.side, align: current.align, direction: direction.value });
+	const beside = boundsOf(glide ? glide.to : hole);
+	const next = place({ target: beside, box: size, viewport: view, side: current.side, align: current.align, direction: direction.value });
+	const along = (one: number, other: number) => one + (other - one) * ease(part);
+	const at = glide?.fromBox ? { x: along(glide.fromBox.x, next.x), y: along(glide.fromBox.y, next.y) } : { x: next.x, y: next.y };
 
-	if (next.x !== position.value.x || next.y !== position.value.y) position.value = { x: next.x, y: next.y };
+	if (at.x !== position.value.x || at.y !== position.value.y) position.value = at;
 	if (next.maxHeight !== maxHeight.value) maxHeight.value = next.maxHeight;
 
 	// A text which is longer than its part of the box scrolls there, and is
@@ -453,8 +526,9 @@ function pause() {
 	paused.value = true;
 	placed.value = false;
 	moving = false;
-	drawn = null;
+	drawn = [];
 	glide = null;
+	finger = null;
 }
 
 /** Brings the tour back on the step it was on, or on the next one which can be shown should that one have lost its target. */
@@ -465,21 +539,24 @@ function resume() {
 }
 
 /**
- * Moves the layer to where it has to live now: into a dialog which has
- * opened, or out of one which is closing. An element which is moved loses
- * the focus, so a button of the box which had it gets it back.
+ * Moves the layer to where it has to live now: into a drawer which has
+ * arrived, or out of one which is closing. An element which is moved loses
+ * the focus, so a button of the box which had it gets it back. It also
+ * starts its animations again, so a layer which is still fading in is
+ * moved as one which has come.
  */
 function rehome(home: HTMLElement) {
 	const focused = document.activeElement;
-	const ours = focused instanceof HTMLElement && box.value?.contains(focused) === true;
+	const ours = focused instanceof HTMLElement && inBox(focused);
 
+	fresh.value = false;
 	host.value = home;
 	if (ours) void nextTick(() => focused.focus({ preventScroll: true }));
 }
 
 function follow() {
 	measure();
-	frame = requestAnimationFrame(follow);
+	animation = requestAnimationFrame(follow);
 }
 
 function next() {
@@ -500,17 +577,14 @@ const swallow = (event: Event) => {
 };
 
 /**
- * Escape leaves, Tab stays within the box and the target, and the arrows
- * move one step. All three are kept from the page: its own shortcuts listen
- * further down (packages/composables/src/use-shortcut.ts:21), where Escape
- * would close the drawer the tour is in, and the focus trap of a drawer
- * would take Tab through everything in it.
- *
- * While a menu of the target is open, the keys are the menu's: Escape
- * closes it, and the tour stays.
+ * Escape leaves, Tab stays within the box, and the arrows move one step.
+ * All three are kept from the page: its own shortcuts listen further down
+ * (packages/composables/src/use-shortcut.ts:21), where Escape would close
+ * the drawer the tour is in, and the focus trap of a drawer would take Tab
+ * through everything in it.
  */
 function onKey(event: KeyboardEvent) {
-	if (paused.value || event.isComposing || menuIsOpen()) return;
+	if (paused.value || event.isComposing) return;
 
 	if (event.key === 'Escape') {
 		swallow(event);
@@ -526,31 +600,18 @@ function onKey(event: KeyboardEvent) {
 
 	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 
+	// While the text of the box scrolls and has the focus, the arrows are its own.
 	const move = arrowMove(event.key, direction.value);
-	if (move === 0 || !arrowsAreOurs()) return;
+	if (move === 0 || (text.value !== null && document.activeElement === text.value)) return;
 
 	swallow(event);
 
 	if (move === -1) back();
-	else if (step.value?.forceClick !== true) next();
-}
-
-/**
- * The arrows are left to a text field or a widget of the target which uses
- * them, to the text of the box while it scrolls and has the focus, and to
- * anything else which has the focus.
- */
-function arrowsAreOurs() {
-	const focused = document.activeElement;
-
-	if (focused !== null && focused === text.value) return false;
-	if (!focused || focused === document.body || box.value?.contains(focused)) return true;
-	if (target?.contains(focused)) return !usesArrows(describe(focused));
-	return false;
+	else next();
 }
 
 function cycle(by: 1 | -1) {
-	const stops = [...focusablesIn(box.value), ...focusablesIn(target)];
+	const stops = focusablesIn(box.value);
 	if (stops.length === 0) return;
 
 	const at = stops.findIndex((stop) => stop === document.activeElement);
@@ -560,36 +621,61 @@ function cycle(by: 1 | -1) {
 }
 
 /**
- * Click to continue: the first click inside the target moves the tour on.
- * It is heard here before the control which was clicked hears it, so one
- * which keeps its clicks to itself counts too, and it is left alone, so the
- * click still does what it does. The tour moves once that is done.
+ * A press on the layer outside the box does nothing, and takes nothing
+ * either: without this the button which has the focus would lose it to the
+ * page, and Enter would no longer go on.
  */
-function onClick(event: MouseEvent) {
-	if (paused.value || step.value?.forceClick !== true || moving || !target) return;
-	if (!(event.target instanceof Node) || !target.contains(event.target)) return;
+function onPress(event: MouseEvent) {
+	if (!inBox(event.target)) event.preventDefault();
+}
 
-	// The tour is on its way from here on: a drawer which this click opens is
-	// not taken for one which has nothing to do with the tour.
-	const mine = search;
-	moving = true;
+/**
+ * The layer lies over the page, so a wheel which is turned over it would
+ * scroll nothing. It is handed on to what scrolls the target, so a target
+ * which is taller than the window can still be read to its end. The box
+ * keeps its own wheel, for a text which scrolls.
+ */
+function onWheel(event: WheelEvent) {
+	if (inBox(event.target)) return;
 
-	setTimeout(() => {
-		if (!active.value || mine !== search) return;
+	// A wheel counts in pixels, in lines or in pages.
+	const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+	scrollAround(frame, viewport(), { x: event.deltaX * unit, y: event.deltaY * unit });
+}
 
-		moving = false;
-		next();
-	}, 0);
+/** The same for a finger: one which is drawn across the dimming moves the page under it. */
+function onFinger(event: PointerEvent) {
+	if (event.pointerType !== 'touch') return;
+
+	if (event.type === 'pointerdown') {
+		finger = inBox(event.target) ? null : { id: event.pointerId, at: { x: event.clientX, y: event.clientY } };
+	} else if (finger?.id === event.pointerId) {
+		if (event.type === 'pointermove') {
+			scrollAround(frame, viewport(), { x: finger.at.x - event.clientX, y: finger.at.y - event.clientY });
+			finger.at = { x: event.clientX, y: event.clientY };
+		} else {
+			finger = null;
+		}
+	}
 }
 
 /**
  * Starts the tour by itself, once per mount, for a user who has not seen
  * it: when the option is on, the form has loaded, and no other tour is
  * running (a second tour of the form waits for the next visit).
+ *
+ * The form of a related item is there before its drawer has come in. The
+ * tour waits for the drawer to arrive, so that its layer comes once, where
+ * it stays.
  */
 function startByItself() {
 	if (started || !options.value.autoStart || hidden.value || props.loading === true) return;
 	if (options.value.steps.length === 0 || endRunning !== null || !root.value) return;
+
+	if (dialogsInMotion()) {
+		requestAnimationFrame(startByItself);
+		return;
+	}
 
 	started = true;
 	if (!wasSeen(localStore(), seenKey(options.value.steps))) start();
@@ -604,7 +690,14 @@ onBeforeUnmount(() => end(false));
 <template>
 	<div ref="root" class="tour">
 		<template v-if="!hidden">
-			<v-button v-if="options.steps.length > 0" ref="startButton" class="tour-start" secondary @click="start">
+			<v-button
+				v-if="options.steps.length > 0"
+				ref="startButton"
+				class="tour-start"
+				:secondary="options.buttonType === 'normal'"
+				:kind="kind"
+				@click="start"
+			>
 				<v-icon v-if="options.buttonIcon" :name="options.buttonIcon" left />
 				<span v-text="options.buttonLabel" />
 			</v-button>
@@ -615,7 +708,18 @@ onBeforeUnmount(() => end(false));
 		</template>
 
 		<Teleport v-if="active && !paused" :to="host">
-			<div ref="layer" class="tour-layer" :class="{ 'tour-fresh': fresh }" @animationend.self="fresh = false">
+			<div
+				ref="layer"
+				class="tour-layer"
+				:class="{ 'tour-fresh': fresh }"
+				@animationend.self="fresh = false"
+				@mousedown="onPress"
+				@wheel.passive="onWheel"
+				@pointerdown="onFinger"
+				@pointermove="onFinger"
+				@pointerup="onFinger"
+				@pointercancel="onFinger"
+			>
 				<div class="tour-dim" :style="{ clipPath: `path(evenodd, '${outline}')` }" />
 
 				<div
@@ -625,6 +729,7 @@ onBeforeUnmount(() => end(false));
 					:class="{ 'tour-placed': placed }"
 					:style="{ left: `${position.x}px`, top: `${position.y}px`, maxHeight: maxHeight === null ? undefined : `${maxHeight}px` }"
 					role="dialog"
+					aria-modal="true"
 					tabindex="-1"
 					:aria-labelledby="step.title ? `${id}-title` : undefined"
 					:aria-label="step.title ? undefined : announced"
@@ -645,7 +750,7 @@ onBeforeUnmount(() => end(false));
 						:aria-label="scrolls ? 'Text of the step' : undefined"
 						v-text="step.description"
 					/>
-					<div v-if="step.forceClick" class="tour-hint">Click the highlighted part to continue.</div>
+					<div v-if="note && user.admin" class="tour-note">{{ note }} Only administrators see this note.</div>
 
 					<div class="tour-footer">
 						<span class="tour-progress" v-text="progressText(index, tour.length)" />
@@ -654,13 +759,13 @@ onBeforeUnmount(() => end(false));
 							{{ t('back', 'Back') }}
 						</v-button>
 
-						<v-button v-if="!step.forceClick" ref="primaryButton" class="tour-next" small @click="next">
+						<v-button ref="primaryButton" class="tour-next" small @click="next">
 							{{ last ? t('done', 'Done') : t('next', 'Next') }}
 						</v-button>
 					</div>
-				</div>
 
-				<div class="tour-live" role="status" aria-live="polite" v-text="announced" />
+					<div class="tour-live" role="status" aria-live="polite" v-text="announced" />
+				</div>
 			</div>
 		</Teleport>
 	</div>
@@ -680,12 +785,13 @@ onBeforeUnmount(() => end(false));
 }
 
 /*
- * The layer covers the window and takes no clicks itself; the dimming and
- * the box do. It sits one level under the app's menus (600,
- * app/src/components/v-menu.vue), so a dropdown or a date picker which the
- * highlighted field opens is drawn above the dimming and can be used. While
- * a dialog or a drawer is open the layer is inside it (see `hostOf`), above
- * everything the dialog shows.
+ * The layer covers the window and takes every click and every touch, in
+ * the cut-out too: what a step shows is to be looked at, and only the box
+ * is used. A finger on it scrolls nothing by itself (`onFinger` moves the
+ * page). It sits one level under the app's menus and its centred dialogs
+ * (600, app/src/components/v-menu.vue and v-dialog.vue:140-166). While the
+ * tour runs in a drawer the layer is inside it (see `hostOf`), above
+ * everything the drawer shows.
  *
  * Its radius draws nothing: it is the theme's radius, read back in pixels
  * for the corners of the cut-out.
@@ -695,7 +801,7 @@ onBeforeUnmount(() => end(false));
 	inset: 0;
 	z-index: 599;
 	border-radius: var(--theme--border-radius);
-	pointer-events: none;
+	touch-action: none;
 }
 
 /*
@@ -720,15 +826,13 @@ onBeforeUnmount(() => end(false));
  * one colour of the package which is not a theme token. The fallback is the
  * light theme's value.
  *
- * The clip path is the window with the cut-out as a hole. What is clipped
- * away is neither drawn nor hit by the pointer, so the target under the hole
- * is used as if the layer were not there, and everything else is covered.
+ * The clip path is the window with the cut-out as a hole: what is clipped
+ * away is not drawn, so the target shows through as it is.
  */
 .tour-dim {
 	position: absolute;
 	inset: 0;
 	background-color: var(--overlay-color, rgb(38 50 56 / 80%));
-	pointer-events: auto;
 }
 
 /* The look of the app's menus (app/src/components/v-menu.vue), which follows the theme. */
@@ -750,7 +854,6 @@ onBeforeUnmount(() => end(false));
 	border-radius: var(--theme--popover--menu--border-radius);
 	box-shadow: var(--theme--popover--menu--box-shadow);
 	visibility: hidden;
-	pointer-events: auto;
 }
 
 .tour-box.tour-placed {
@@ -817,12 +920,12 @@ onBeforeUnmount(() => end(false));
 }
 
 .tour-title + .tour-text,
-.tour-hint {
+.tour-note {
 	margin-block-start: 0.375rem;
 }
 
-.tour-hint {
-	color: var(--theme--foreground-subdued);
+.tour-note {
+	color: var(--theme--warning);
 }
 
 .tour-footer {
@@ -845,7 +948,10 @@ onBeforeUnmount(() => end(false));
 	white-space: nowrap;
 }
 
-/* For a screen reader only. */
+/*
+ * For a screen reader only. It is in the box, which says that it is all
+ * there is to use (`aria-modal`), so what is outside it may go unheard.
+ */
 .tour-live {
 	position: absolute;
 	inline-size: 1px;
@@ -862,6 +968,18 @@ onBeforeUnmount(() => end(false));
 
 	.tour-close {
 		transition: none;
+	}
+}
+
+/*
+ * Under a contrast theme of the system the shadow of the box is not drawn
+ * and its background is that of the page, so a line tells it from the page.
+ * The dimming keeps how much it lets through, in the colour of the page, so
+ * what is cut out still stands out from the rest.
+ */
+@media (forced-colors: active) {
+	.tour-box {
+		border: 1px solid CanvasText;
 	}
 }
 </style>

@@ -1,15 +1,24 @@
 // Browser tests of the Tour interface in the sandbox Directus
 // (see ../../../sandbox/README.md). They cover what the unit tests cannot:
 // that the built bundle loads in a real Data Studio, that a tour finds its
-// targets in a real form, dims the page around them and leaves them usable,
-// and that keys, focus, drawers and what is remembered behave.
-import { expect, openItem, test } from '../../../sandbox/support/fixtures.ts';
+// targets in a real form, dims the page around them and keeps the page out
+// of reach, and that keys, focus, drawers and what is remembered behave.
+import { expect, openItem, test, type Api } from '../../../sandbox/support/fixtures.ts';
 
 type Page = Parameters<typeof openItem>[0];
 
 const COLLECTION = 'sandbox_tour';
 const PARTS = 'sandbox_tour_parts';
 const AUTO = 'sandbox_tour_auto';
+
+// A related item whose tour starts by itself, in the drawer it opens in.
+const HELPERS = 'sandbox_tour_helpers';
+
+// A collection whose fields were made in another order than its form shows them, some of them in a group.
+const ORDER = 'sandbox_tour_order';
+
+// A user who is no administrator, and may read the items of the page.
+const EDITOR = { email: 'sandbox-tour-editor@example.com', password: 'sandbox-tour-editor', name: 'Sandbox tour editor' };
 
 // A collection with translations, whose form of a translation is drawn inside the form of the item, and with a
 // relation to itself, whose drawer shows the same fields as the page.
@@ -33,18 +42,35 @@ const input = (name: string, meta: object = {}) => ({ field: name, type: 'string
 const ID = { field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } };
 
 const GUIDE = [
-	{ field: 'title', title: 'The title', description: 'What the page is called.' },
-	{ field: 'body', title: 'The body', description: 'The text of the page.\nOn two lines.' },
+	{ fields: ['title'], title: 'The title', description: 'What the page is called.' },
+	{ fields: ['body'], title: 'The body', description: 'The text of the page.\nOn two lines.' },
 	{ title: 'That is all', description: 'A closing word.' },
 ];
 
 // The item the tests open, a second one for the batch edit, the related item which opens in a drawer, and the item
-// whose tour starts by itself, and a book with a translation and a parent.
+// whose tour starts by itself, and a book with a translation, a parent and a grandparent.
 let id: number;
 let other: number;
 let part: number;
 let auto: number;
 let book: number;
+
+/** Makes the user who is no administrator, afresh, with a role and a policy of their own. */
+async function makeEditor(api: Api) {
+	const { email, password, name } = EDITOR;
+	const named = (path: string) => api.get<{ id: string }[]>(`/${path}?filter[name][_eq]=${encodeURIComponent(name)}&fields=id`);
+
+	for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${email}&fields=id`)) await api.delete(`/users/${user.id}`);
+	for (const role of await named('roles')) await api.delete(`/roles/${role.id}`);
+	for (const policy of await named('policies')) await api.delete(`/policies/${policy.id}`);
+
+	const policy = await api.post<{ id: string }>('/policies', { name, icon: 'badge', app_access: true, admin_access: false });
+	await api.post('/permissions', { policy: policy.id, collection: COLLECTION, action: 'read', fields: ['*'], permissions: {}, validation: {} });
+
+	const role = await api.post<{ id: string }>('/roles', { name });
+	await api.post('/access', { role: role.id, policy: policy.id });
+	await api.post('/users', { email, password, role: role.id });
+}
 
 test.beforeAll(async ({ api }) => {
 	// Directus 11.17.4 on SQLite fails to drop a collection which has a relation to itself, so that field goes first.
@@ -52,7 +78,34 @@ test.beforeAll(async ({ api }) => {
 	const related = existing.includes(BOOKS) && (await api.get<{ field: string }[]>(`/fields/${BOOKS}`)).some((entry) => entry.field === 'parent');
 	if (related) await api.delete(`/fields/${BOOKS}/parent`);
 
-	await api.drop(COLLECTION, PARTS, AUTO, WORDS, BOOKS, LANGUAGES);
+	await api.drop(COLLECTION, PARTS, HELPERS, ORDER, AUTO, WORDS, BOOKS, LANGUAGES);
+
+	await api.post('/collections', {
+		collection: ORDER,
+		meta: { icon: 'sort' },
+		schema: {},
+		fields: [
+			{ ...ID, meta: { hidden: true, sort: 1 } },
+			input('last', { sort: 6 }),
+			input('inside_b', { group: 'box', sort: 2 }),
+			{ field: 'box', type: 'alias', schema: null, meta: { special: ['alias', 'no-data', 'group'], interface: 'group-detail', width: 'full', sort: 4 } },
+			tour('guide', { steps: [{ fields: ['first'], title: 'The first field' }] }, { sort: 2 }),
+			input('inside_a', { group: 'box', sort: 1 }),
+			input('first', { sort: 3 }),
+			input('after', { sort: 5 }),
+		],
+	});
+
+	await api.post('/collections', {
+		collection: HELPERS,
+		meta: { icon: 'support', display_template: '{{title}}' },
+		schema: {},
+		fields: [
+			ID,
+			input('title', { width: 'full' }),
+			tour('welcome', { autoStart: true, steps: [{ fields: ['title'], title: 'The title of the helper' }, { title: 'That is the helper' }] }),
+		],
+	});
 
 	await api.post('/collections', {
 		collection: PARTS,
@@ -63,8 +116,8 @@ test.beforeAll(async ({ api }) => {
 			tour('guide', {
 				buttonLabel: 'Tour of the part',
 				steps: [
-					{ field: 'title', title: 'The title of the part', description: 'Not the title of the page.' },
-					{ field: 'detail', title: 'The detail' },
+					{ fields: ['title'], title: 'The title of the part', description: 'Not the title of the page.' },
+					{ fields: ['detail'], title: 'The detail' },
 				],
 			}),
 			// The same key as a field of the page.
@@ -80,7 +133,7 @@ test.beforeAll(async ({ api }) => {
 		fields: [
 			ID,
 			tour('guide', { buttonLabel: 'Take the tour', steps: GUIDE }),
-			tour('plain', { steps: [{ field: 'title', title: 'The only step' }] }),
+			tour('plain', { steps: [{ fields: ['title'], title: 'The only step' }] }),
 			input('title'),
 			input('subtitle'),
 			{ field: 'body', type: 'text', schema: {}, meta: { interface: 'input-multiline', width: 'full' } },
@@ -100,60 +153,42 @@ test.beforeAll(async ({ api }) => {
 				schema: {},
 				meta: { interface: 'select-dropdown-m2o', special: ['m2o'], width: 'full', options: { template: '{{title}}' } },
 			},
+			{
+				field: 'helper',
+				type: 'integer',
+				schema: {},
+				meta: { interface: 'select-dropdown-m2o', special: ['m2o'], width: 'full', options: { template: '{{title}}' } },
+			},
 
-			tour('bare', { buttonLabel: '   ', buttonIcon: null, steps: [{ field: 'title', title: 'The only step' }] }),
-			tour('locked', { buttonLabel: 'Read-only', steps: [{ field: 'title', title: 'The only step' }] }, { readonly: true }),
+			tour('bare', { buttonLabel: '   ', buttonIcon: null, steps: [{ fields: ['title'], title: 'The only step' }] }),
+			tour('locked', { buttonLabel: 'Read-only', steps: [{ fields: ['title'], title: 'The only step' }] }, { readonly: true }),
 			tour('empty', {}),
 			// Nothing here is of the type it should be.
 			tour('broken', { steps: 'nonsense', buttonLabel: 7, buttonIcon: 12, autoStart: 'yes' }),
 			tour('skips', {
 				buttonLabel: 'Skips',
 				steps: [
-					{ field: 'title', title: 'First' },
-					{ field: 'secret', title: 'Hidden by a condition' },
-					{ field: 'inner', title: 'In a closed group' },
+					{ fields: ['title'], title: 'First' },
+					{ fields: ['secret'], title: 'Hidden by a condition' },
+					{ fields: ['inner'], title: 'In a closed group' },
 					{ element: '.sandbox-tour-no-such-thing', title: 'Matches nothing' },
 					{ element: '#1abc', title: 'Not a selector' },
-					{ field: 'no_such_field', title: 'Not a field' },
-					{ field: 'body', title: 'Last' },
+					{ fields: ['no_such_field'], title: 'Not a field' },
+					{ fields: ['body'], title: 'Last' },
 				],
 			}),
 			tour('nothing', {
 				buttonLabel: 'Nothing to show',
 				steps: [
-					{ field: 'no_such_field', title: 'Not a field' },
+					{ fields: ['no_such_field'], title: 'Not a field' },
 					{ element: '#1abc', title: 'Not a selector' },
 				],
 			}),
 			tour('centred', {
 				buttonLabel: 'Centred',
 				steps: [
-					{ title: 'Welcome', description: 'In the middle of the window.', side: 'top', align: 'end', forceClick: true },
-					{ field: 'title', title: 'Then a field' },
-				],
-			}),
-			tour('clicks', {
-				buttonLabel: 'Clicks',
-				steps: [
-					{ field: 'title', title: 'Before' },
-					{ field: 'part', title: 'Open the part', description: 'With the button at its end.', forceClick: true },
-					{ element: '#dialog-outlet [data-field="detail"]', title: 'In the drawer', preventBack: true },
-					{ title: 'After' },
-				],
-			}),
-			tour('reveals', {
-				buttonLabel: 'Reveals',
-				steps: [
-					{ field: 'flag', title: 'Turn it on', forceClick: true },
-					{ field: 'secret', title: 'Now it is here' },
-				],
-			}),
-			tour('noback', {
-				buttonLabel: 'No going back',
-				steps: [
-					{ field: 'title', title: 'One' },
-					{ field: 'body', title: 'Two', preventBack: true },
-					{ field: 'subtitle', title: 'Three' },
+					{ title: 'Welcome', description: 'In the middle of the window.', side: 'top', align: 'end' },
+					{ fields: ['title'], title: 'Then a field' },
 				],
 			}),
 			tour('markup', {
@@ -169,18 +204,18 @@ test.beforeAll(async ({ api }) => {
 			tour('aligned', {
 				buttonLabel: 'Aligned',
 				steps: [
-					{ field: 'subtitle', side: 'bottom', align: 'start', title: 'Below, start' },
-					{ field: 'subtitle', side: 'bottom', align: 'end', title: 'Below, end' },
-					{ field: 'subtitle', side: 'start', title: 'At the start' },
-					{ field: 'title', side: 'end', title: 'At the end' },
-					{ field: 'subtitle', side: 'top', align: 'center', title: 'Above, centre' },
+					{ fields: ['subtitle'], side: 'bottom', align: 'start', title: 'Below, start' },
+					{ fields: ['subtitle'], side: 'bottom', align: 'end', title: 'Below, end' },
+					{ fields: ['subtitle'], side: 'start', title: 'At the start' },
+					{ fields: ['title'], side: 'end', title: 'At the end' },
+					{ fields: ['subtitle'], side: 'top', align: 'center', title: 'Above, centre' },
 				],
 			}),
 			tour('distant', {
 				buttonLabel: 'Distant',
 				steps: [
-					{ field: 'title', title: 'Near' },
-					{ field: 'far', title: 'Far away' },
+					{ fields: ['title'], title: 'Near' },
+					{ fields: ['far'], title: 'Far away' },
 				],
 			}),
 			tour('saving', { buttonLabel: 'Saving', steps: [{ element: SAVE, title: 'The save button' }] }),
@@ -188,47 +223,47 @@ test.beforeAll(async ({ api }) => {
 				buttonLabel: 'Orphan',
 				steps: [
 					{ element: '.sandbox-tour-no-such-thing', title: 'Never' },
-					{ field: 'title', title: 'Second' },
-					{ field: 'body', title: 'Third' },
-				],
-			}),
-			tour('related', {
-				buttonLabel: 'Related',
-				steps: [
-					{ field: 'part', title: 'The part' },
-					{ field: 'title', title: 'Then the title' },
+					{ fields: ['title'], title: 'Second' },
+					{ fields: ['body'], title: 'Third' },
 				],
 			}),
 			tour('wordy', {
 				buttonLabel: 'Wordy',
 				steps: [
-					{ field: 'title', title: 'Long', description: Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of sixty.`).join('\n') },
-					{ field: 'title', title: 'Short', description: 'One line.' },
+					{ fields: ['title'], title: 'Long', description: Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of sixty.`).join('\n') },
+					{ fields: ['title'], title: 'Short', description: 'One line.' },
 				],
 			}),
 			tour('late', {
 				buttonLabel: 'Late',
 				steps: [
-					{ field: 'title', title: 'First' },
+					{ fields: ['title'], title: 'First' },
 					{ element: '#sandbox-tour-late', title: 'Late' },
-					{ field: 'body', title: 'After' },
+					{ fields: ['body'], title: 'After' },
 				],
 			}),
 			tour('beside', {
 				buttonLabel: 'Beside',
 				steps: [
-					{ field: 'title', title: 'Near' },
+					{ fields: ['title'], title: 'Near' },
 					{ element: '#sidebar .accordion-trigger', title: 'In the sidebar' },
 				],
 			}),
 			tour('translated', {
 				buttonLabel: '$t:sandbox_tour_hello',
 				steps: [
-					{ field: 'title', title: '$t:sandbox_tour_hello', description: '$t:sandbox_tour_hello' },
-					{ field: 'title', title: 'A reference inside a text', description: 'In short: $t:sandbox_tour_hello' },
+					{ fields: ['title'], title: '$t:sandbox_tour_hello', description: '$t:sandbox_tour_hello' },
+					{ fields: ['title'], title: 'A reference inside a text', description: 'In short: $t:sandbox_tour_hello' },
 				],
 			}),
-			tour('choosing', { buttonLabel: 'Choosing', steps: [{ field: 'kind', title: 'The kind' }] }),
+			tour('choosing', {
+				buttonLabel: 'Choosing',
+				steps: [
+					{ fields: ['kind'], title: 'The kind' },
+					{ fields: ['part'], title: 'The part' },
+					{ fields: ['flag'], title: 'The flag' },
+				],
+			}),
 			{
 				field: 'kind',
 				type: 'string',
@@ -240,6 +275,27 @@ test.beforeAll(async ({ api }) => {
 				},
 			},
 
+			// A button of each type, and one of a type which is none.
+			tour('primary', { buttonLabel: 'Primary', buttonType: 'primary', steps: [{ fields: ['title'], title: 'The only step' }] }),
+			tour('danger', { buttonLabel: 'Danger', buttonType: 'danger', steps: [{ fields: ['title'], title: 'The only step' }] }),
+			tour('purple', { buttonLabel: 'Purple', buttonType: 'purple', steps: [{ fields: ['title'], title: 'The only step' }] }),
+
+			// Steps which name several fields, and the block of fields they name: one wide, two side by side, one wide.
+			tour('pair', { buttonLabel: 'Pair', steps: [{ fields: ['right', 'left'], title: 'Two side by side' }, { fields: ['wide'], title: 'Then one' }] }),
+			tour('block', { buttonLabel: 'Block', steps: [{ fields: ['under', 'left', 'wide', 'right'], title: 'All four' }] }),
+			tour('ell', { buttonLabel: 'Ell', steps: [{ fields: ['wide', 'left'], title: 'A wide one and a narrow one' }, { fields: ['under'], title: 'Then one' }] }),
+			tour('apart', {
+				buttonLabel: 'Apart',
+				steps: [
+					{ fields: ['wide', 'under'], title: 'Two which are apart' },
+					{ fields: ['under', 'no_such_field', 'secret'], title: 'One of three is there' },
+				],
+			}),
+			input('wide', { width: 'full' }),
+			input('left'),
+			input('right'),
+			input('under', { width: 'full' }),
+
 			// Room to scroll.
 			...Array.from({ length: 12 }, (_, index) => input(`filler_${index + 1}`, { width: 'full' })),
 			input('far', { width: 'full' }),
@@ -247,6 +303,7 @@ test.beforeAll(async ({ api }) => {
 	});
 
 	await api.post('/relations', { collection: COLLECTION, field: 'part', related_collection: PARTS });
+	await api.post('/relations', { collection: COLLECTION, field: 'helper', related_collection: HELPERS });
 
 	await api.post('/collections', {
 		collection: AUTO,
@@ -259,7 +316,7 @@ test.beforeAll(async ({ api }) => {
 				autoStart: true,
 				steps: [
 					{ title: 'Welcome', description: 'Shown once.' },
-					{ field: 'name', title: 'The name' },
+					{ fields: ['name'], title: 'The name' },
 				],
 			}),
 		],
@@ -286,7 +343,7 @@ test.beforeAll(async ({ api }) => {
 				meta: { special: ['translations'], interface: 'translations', width: 'full', options: { languageField: 'name' } },
 			},
 			input('title', { width: 'full' }),
-			tour('guide', { buttonLabel: 'Tour of the book', steps: [{ field: 'title', title: 'The title of the book' }] }),
+			tour('guide', { buttonLabel: 'Tour of the book', steps: [{ fields: ['title'], title: 'The title of the book' }] }),
 			{
 				field: 'parent',
 				type: 'integer',
@@ -304,7 +361,7 @@ test.beforeAll(async ({ api }) => {
 			ID,
 			{ field: `${BOOKS}_id`, type: 'integer', schema: {}, meta: { hidden: true } },
 			{ field: 'languages_code', type: 'string', schema: {}, meta: { hidden: true } },
-			tour('guide', { buttonLabel: 'Tour of the translation', steps: [{ field: 'title', title: 'The title in a language' }] }),
+			tour('guide', { buttonLabel: 'Tour of the translation', steps: [{ fields: ['title'], title: 'The title in a language' }] }),
 			input('title', { width: 'full' }),
 		],
 	});
@@ -319,7 +376,8 @@ test.beforeAll(async ({ api }) => {
 	await api.post('/relations', { collection: BOOKS, field: 'parent', related_collection: BOOKS });
 
 	await api.post(`/items/${LANGUAGES}`, { code: 'en-US', name: 'English' });
-	const first = (await api.post(`/items/${BOOKS}`, { title: 'The first book' })).id;
+	const oldest = (await api.post(`/items/${BOOKS}`, { title: 'The oldest book' })).id;
+	const first = (await api.post(`/items/${BOOKS}`, { title: 'The first book', parent: oldest })).id;
 	book = (
 		await api.post(`/items/${BOOKS}`, {
 			title: 'The second book',
@@ -329,11 +387,14 @@ test.beforeAll(async ({ api }) => {
 	).id;
 
 	part = (await api.post(`/items/${PARTS}`, { title: 'A part', detail: 'Its detail' })).id;
+	const helper = (await api.post(`/items/${HELPERS}`, { title: 'A helper' })).id;
 
-	const values = { title: 'A page', subtitle: 'About nothing much', body: 'Some text.', flag: false, secret: 'Hush', inner: 'Inside', part, far: 'Far' };
+	const values = { title: 'A page', subtitle: 'About nothing much', body: 'Some text.', flag: false, secret: 'Hush', inner: 'Inside', part, helper, far: 'Far' };
 	id = (await api.post(`/items/${COLLECTION}`, values)).id;
 	other = (await api.post(`/items/${COLLECTION}`, values)).id;
 	auto = (await api.post(`/items/${AUTO}`, { name: 'A name' })).id;
+
+	await makeEditor(api);
 });
 
 // A field of the page's own form. A drawer has a `main` too, so that is not what tells the two apart.
@@ -361,9 +422,9 @@ async function start(page: Page, name: string) {
 type Edges = { left: number; top: number; right: number; bottom: number };
 
 /**
- * The hole in the dimming, found the way a pointer finds it: from a point
- * inside it outwards, pixel by pixel, until the dimming is hit. `null` when
- * the point itself is covered.
+ * The hole in the dimming, found the way a pointer would find it were the
+ * tour's layer not over it: from a point inside it outwards, pixel by
+ * pixel, until the dimming is hit. `null` when the point itself is dimmed.
  */
 function holeAt(page: Page, at: { x: number; y: number }): Promise<Edges | null> {
 	return page.evaluate(({ x, y }) => {
@@ -389,12 +450,28 @@ const centre = (rect: Box) => ({ x: Math.round(rect.x + rect.width / 2), y: Math
 /** The cut-out is a little larger than the element it is around: 6px on every side. */
 const PADDING = 6;
 
-/** Waits until the hole in the dimming is around the element, and has stopped moving there. */
-async function expectHoleAround(page: Page, target: ReturnType<Page['locator']>, clip: Partial<Edges> = {}) {
+type Locator = ReturnType<Page['locator']>;
+
+/** The rectangle around several elements. */
+async function around(targets: Locator[]): Promise<Box> {
+	const rects = await Promise.all(targets.map(async (target) => (await target.boundingBox())!));
+	const x = Math.min(...rects.map((rect) => rect.x));
+	const y = Math.min(...rects.map((rect) => rect.y));
+
+	return { x, y, width: Math.max(...rects.map((rect) => rect.x + rect.width)) - x, height: Math.max(...rects.map((rect) => rect.y + rect.height)) - y };
+}
+
+/**
+ * Waits until the hole in the dimming is around the element, or around all of several, and has stopped moving
+ * there. The hole is looked for from the middle of the first.
+ */
+async function expectHoleAround(page: Page, target: Locator | Locator[], clip: Partial<Edges> = {}) {
+	const targets = Array.isArray(target) ? target : [target];
+
 	await expect
 		.poll(async () => {
-			const rect = (await target.boundingBox())!;
-			const hole = await holeAt(page, centre(rect));
+			const rect = await around(targets);
+			const hole = await holeAt(page, centre((await targets[0]!.boundingBox())!));
 			if (!hole) return 'covered';
 
 			const wanted = {
@@ -410,9 +487,13 @@ async function expectHoleAround(page: Page, target: ReturnType<Page['locator']>,
 		.toBe('around');
 }
 
-/** Whether the dimming takes the pointer at a point of the window. */
+/** Whether the page is dimmed at a point of the window. */
 const covered = (page: Page, x: number, y: number) =>
 	page.evaluate(([left, top]) => document.elementFromPoint(left!, top!) === document.querySelector('.tour-dim'), [x, y]);
+
+/** Whether a pointer at a point of the window reaches anything of the page, and not the tour. */
+const reachable = (page: Page, x: number, y: number) =>
+	page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.closest('.tour-layer') === null, [x, y]);
 
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -444,7 +525,7 @@ test('draws a button with the label and the icon of the options, and a notice wi
 	await expect(edited(page)).toHaveCount(0);
 });
 
-test('a click dims the page around the first field, which stays usable, and shows the box with the focus on Next', async ({ page }) => {
+test('a click dims the page around the first field, keeps the page out of reach, and shows the box with the focus on Next', async ({ page }) => {
 	await openItem(page, COLLECTION, id);
 	await start(page, 'guide');
 
@@ -458,7 +539,10 @@ test('a click dims the page around the first field, which stays usable, and show
 	// A dialog, named by its title and described by its text.
 	await expect(page.getByRole('dialog', { name: 'The title' })).toBeVisible();
 	await expect(page.getByRole('dialog', { name: 'The title' })).toHaveAccessibleDescription('What the page is called.');
-	await expect(layer(page).locator('.tour-live')).toHaveText('Step 1 of 3: The title');
+
+	// It says of itself that it is all there is to use, and what it tells a screen reader of a step is inside it.
+	await expect(page.getByRole('dialog', { name: 'The title' })).toHaveAttribute('aria-modal', 'true');
+	await expect(box(page).locator('.tour-live')).toHaveText('Step 1 of 3: The title');
 
 	// The hole is around the wrapper of the field, label and all, and nowhere else.
 	await expectHoleAround(page, fieldOf(page, 'title'));
@@ -478,10 +562,20 @@ test('a click dims the page around the first field, which stays usable, and show
 	await expect(title(page)).toHaveText('The title');
 	await expect(fieldOf(page, 'subtitle').locator('input')).not.toBeFocused();
 
-	// The field in the hole takes a click and what is typed.
-	await fieldOf(page, 'title').locator('input').click();
-	await page.keyboard.type(' typed');
-	await expect(fieldOf(page, 'title').locator('input')).toHaveValue('A page typed');
+	// The field in the hole is shown, not used: no pointer reaches it, a click on it changes nothing and takes
+	// nothing, and the focus is still on Next.
+	const field = (await fieldOf(page, 'title').locator('input').boundingBox())!;
+	expect(await reachable(page, centre(field).x, centre(field).y)).toBe(false);
+	expect(await reachable(page, target.x + 10, target.y + 8)).toBe(false);
+
+	await page.mouse.click(centre(field).x, centre(field).y);
+	await page.mouse.dblclick(centre(field).x, centre(field).y);
+	await expect(fieldOf(page, 'title').locator('input')).not.toBeFocused();
+	await expect(next(page)).toBeFocused();
+	await page.keyboard.type('typed');
+	await expect(fieldOf(page, 'title').locator('input')).toHaveValue('A page');
+	await expect(title(page)).toHaveText('The title');
+	await expect(edited(page)).toHaveCount(0);
 });
 
 test('Next, Back and the arrow keys move one step, and Done ends the tour with the focus back on the button', async ({ page }) => {
@@ -649,108 +743,9 @@ test('a step without a target is shown in the middle of the window, without a ho
 		}
 	}
 
-	// There is nothing to click, so the step has its Next whatever its options say.
-	await expect(box(page).locator('.tour-hint')).toHaveCount(0);
 	await next(page).click();
 	await expect(title(page)).toHaveText('Then a field');
 	await expectHoleAround(page, fieldOf(page, 'title'));
-});
-
-test('click to continue moves on at a click which the control keeps to itself, into the drawer it opens', async ({ page }) => {
-	await openItem(page, COLLECTION, id);
-
-	const pencil = fieldOf(page, 'part').locator('.item-actions button:has([data-icon="edit"])');
-	const drawer = page.locator('#dialog-outlet .v-drawer');
-
-	await start(page, 'clicks');
-	await expect(title(page)).toHaveText('Before');
-	await next(page).click();
-
-	// The step waits for a click: no Next, a line which says so, and the arrow key does not go on.
-	await expect(title(page)).toHaveText('Open the part');
-	await expect(next(page)).toHaveCount(0);
-	await expect(box(page).locator('.tour-hint')).toHaveText('Click the highlighted part to continue.');
-	await expect(box(page)).toBeFocused();
-	await page.keyboard.press('ArrowRight');
-	await expect(title(page)).toHaveText('Open the part');
-
-	// A click on the dimming is not a click on the target.
-	await page.mouse.click(5, 5);
-	await expect(title(page)).toHaveText('Open the part');
-
-	// The pencil of the stock many-to-one opens the related item, and keeps its click from the elements around it.
-	await pencil.click();
-
-	// The click did what it does, and the tour went on to a field of the drawer, which it waited for.
-	await expect(drawer).toBeVisible();
-	await expect(title(page)).toHaveText('In the drawer');
-	await expect(progress(page)).toHaveText('3 / 4');
-	await expectHoleAround(page, page.locator('#dialog-outlet .field[data-field="detail"]'));
-
-	// The layer lives in the open drawer now, where the focus is trapped: the box can be focused and clicked. It moves
-	// in once the drawer has finished coming in, which can be a moment after the hole is in place, so this waits.
-	await expect.poll(() => layer(page).evaluate((element) => element.parentElement?.parentElement?.id)).toBe('dialog-outlet');
-	await expect(next(page)).toBeFocused();
-
-	// No going back from here.
-	await expect(back(page)).toHaveCount(0);
-	await page.keyboard.press('ArrowLeft');
-	await expect(title(page)).toHaveText('In the drawer');
-
-	// The closing step has no target, and stays with the drawer the tour is in.
-	await next(page).click();
-	await expect(title(page)).toHaveText('After');
-	expect(await layer(page).evaluate((element) => element.parentElement?.parentElement?.id)).toBe('dialog-outlet');
-	await next(page).click();
-	await expect(layer(page)).toHaveCount(0);
-
-	// The button which started the tour is behind the drawer, so the focus is left in the drawer.
-	await expect(drawer).toBeVisible();
-	await expect.poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement?.closest('#dialog-outlet .v-drawer') !== null)).toBe(true);
-
-	// The drawer is still there, and is closed by its own button.
-	await drawer.locator('.cancel, .v-button:has([data-icon="close"]) button').first().click();
-	await expect(drawer).toHaveCount(0);
-
-	// Nothing of the tour is left on the pencil: it opens the drawer, and no tour moves.
-	await pencil.click();
-	await expect(drawer).toBeVisible();
-	await expect(layer(page)).toHaveCount(0);
-	await drawer.locator('.cancel, .v-button:has([data-icon="close"]) button').first().click();
-	await expect(drawer).toHaveCount(0);
-
-	// A second run starts at its first step and stays there when its target is clicked.
-	await start(page, 'clicks');
-	await expect(title(page)).toHaveText('Before');
-	await expect(progress(page)).toHaveText('1 / 4');
-	await fieldOf(page, 'title').locator('input').click();
-	await expect(title(page)).toHaveText('Before');
-});
-
-test('click to continue waits for a field which the click brings into the form', async ({ page }) => {
-	await openItem(page, COLLECTION, id);
-	await expect(fieldOf(page, 'secret')).toHaveCount(0);
-
-	// The only step with a target at the start waits for a click on the switch.
-	await start(page, 'reveals');
-	await expect(title(page)).toHaveText('Turn it on');
-	await expect(next(page)).toHaveCount(0);
-
-	// The click turns the flag on, a condition of the form shows the field, and the tour finds it there.
-	await fieldOf(page, 'flag').locator('.v-checkbox').click();
-	await expect(title(page)).toHaveText('Now it is here');
-	await expect(progress(page)).toHaveText('2 / 2');
-	await expectHoleAround(page, fieldOf(page, 'secret'));
-	await expect(fieldOf(page, 'flag').locator('.v-checkbox')).toHaveAttribute('aria-pressed', 'true');
-
-	// Back to the step which waits, and on with the keyboard: Space on the switch is a click too. It turns the flag
-	// off, the field goes, and with nothing left to show the tour ends.
-	await back(page).click();
-	await expect(title(page)).toHaveText('Turn it on');
-	await fieldOf(page, 'flag').locator('.v-checkbox').focus();
-	await page.keyboard.press('Space');
-	await expect(layer(page)).toHaveCount(0);
-	await expect(fieldOf(page, 'secret')).toHaveCount(0);
 });
 
 test('a target which is not there yet is waited for, for about half a second, and then skipped', async ({ page }) => {
@@ -788,25 +783,6 @@ test('a target which is not there yet is waited for, for about half a second, an
 	await expect(title(page)).toHaveText('After');
 });
 
-test('a step which forbids going back offers no Back and ignores the arrow', async ({ page }) => {
-	await openItem(page, COLLECTION, id);
-	await start(page, 'noback');
-
-	await next(page).click();
-	await expect(title(page)).toHaveText('Two');
-	await expect(back(page)).toHaveCount(0);
-
-	await page.keyboard.press('ArrowLeft');
-	await expect(title(page)).toHaveText('Two');
-	await expect(progress(page)).toHaveText('2 / 3');
-
-	// The step after it has its Back, which leads here.
-	await next(page).click();
-	await expect(title(page)).toHaveText('Three');
-	await back(page).click();
-	await expect(title(page)).toHaveText('Two');
-});
-
 test('a target out of sight is scrolled into view, and the hole follows it when the form scrolls or the window changes', async ({ page }) => {
 	await openItem(page, COLLECTION, id);
 
@@ -814,14 +790,41 @@ test('a target out of sight is scrolled into view, and the hole follows it when 
 	await expect(far).not.toBeInViewport();
 
 	await start(page, 'distant');
-	await next(page).click();
+
+	// Goes on to the next step and returns where the field and the box were on the frames after that.
+	const way = await page.evaluate(
+		() =>
+			new Promise<{ field: number[]; box: number[] }>((resolve) => {
+				const field = document.querySelector('#main-content .field[data-field="far"]')!;
+				const seen = { field: [] as number[], box: [] as number[] };
+				let frames = 0;
+
+				const sample = () => {
+					const now = { field: field.getBoundingClientRect().y, box: document.querySelector('.tour-box')!.getBoundingClientRect().y };
+					for (const name of ['field', 'box'] as const) if (seen[name].at(-1) !== now[name]) seen[name].push(now[name]);
+
+					if (++frames < 60) requestAnimationFrame(sample);
+					else resolve(seen);
+				};
+
+				document.querySelector<HTMLElement>('.tour-next button')!.click();
+				requestAnimationFrame(sample);
+			}),
+	);
+
 	await expect(title(page)).toHaveText('Far away');
+
+	// The page did not jump there: the field came up through places in between, always upwards, and the box went
+	// to its new place through places in between too.
+	expect(way.field.length).toBeGreaterThan(5);
+	expect(way.field).toEqual([...way.field].sort((one, other) => other - one));
+	expect(way.box.length).toBeGreaterThan(5);
 
 	await expect(far).toBeInViewport({ ratio: 1 });
 	await expectHoleAround(page, far);
 	expect(overlap((await box(page).boundingBox())!, (await far.boundingBox())!)).toBe(false);
 
-	// The form scrolls under the pointer, which is over the hole.
+	// A wheel which is turned over the hole scrolls the form, though the layer of the tour lies over it.
 	const before = (await far.boundingBox())!;
 	await page.mouse.move(centre(before).x, centre(before).y);
 	await page.mouse.wheel(0, -40);
@@ -829,6 +832,25 @@ test('a target out of sight is scrolled into view, and the hole follows it when 
 	await expect(far).toBeInViewport({ ratio: 1 });
 	await expectHoleAround(page, far);
 	expect(overlap((await box(page).boundingBox())!, (await far.boundingBox())!)).toBe(false);
+
+	// So does one over the dimming, and a finger which is drawn across it.
+	const wheeled = (await far.boundingBox())!;
+	await page.mouse.move(wheeled.x + 40, 300);
+	await page.mouse.wheel(0, -30);
+	await expect.poll(async () => (await far.boundingBox())!.y).toBeGreaterThan(wheeled.y + 15);
+
+	const dragged = (await far.boundingBox())!;
+	const touch = await page.context().newCDPSession(page);
+	const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+		touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: dragged.x + 40, y }] });
+
+	await finger('touchStart', 300);
+	await finger('touchMove', 280);
+	await finger('touchMove', 260);
+	await finger('touchEnd', 260);
+	await expect.poll(async () => (await far.boundingBox())!.y).toBeLessThan(dragged.y - 30);
+	await expect(title(page)).toHaveText('Far away');
+	await expectHoleAround(page, far);
 
 	// The window gets narrower, and the form with it.
 	await page.setViewportSize({ width: 1100, height: 900 });
@@ -955,21 +977,19 @@ test('a tour in a drawer points at the fields of the drawer, and Escape ends the
 		for (let y = 20; y < 900; y += 110) expect(await covered(page, x, y), `the dimming at ${x}, ${y}`).toBe(true);
 	}
 
-	// The field in the hole can be typed into, and the left and right arrows are the caret's there.
-	await inDrawer('title').locator('input').click();
-	await page.keyboard.press('End');
-	await page.keyboard.type('!');
-	await page.keyboard.press('ArrowLeft');
-	await page.keyboard.press('ArrowRight');
-	await expect(inDrawer('title').locator('input')).toHaveValue('A part!');
-	await expect(title(page)).toHaveText('The title of the part');
+	// The field in the hole is out of reach in a drawer too.
+	const shown = centre((await inDrawer('title').locator('input').boundingBox())!);
+	expect(await reachable(page, shown.x, shown.y)).toBe(false);
+	await page.mouse.click(shown.x, shown.y);
+	await expect(inDrawer('title').locator('input')).not.toBeFocused();
+	await expect(next(page)).toBeFocused();
 
 	// The box is clicked like any other part of the drawer.
 	await next(page).click();
 	await expect(title(page)).toHaveText('The detail');
 	await expectHoleAround(page, inDrawer('detail'));
 
-	// Tab goes through the box and the field in the hole, and nowhere else in the drawer or the page.
+	// Tab goes through the box, and nowhere in the drawer or the page.
 	const places = new Set<string>();
 
 	for (let presses = 0; presses < 8; presses++) {
@@ -983,7 +1003,7 @@ test('a tour in a drawer points at the fields of the drawer, and Escape ends the
 		);
 	}
 
-	expect([...places].sort()).toEqual(['box: back', 'box: close', 'box: next', 'drawer: detail']);
+	expect([...places].sort()).toEqual(['box: back', 'box: close', 'box: next']);
 
 	// Escape ends the tour and leaves the drawer open, with the focus on the button which started the tour.
 	await page.keyboard.press('Escape');
@@ -1022,7 +1042,7 @@ test('a field of the same key in a form of another collection, drawn inside the 
 	await expectHoleAround(page, of(WORDS, 'title'));
 });
 
-test('a tour in a drawer of the same collection as the page points at the fields of the drawer', async ({ page }) => {
+test('a tour in a drawer of the same collection as the page points at the fields of the drawer, and so does one in a drawer over that', async ({ page }) => {
 	await openItem(page, BOOKS, book);
 
 	// The parent of the book opens in a drawer: the same collection, the same fields, the same Tour field.
@@ -1035,14 +1055,31 @@ test('a tour in a drawer of the same collection as the page points at the fields
 	await expect(title(page)).toHaveText('The title of the book');
 	await expectHoleAround(page, inDrawer('title'));
 
-	// It is the drawer's field which can be typed into.
-	await inDrawer('title').locator('input').click();
-	await page.keyboard.type('!');
-	await expect(inDrawer('title').locator('input')).toHaveValue(/!/);
-	await expect(page.locator(`#main-content .field[data-collection="${BOOKS}"][data-field="title"] input`)).toHaveValue('The second book');
+	await page.keyboard.press('Escape');
+	await expect(layer(page)).toHaveCount(0);
+
+	// The parent of that book opens in a second drawer, over the first. The first drawer, which is still open under
+	// it, does not keep the tour of the second from running.
+	await inDrawer('parent').locator('.item-actions button:has([data-icon="edit"])').click();
+
+	const drawers = page.locator('#dialog-outlet .v-drawer');
+	await expect(drawers).toHaveCount(2);
+
+	const inTop = (name: string) => drawers.last().locator(`.field[data-collection="${BOOKS}"][data-field="${name}"]`);
+	await expect(inTop('title').locator('input')).toHaveValue('The oldest book');
+
+	await inTop('guide').locator('.tour-start button').click();
+	await expect(title(page)).toHaveText('The title of the book');
+	await expect(next(page)).toBeFocused();
+	await expectHoleAround(page, inTop('title'));
+
+	await next(page).click();
+	await expect(layer(page)).toHaveCount(0);
+	await expect(drawers).toHaveCount(2);
+	await expect(inTop('guide').locator('.tour-start button')).toBeFocused();
 });
 
-test('the keyboard alone: Enter starts the tour, Tab stays in the box and the field, and the arrows are left to a text field', async ({ page }) => {
+test('the keyboard alone: Enter starts the tour, Tab stays in the box, and the arrows move the tour', async ({ page }) => {
 	await openItem(page, COLLECTION, id);
 
 	await startOf(page, 'guide').focus();
@@ -1050,41 +1087,40 @@ test('the keyboard alone: Enter starts the tour, Tab stays in the box and the fi
 	await expect(title(page)).toHaveText('The title');
 	await expect(next(page)).toBeFocused();
 
-	// From Next into the field: its label, which is a button, and then its input.
+	// From Next round to the close button: the field in the hole is no stop, and nothing else of the page is.
 	await page.keyboard.press('Tab');
-	await expect(fieldOf(page, 'title').locator('button.field-name')).toBeFocused();
+	await expect(close(page)).toBeFocused();
 	await page.keyboard.press('Tab');
-	await expect(fieldOf(page, 'title').locator('input')).toBeFocused();
+	await expect(next(page)).toBeFocused();
 
-	// In the text field the arrows move the caret, not the tour.
-	await page.keyboard.press('ArrowLeft');
 	await page.keyboard.press('ArrowRight');
-	await page.keyboard.press('ArrowRight');
-	await expect(title(page)).toHaveText('The title');
+	await expect(title(page)).toHaveText('The body');
+	await expect(next(page)).toBeFocused();
 
 	const seen: string[] = [];
 
-	for (let presses = 0; presses < 10; presses++) {
+	for (let presses = 0; presses < 9; presses++) {
 		await page.keyboard.press('Tab');
-		seen.push(await page.evaluate(() => (document.activeElement?.closest('.tour-box') ? 'box' : (document.activeElement?.closest('[data-field]')?.getAttribute('data-field') ?? 'elsewhere'))));
+		seen.push(await page.evaluate(() => ['close', 'back', 'next'].find((name) => document.activeElement?.closest(`.tour-${name}`)) ?? 'elsewhere'));
 	}
 
-	expect(new Set(seen)).toEqual(new Set(['box', 'title']));
+	expect(seen).toEqual(['close', 'back', 'next', 'close', 'back', 'next', 'close', 'back', 'next']);
 
 	// And backwards.
-	await next(page).focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(back(page)).toBeFocused();
 	await page.keyboard.press('Shift+Tab');
 	await expect(close(page)).toBeFocused();
 	await page.keyboard.press('Shift+Tab');
-	await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-field]')?.getAttribute('data-field'))).toBe('title');
+	await expect(next(page)).toBeFocused();
 
 	// The app's focus ring is on the button which has the keyboard focus.
-	await next(page).focus();
 	await expect(next(page)).toHaveCSS('outline-style', 'solid');
 
-	// On a button, the arrows are the tour's again.
-	await page.keyboard.press('ArrowRight');
-	await expect(title(page)).toHaveText('The body');
+	// From any button of the box the arrows are the tour's.
+	await close(page).focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect(title(page)).toHaveText('The title');
 });
 
 test('starting a second tour ends the first', async ({ page }) => {
@@ -1142,7 +1178,7 @@ test('a tour which starts by itself starts once, and again after its steps were 
 	// A step is renamed: the tour is another one, which this user has not seen.
 	const steps = [
 		{ title: 'Welcome back', description: 'Shown once.' },
-		{ field: 'name', title: 'The name' },
+		{ fields: ['name'], title: 'The name' },
 	];
 	await api.patch(`/fields/${AUTO}/welcome`, { meta: { options: { autoStart: true, steps } } });
 
@@ -1406,11 +1442,10 @@ test('in a narrow window the box is docked across the bottom or the top, clear o
 		await next(page).click();
 	}
 
-	// The step without a target: in the middle.
+	// The step without a target: in the middle, once the box has come to rest there.
 	await expect(title(page)).toHaveText('That is all');
-	const at = (await box(page).boundingBox())!;
-	expect(at.width).toBe(375 - 32);
-	expect(Math.abs(centre(at).y - 667 / 2)).toBeLessThanOrEqual(1);
+	await expect.poll(async () => Math.abs(centre((await box(page).boundingBox())!).y - 667 / 2)).toBeLessThanOrEqual(1);
+	expect((await box(page).boundingBox())!.width).toBe(375 - 32);
 });
 
 test('Back, Next and Done are the words of the app in the language of the user', async ({ page, api }) => {
@@ -1439,19 +1474,24 @@ test('Back, Next and Done are the words of the app in the language of the user',
 	}
 });
 
-test('with reduced motion nothing is animated, and without it the hole glides to the next field', async ({ page }) => {
-	// Goes on to the next step and returns every shape the dimming had on the frames after that.
-	const shapes = () =>
+test('with reduced motion nothing is animated, and without it the hole and the box glide to the next field', async ({ page }) => {
+	// Goes on to the next step and returns every shape the dimming had and every place the box was in on the frames
+	// after that.
+	const way = () =>
 		page.evaluate(
 			() =>
-				new Promise<string[]>((resolve) => {
+				new Promise<{ shapes: string[]; places: string[] }>((resolve) => {
 					const dim = document.querySelector<HTMLElement>('.tour-dim')!;
-					const seen: string[] = [dim.style.clipPath];
+					const box = document.querySelector<HTMLElement>('.tour-box')!;
+					const place = () => `${box.style.left} ${box.style.top}`;
+					const seen = { shapes: [dim.style.clipPath], places: [place()] };
 					let frames = 0;
 
 					const sample = () => {
-						if (seen.at(-1) !== dim.style.clipPath) seen.push(dim.style.clipPath);
-						if (++frames < 40) requestAnimationFrame(sample);
+						if (seen.shapes.at(-1) !== dim.style.clipPath) seen.shapes.push(dim.style.clipPath);
+						if (seen.places.at(-1) !== place()) seen.places.push(place());
+
+						if (++frames < 50) requestAnimationFrame(sample);
 						else resolve(seen);
 					};
 
@@ -1470,9 +1510,17 @@ test('with reduced motion nothing is animated, and without it the hole glides to
 	await expect(layer(page)).not.toHaveClass(/tour-fresh/);
 	await expect(layer(page)).toHaveCSS('animation-name', 'none');
 
-	// From one field to the next the hole passes through shapes in between.
-	expect((await shapes()).length).toBeGreaterThan(3);
+	// From one field to the next the hole passes through shapes in between, and the box through places in between.
+	const gliding = await way();
+	expect(gliding.shapes.length).toBeGreaterThan(5);
+	expect(gliding.places.length).toBeGreaterThan(5);
 	await expectHoleAround(page, fieldOf(page, 'body'));
+
+	// To a step without a target the hole closes, and the box goes to the middle of the window, both by and by.
+	const closing = await way();
+	expect(closing.shapes.length).toBeGreaterThan(5);
+	expect(closing.shapes.at(-1)!.match(/M/g)).toHaveLength(1);
+	expect(closing.places.length).toBeGreaterThan(5);
 	await page.keyboard.press('Escape');
 
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1483,9 +1531,41 @@ test('with reduced motion nothing is animated, and without it the hole glides to
 	await expect(layer(page)).toHaveCSS('animation-name', 'none');
 	await expect(close(page)).toHaveCSS('transition-duration', '0s');
 
-	// The shape before and the shape after, and nothing in between.
-	expect((await shapes()).length).toBe(2);
+	// The shape and the place before, the ones after, and nothing in between.
+	const still = await way();
+	expect(still.shapes.length).toBe(2);
+	expect(still.places.length).toBe(2);
 	await expectHoleAround(page, fieldOf(page, 'body'));
+
+	// A target out of sight is in view at once.
+	await page.keyboard.press('Escape');
+	await start(page, 'distant');
+	const far = fieldOf(page, 'far');
+	await expect(far).not.toBeInViewport();
+
+	const places = await page.evaluate(
+		() =>
+			new Promise<number[]>((resolve) => {
+				const field = document.querySelector('#main-content .field[data-field="far"]')!;
+				const seen = [field.getBoundingClientRect().y];
+				let frames = 0;
+
+				const sample = () => {
+					const y = field.getBoundingClientRect().y;
+					if (seen.at(-1) !== y) seen.push(y);
+
+					if (++frames < 40) requestAnimationFrame(sample);
+					else resolve(seen);
+				};
+
+				document.querySelector<HTMLElement>('.tour-next button')!.click();
+				requestAnimationFrame(sample);
+			}),
+	);
+
+	expect(places.length).toBe(2);
+	await expect(far).toBeInViewport({ ratio: 1 });
+	await expectHoleAround(page, far);
 });
 
 test('Back is offered only when an earlier step can be shown', async ({ page }) => {
@@ -1519,13 +1599,15 @@ test('a question of the app during a tour is not covered: the tour is gone while
 	await page.locator('main .v-table tbody tr').first().locator('td.cell:not(.select)').first().click();
 	await page.locator('#main-content .v-form .field').first().waitFor();
 
+	// A field is changed before the tour starts, and the page is left during it: the app asks what to do with the
+	// change.
+	await fieldOf(page, 'body').locator('textarea').click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type(' More.');
+
 	await start(page, 'guide');
 	await next(page).click();
 	await expect(title(page)).toHaveText('The body');
-
-	// The field in the hole is changed, and the page is left: the app asks what to do with the change.
-	await fieldOf(page, 'body').locator('textarea').click();
-	await page.keyboard.type(' More.');
 	await page.goBack();
 
 	const question = page.locator('#dialog-outlet .container.center');
@@ -1566,42 +1648,8 @@ test('a question of the app during a tour is not covered: the tour is gone while
 	await expect(layer(page)).toHaveCount(0);
 });
 
-test('a drawer which the user opens from the highlighted field pauses the tour until it is closed', async ({ page }) => {
-	await openItem(page, COLLECTION, id);
-
-	const drawer = page.locator('#dialog-outlet .v-drawer');
-
-	// An ordinary step on the many-to-one field: it does not wait for a click, and its field can be used.
-	await start(page, 'related');
-	await expect(title(page)).toHaveText('The part');
-	await expect(next(page)).toHaveCount(1);
-	await fieldOf(page, 'part').locator('.item-actions button:has([data-icon="edit"])').click();
-
-	// The drawer is the user's business, not the tour's: nothing of the tour is in the page, and the drawer is used
-	// as ever.
-	const detail = page.locator('#dialog-outlet .field[data-field="detail"] input');
-	await expect(detail).toHaveValue('Its detail');
-	await expect(layer(page)).toHaveCount(0);
-	await detail.click();
-	await page.keyboard.type('!');
-	await expect(detail).toHaveValue('Its detail!');
-
-	// Tab is the drawer's: it moves the focus on.
-	await page.keyboard.press('Tab');
-	await expect(detail).not.toBeFocused();
-
-	// Closed, the tour is back on the step it was on.
-	await drawer.locator('.cancel, .v-button:has([data-icon="close"]) button').first().click();
-	await expect(drawer).toHaveCount(0);
-	await expect(title(page)).toHaveText('The part');
-	await expect(progress(page)).toHaveText('1 / 2');
-	await expectHoleAround(page, fieldOf(page, 'part'));
-	await expect(next(page)).toBeFocused();
-	await expect(layer(page)).toHaveCount(1);
-});
-
 test('a tour which starts by itself waits while a dialog of the app is open', async ({ page, api, context }) => {
-	await api.patch(`/fields/${AUTO}/welcome`, { meta: { options: { autoStart: true, steps: [{ title: 'Welcome' }, { field: 'name', title: 'The name' }] } } });
+	await api.patch(`/fields/${AUTO}/welcome`, { meta: { options: { autoStart: true, steps: [{ title: 'Welcome' }, { fields: ['name'], title: 'The name' }] } } });
 
 	// Without the cookie which says it was dismissed, the app opens with a dialog of its own, about the owner of
 	// the project.
@@ -1641,59 +1689,6 @@ test('a tour which starts by itself waits while a dialog of the app is open', as
 
 	await page.keyboard.press('Escape');
 	await expect(layer(page)).toHaveCount(0);
-});
-
-test('the dimming is steady while a drawer which the tour leads into slides in', async ({ page }) => {
-	await openItem(page, COLLECTION, id);
-	await start(page, 'clicks');
-	await next(page).click();
-	await expect(title(page)).toHaveText('Open the part');
-	await expectHoleAround(page, fieldOf(page, 'part'));
-
-	// On every frame from now on: is the layer there, where is it, and is anything fading or shifting it?
-	await page.evaluate(() => {
-		type Sample = { there: boolean; where: string; opacity: number; shifted: boolean };
-		const samples: Sample[] = [];
-		const state = { samples, running: true };
-		(window as unknown as { sandboxTourSamples: typeof state }).sandboxTourSamples = state;
-
-		const sample = () => {
-			if (!state.running) return;
-
-			const layer = document.querySelector('.tour-layer');
-			let opacity = 1;
-			let shifted = false;
-
-			for (let element: Element | null = layer; element; element = element.parentElement) {
-				const style = getComputedStyle(element);
-				opacity *= Number(style.opacity);
-				if (style.transform !== 'none' && style.transform !== 'matrix(1, 0, 0, 1, 0, 0)') shifted = true;
-			}
-
-			samples.push({ there: layer !== null, where: layer?.parentElement === document.body ? 'body' : 'dialog', opacity, shifted });
-			requestAnimationFrame(sample);
-		};
-
-		requestAnimationFrame(sample);
-	});
-
-	await fieldOf(page, 'part').locator('.item-actions button:has([data-icon="edit"])').click();
-	await expect(title(page)).toHaveText('In the drawer');
-	await expect(next(page)).toBeFocused();
-	await expectHoleAround(page, page.locator('#dialog-outlet .field[data-field="detail"]'));
-
-	const samples = await page.evaluate(() => {
-		const state = (window as unknown as { sandboxTourSamples: { samples: { there: boolean; where: string; opacity: number; shifted: boolean }[]; running: boolean } }).sandboxTourSamples;
-		state.running = false;
-		return state.samples;
-	});
-
-	// Enough frames to have seen the drawer come in, and the layer both before and after it moved into the drawer.
-	expect(samples.length).toBeGreaterThan(15);
-	expect(new Set(samples.map((sample) => sample.where))).toEqual(new Set(['body', 'dialog']));
-
-	// On none of them was the layer gone, see-through or out of place.
-	expect(samples.filter((sample) => !sample.there || sample.shifted || sample.opacity < 0.999)).toEqual([]);
 });
 
 test('a text longer than the box scrolls there, and can be read with the keyboard', async ({ page }) => {
@@ -1792,15 +1787,11 @@ test('in a narrow window a long text does not push the docked box over the field
 	expect(await text(page).evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
 	await expect(next(page)).toBeInViewport({ ratio: 1 });
 	await expect(close(page)).toBeInViewport({ ratio: 1 });
-
-	// The field in the hole takes a click: the box is not over it.
-	await target.locator('input').click();
-	await expect(target.locator('input')).toBeFocused();
 });
 
 test('a comparison of revisions has no button, and nothing starts by itself there', async ({ page, api }) => {
 	// Two revisions to compare, and a tour which starts by itself.
-	await api.patch(`/fields/${AUTO}/welcome`, { meta: { options: { autoStart: true, steps: [{ title: 'Welcome' }, { field: 'name', title: 'The name' }] } } });
+	await api.patch(`/fields/${AUTO}/welcome`, { meta: { options: { autoStart: true, steps: [{ title: 'Welcome' }, { fields: ['name'], title: 'The name' }] } } });
 	await api.patch(`/items/${AUTO}/${auto}`, { name: 'A second name' });
 	await api.patch(`/items/${AUTO}/${auto}`, { name: 'A third name' });
 
@@ -1840,31 +1831,294 @@ test('a comparison of revisions has no button, and nothing starts by itself ther
 	expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('directus-extension-tour')))).toEqual([]);
 });
 
-test('a menu which the highlighted field opens is above the dimming, and Escape closes the menu before it ends the tour', async ({ page }) => {
+test('the button is of the type of the options, and the quiet one for a type which is none', async ({ page }) => {
 	await openItem(page, COLLECTION, id);
+
+	const look = (name: string) =>
+		fieldOf(page, name)
+			.locator('.tour-start')
+			.evaluate((wrapper) => ({
+				quiet: wrapper.classList.contains('secondary'),
+				kinds: ['info', 'success', 'warning', 'danger'].filter((kind) => wrapper.querySelector('button')!.classList.contains(kind)),
+				background: getComputedStyle(wrapper.querySelector('button')!).backgroundColor,
+			}));
+
+	const normal = await look('guide');
+	const primary = await look('primary');
+	const danger = await look('danger');
+
+	// Normal is the app's quiet button, Primary its plain one, and Danger the plain one of that kind.
+	expect(normal).toMatchObject({ quiet: true, kinds: [] });
+	expect(primary).toMatchObject({ quiet: false, kinds: [] });
+	expect(danger).toMatchObject({ quiet: false, kinds: ['danger'] });
+	expect(new Set([normal.background, primary.background, danger.background]).size).toBe(3);
+
+	// A type which is none is Normal.
+	expect(await look('purple')).toEqual(normal);
+
+	// Whatever its type, the button starts its tour.
+	await start(page, 'danger');
+	await expect(title(page)).toHaveText('The only step');
+});
+
+test('a step chooses its fields from a list in the order of the form, the fields of a group where the group is', async ({ page }) => {
+	await page.goto(`/admin/settings/data-model/${ORDER}/guide`);
+
+	const settings = page.locator('#dialog-outlet .v-drawer').first();
+	await settings.getByText('Interface', { exact: true }).first().click();
+	await settings.getByText('The first field').click();
+
+	const step = page.locator('#dialog-outlet .v-drawer').last();
+	await step.locator('.field[data-field="fields"] .v-input').first().click();
+
+	// The fields were made in another order, and the store hands them over without their groups. The group itself
+	// is not in the list.
+	const names = () =>
+		page
+			.locator('.v-menu-content .v-list-item')
+			.allInnerTexts()
+			.then((texts) => texts.map((text) => text.trim()).filter((text) => text !== ''));
+
+	await expect.poll(names).toEqual(['ID', 'Guide', 'First', 'Inside A', 'Inside B', 'After', 'Last']);
+});
+
+test('under a contrast theme of the system the box has a line around it', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+	await start(page, 'guide');
+
+	const line = () => box(page).evaluate((element) => getComputedStyle(element).borderTopWidth);
+	expect(await line()).toBe('0px');
+
+	await page.emulateMedia({ forcedColors: 'active' });
+	expect(await line()).toBe('1px');
+
+	// The box is as wide as it was drawn for, line and all, and still beside the field.
+	await expectHoleAround(page, fieldOf(page, 'title'));
+	expect(overlap((await box(page).boundingBox())!, (await fieldOf(page, 'title').boundingBox())!)).toBe(false);
+});
+
+test('a step which names several fields highlights them together, in one rectangle', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	const [wide, left, right, under] = ['wide', 'left', 'right', 'under'].map((name) => fieldOf(page, name)) as [Locator, Locator, Locator, Locator];
+
+	// Two side by side, named the other way round.
+	await start(page, 'pair');
+	await expect(title(page)).toHaveText('Two side by side');
+	await expect(left).toBeInViewport({ ratio: 1 });
+	await expectHoleAround(page, [left, right]);
+
+	// Nothing between them is dimmed, and the fields above and below are.
+	const pair = await around([left, right]);
+	expect(await covered(page, centre(pair).x, centre(pair).y)).toBe(false);
+	expect(await covered(page, centre((await wide.boundingBox())!).x, centre((await wide.boundingBox())!).y)).toBe(true);
+	expect(await covered(page, centre((await under.boundingBox())!).x, centre((await under.boundingBox())!).y)).toBe(true);
+
+	// The box is beside the rectangle around both, and nobody is told anything.
+	expect(overlap((await box(page).boundingBox())!, pair)).toBe(false);
+	await expect(box(page).locator('.tour-note')).toHaveCount(0);
+
+	await next(page).click();
+	await expect(title(page)).toHaveText('Then one');
+	await expectHoleAround(page, wide);
+	await page.keyboard.press('Escape');
+
+	// All four make one block.
+	await start(page, 'block');
+	await expect(title(page)).toHaveText('All four');
+	await expectHoleAround(page, [wide, left, right, under]);
+	await expect(box(page).locator('.tour-note')).toHaveCount(0);
+});
+
+test('a step which names a wide field and one of two narrow ones under it leaves the other one dimmed', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+	await start(page, 'ell');
+	await expect(title(page)).toHaveText('A wide one and a narrow one');
+
+	const wide = (await fieldOf(page, 'wide').boundingBox())!;
+	const left = (await fieldOf(page, 'left').boundingBox())!;
+	const right = (await fieldOf(page, 'right').boundingBox())!;
+
+	// Both named fields are in the hole, and the room between them.
+	await expect.poll(() => covered(page, centre(left).x, centre(left).y)).toBe(false);
+	expect(await covered(page, centre(wide).x, centre(wide).y)).toBe(false);
+	expect(await covered(page, centre(left).x, (wide.y + wide.height + left.y) / 2)).toBe(false);
+
+	// From the middle of the narrow one the hole reaches up to the top of the wide one, and sideways only as far as
+	// the narrow one goes.
+	await expect
+		.poll(async () => {
+			const hole = (await holeAt(page, centre(left)))!;
+			const near = (one: number, other: number) => Math.abs(one - other) <= 1.5;
+			return near(hole.top, wide.y - PADDING) && near(hole.bottom, left.y + left.height + PADDING) && near(hole.left, left.x - PADDING) && near(hole.right, left.x + left.width + PADDING);
+		})
+		.toBe(true);
+
+	// From the middle of the wide one it is as wide as that one.
+	const upper = (await holeAt(page, { x: centre(left).x, y: centre(wide).y }))!;
+	expect(Math.abs(upper.left - (wide.x - PADDING))).toBeLessThanOrEqual(1.5);
+	expect(Math.abs(upper.right - (wide.x + wide.width + PADDING))).toBeLessThanOrEqual(1.5);
+
+	// The narrow field beside the named one was not named: all of it is dimmed, and so is the room above it.
+	for (const [x, y] of [
+		[right.x + 2, right.y + 2],
+		[centre(right).x, centre(right).y],
+		[right.x + right.width - 2, right.y + right.height - 2],
+		[centre(right).x, right.y - 12],
+	]) {
+		expect(await covered(page, x!, y!), `the dimming at ${x}, ${y}`).toBe(true);
+	}
+
+	// Both fields are next to each other, so there is nothing to tell anybody.
+	await expect(box(page).locator('.tour-note')).toHaveCount(0);
+
+	// The shape glides on to the next field like any other.
+	await next(page).click();
+	await expect(title(page)).toHaveText('Then one');
+	await expectHoleAround(page, fieldOf(page, 'under'));
+});
+
+test('of fields which are not next to each other only one is highlighted, and an administrator is told', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+	await start(page, 'apart');
+	await expect(title(page)).toHaveText('Two which are apart');
+
+	// Two fields lie between the two the step names: the hole is around the one named first.
+	await expectHoleAround(page, fieldOf(page, 'wide'));
+	const under = (await fieldOf(page, 'under').boundingBox())!;
+	expect(await covered(page, centre(under).x, centre(under).y)).toBe(true);
+
+	await expect(box(page).locator('.tour-note')).toHaveText(
+		'Highlighted 1 of 2 fields: the fields of a step have to be next to each other in the form. Only administrators see this note.',
+	);
+
+	// A field which is not on the page is another matter: the step shows what is there, and says nothing.
+	await next(page).click();
+	await expect(title(page)).toHaveText('One of three is there');
+	await expectHoleAround(page, fieldOf(page, 'under'));
+	await expect(box(page).locator('.tour-note')).toHaveCount(0);
+});
+
+test('a user who is no administrator is not told about the fields of a step', async ({ page }) => {
+	const signedIn = await page.context().request.post('/auth/login', { data: { email: EDITOR.email, password: EDITOR.password, mode: 'session' } });
+	expect(signedIn.ok()).toBe(true);
+
+	await openItem(page, COLLECTION, id);
+	await start(page, 'apart');
+
+	await expect(title(page)).toHaveText('Two which are apart');
+	await expectHoleAround(page, fieldOf(page, 'wide'));
+	await expect(box(page).locator('.tour-note')).toHaveCount(0);
+});
+
+test('nothing in the hole can be used: a dropdown does not open, a button opens no drawer, and a switch does not turn', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
 	await start(page, 'choosing');
 	await expectHoleAround(page, fieldOf(page, 'kind'));
 
-	// The dropdown opens its menu outside the field, in another part of the document.
-	const choices = page.locator('#menu-outlet .v-list-item');
-	await fieldOf(page, 'kind').locator('.v-select').click();
-	await expect(choices).toHaveCount(3);
-
-	// Escape is the menu's, and the tour stays.
-	await page.keyboard.press('Escape');
-	await expect(choices).toHaveCount(0);
+	// The dropdown is in the hole, and a click on it opens no menu.
+	const select = centre((await fieldOf(page, 'kind').locator('.v-input').boundingBox())!);
+	await page.mouse.click(select.x, select.y);
+	await page.waitForTimeout(300);
+	await expect(page.locator('#menu-outlet .v-list-item')).toHaveCount(0);
 	await expect(title(page)).toHaveText('The kind');
+	await expect(next(page)).toBeFocused();
 
-	// A choice can be clicked: the menu is not under the dimming.
-	await fieldOf(page, 'kind').locator('.v-select').click();
-	await choices.filter({ hasText: 'Fancy' }).click();
-	await expect(choices).toHaveCount(0);
-	await expect(fieldOf(page, 'kind').locator('input')).toHaveValue('Fancy');
-	await expect(title(page)).toHaveText('The kind');
+	// The many-to-one field has a button which opens the related item in a drawer. In the hole it opens nothing.
+	await next(page).click();
+	await expect(title(page)).toHaveText('The part');
+	await expectHoleAround(page, fieldOf(page, 'part'));
+	const pencil = centre((await fieldOf(page, 'part').locator('.item-actions button:has([data-icon="edit"])').boundingBox())!);
+	await page.mouse.click(pencil.x, pencil.y);
+	await page.waitForTimeout(300);
+	await expect(page.locator('#dialog-outlet .v-drawer')).toHaveCount(0);
+	await expect(title(page)).toHaveText('The part');
 
-	// With the menu closed, Escape is the tour's.
+	// A switch stays as it is.
+	await next(page).click();
+	await expect(title(page)).toHaveText('The flag');
+	await expectHoleAround(page, fieldOf(page, 'flag'));
+	const flag = centre((await fieldOf(page, 'flag').locator('.v-checkbox').boundingBox())!);
+	await page.mouse.click(flag.x, flag.y);
+	await expect(fieldOf(page, 'flag').locator('.v-checkbox')).toHaveAttribute('aria-pressed', 'false');
+	await expect(next(page)).toBeFocused();
+
 	await page.keyboard.press('Escape');
 	await expect(layer(page)).toHaveCount(0);
+	await expect(edited(page)).toHaveCount(0);
+
+	// Without a tour the same clicks do what they do, so it was the tour which kept them out. The switch is out of
+	// sight by now, since the focus is back on the button which started the tour: Playwright scrolls to it.
+	await fieldOf(page, 'flag').locator('.v-checkbox').click();
+	await expect(fieldOf(page, 'flag').locator('.v-checkbox')).toHaveAttribute('aria-pressed', 'true');
+	await fieldOf(page, 'kind').locator('.v-input').click();
+	await expect(page.locator('#menu-outlet .v-list-item')).toHaveCount(3);
+});
+
+test('a tour which starts by itself in a drawer waits until the drawer has come in', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	// On every frame from now on: is the layer there, where is it, and is anything fading or shifting it?
+	await page.evaluate(() => {
+		type Sample = { there: boolean; where: string; opacity: number; shifted: boolean };
+		const samples: Sample[] = [];
+		const state = { samples, running: true };
+		(window as unknown as { sandboxTourSamples: typeof state }).sandboxTourSamples = state;
+
+		const sample = () => {
+			if (!state.running) return;
+
+			const layer = document.querySelector('.tour-layer');
+			let opacity = 1;
+			let shifted = false;
+
+			for (let element: Element | null = layer; element; element = element.parentElement) {
+				const style = getComputedStyle(element);
+				opacity *= Number(style.opacity);
+				if (style.transform !== 'none' && style.transform !== 'matrix(1, 0, 0, 1, 0, 0)') shifted = true;
+			}
+
+			samples.push({ there: layer !== null, where: layer?.parentElement === document.body ? 'body' : 'dialog', opacity, shifted });
+			requestAnimationFrame(sample);
+		};
+
+		requestAnimationFrame(sample);
+	});
+
+	// The related item opens in a drawer. Its form is there while the drawer is still coming in, which the app does
+	// by fading it in and moving what is in it sideways.
+	await fieldOf(page, 'helper').locator('.item-actions button:has([data-icon="edit"])').click();
+	await expect(title(page)).toHaveText('The title of the helper');
+	await expect(next(page)).toBeFocused();
+	await expectHoleAround(page, page.locator('#dialog-outlet .field[data-field="title"]'));
+	await expect(layer(page)).not.toHaveClass(/tour-fresh/);
+
+	const samples = await page.evaluate(() => {
+		const state = (window as unknown as { sandboxTourSamples: { samples: { there: boolean; where: string; opacity: number; shifted: boolean }[]; running: boolean } }).sandboxTourSamples;
+		state.running = false;
+		return state.samples;
+	});
+
+	// The layer came when the drawer had arrived, in the drawer, and was never moved or shifted with it.
+	const since = samples.findIndex((sample) => sample.there);
+	const shown = samples.slice(since);
+	expect(since).toBeGreaterThan(0);
+	expect(shown.length).toBeGreaterThan(10);
+	expect(shown.filter((sample) => !sample.there || sample.shifted || sample.where !== 'dialog')).toEqual([]);
+
+	// It faded in once, as every tour does, and was steady after that.
+	const full = shown.findIndex((sample) => sample.opacity > 0.999);
+	expect(full).toBeGreaterThan(0);
+	expect(shown.slice(0, full).map((sample) => sample.opacity)).toEqual([...shown.slice(0, full).map((sample) => sample.opacity)].sort((one, other) => one - other));
+	expect(shown.slice(full).filter((sample) => sample.opacity < 0.999)).toEqual([]);
+
+	// The tour runs in the drawer: its box is used there, and its last step ends it with the drawer still open.
+	await next(page).click();
+	await expect(title(page)).toHaveText('That is the helper');
+	await next(page).click();
+	await expect(layer(page)).toHaveCount(0);
+	await expect(page.locator('#dialog-outlet .v-drawer')).toBeVisible();
 });
 
 test('a step can point at anything on the page by a selector, such as the save button of the header', async ({ page }) => {

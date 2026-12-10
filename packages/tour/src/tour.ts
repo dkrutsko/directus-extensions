@@ -6,15 +6,17 @@
 export const DEFAULT_LABEL = 'Start tour';
 export const DEFAULT_ICON = 'tour';
 
+export const BUTTON_TYPES = ['normal', 'primary', 'info', 'success', 'warning', 'danger'] as const;
 export const SIDES = ['auto', 'top', 'bottom', 'start', 'end'] as const;
 export const ALIGNMENTS = ['start', 'center', 'end'] as const;
 
+export type ButtonType = (typeof BUTTON_TYPES)[number];
 export type Side = (typeof SIDES)[number];
 export type Align = (typeof ALIGNMENTS)[number];
 export type Direction = 'ltr' | 'rtl';
 
-/** What a step points at: a field of the form by its key, anything on the page by a CSS selector, or nothing. */
-export type Target = { kind: 'field'; key: string } | { kind: 'selector'; selector: string } | null;
+/** What a step points at: fields of the form by their keys, anything on the page by a CSS selector, or nothing. */
+export type Target = { kind: 'fields'; keys: string[] } | { kind: 'selector'; selector: string } | null;
 
 export type Step = {
 	target: Target;
@@ -22,8 +24,6 @@ export type Step = {
 	description: string;
 	side: Side;
 	align: Align;
-	forceClick: boolean;
-	preventBack: boolean;
 };
 
 export type Options = {
@@ -31,6 +31,7 @@ export type Options = {
 	buttonLabel: string;
 	/** `null` is a button without an icon. */
 	buttonIcon: string | null;
+	buttonType: ButtonType;
 	autoStart: boolean;
 };
 
@@ -44,19 +45,27 @@ const oneOf = <T extends string>(list: readonly T[], value: unknown, fallback: T
 	list.includes(value as T) ? (value as T) : fallback;
 
 /**
+ * The keys of the fields a step points at, each once and in the order they
+ * were chosen. A single key is a list of one; anything else is none.
+ */
+function keys(raw: unknown): string[] {
+	const list = Array.isArray(raw) ? raw : [raw];
+	return [...new Set(list.map(text).filter((key) => key !== ''))];
+}
+
+/**
  * One entry of `steps` as the tour uses it, or `null` for an entry which
  * says nothing: one which is no object, or has no text and no target.
  *
- * A field wins over a selector. A step without a target is shown in the
- * middle of the window; nothing can be clicked there, so "click to continue"
- * is dropped from it and the step keeps its Next.
+ * Fields win over a selector. A step without a target is shown in the
+ * middle of the window.
  */
 export function readStep(raw: unknown): Step | null {
 	if (!isRecord(raw)) return null;
 
-	const field = text(raw['field']);
+	const fields = keys(raw['fields']);
 	const selector = text(raw['element']);
-	const target: Target = field ? { kind: 'field', key: field } : selector ? { kind: 'selector', selector } : null;
+	const target: Target = fields.length > 0 ? { kind: 'fields', keys: fields } : selector ? { kind: 'selector', selector } : null;
 
 	const title = text(raw['title']);
 	const description = text(raw['description']);
@@ -69,8 +78,6 @@ export function readStep(raw: unknown): Step | null {
 		description,
 		side: oneOf(SIDES, raw['side'], 'auto'),
 		align: oneOf(ALIGNMENTS, raw['align'], 'start'),
-		forceClick: raw['forceClick'] === true && target !== null,
-		preventBack: raw['preventBack'] === true,
 	};
 }
 
@@ -87,13 +94,58 @@ export function readSteps(raw: unknown): Step[] {
  * An icon which was never set (`undefined`) is the default, and one which was
  * cleared in the icon picker, which stores `null`, is no icon.
  */
-export function readOptions(raw: { steps?: unknown; buttonLabel?: unknown; buttonIcon?: unknown; autoStart?: unknown }): Options {
+export function readOptions(raw: {
+	steps?: unknown;
+	buttonLabel?: unknown;
+	buttonIcon?: unknown;
+	buttonType?: unknown;
+	autoStart?: unknown;
+}): Options {
 	return {
 		steps: readSteps(raw.steps),
 		buttonLabel: text(raw.buttonLabel) || DEFAULT_LABEL,
 		buttonIcon: raw.buttonIcon === null ? null : text(raw.buttonIcon) || DEFAULT_ICON,
+		buttonType: oneOf(BUTTON_TYPES, raw.buttonType, 'normal'),
 		autoStart: raw.autoStart === true,
 	};
+}
+
+/** As much of a field of a collection as its place in the form depends on. `group` is the key of the group it is in. */
+export type Placed = { key: string; group: string | null; sort: number | null; id: number | null; system: boolean };
+
+/** Which of two numbers comes first, where a missing one comes last. */
+const rank = (one: number | null, other: number | null) => (one === null ? (other === null ? 0 : 1) : other === null ? -1 : one - other);
+
+/**
+ * The fields of a collection in the order their form shows them: from the
+ * top, with the fields of a group right after the group. Among themselves
+ * the fields of one group are ordered as the form orders them, by their
+ * `sort` and then their `id`, the system's own first
+ * (app/src/components/v-form/utils/get-form-fields.ts:16 and 47-64 in
+ * Directus 11.17.4, and v-form.vue:211-216 for the groups); fields which
+ * are equal in all of that keep the order they came in.
+ *
+ * A field whose group is not among the fields, or which is in a group that
+ * is in itself, has no place in the form. It comes last, so that none is
+ * lost.
+ */
+export function formOrder<T extends Placed>(fields: readonly T[]): T[] {
+	const sorted = [...fields].sort((one, other) => Number(other.system) - Number(one.system) || rank(one.sort, other.sort) || rank(one.id, other.id));
+	const placed = new Set<T>();
+
+	const add = (group: string | null) => {
+		for (const field of sorted) {
+			if (placed.has(field) || field.group !== group) continue;
+
+			placed.add(field);
+			add(field.key);
+		}
+	};
+
+	add(null);
+	for (const field of sorted) placed.add(field);
+
+	return [...placed];
 }
 
 /** "2 / 5": where the tour is, counting every step it has, shown or skipped. */
@@ -108,24 +160,27 @@ export function announcement(index: number, total: number, title: string): strin
 }
 
 /**
+ * What an administrator is told on a step which highlights fewer fields
+ * than it could: `shown` of the `there` fields which are on the page. The
+ * others are not next to them in the form.
+ */
+export function leftOutText(shown: number, there: number): string {
+	return `Highlighted ${shown} of ${there} fields: the fields of a step have to be next to each other in the form.`;
+}
+
+/**
  * The step which Back leads to from the step at `index`, or `null` when
  * there is none, and Back is not offered.
  *
  * It is the nearest earlier step which can be shown now, which `canShow`
  * says: a step for the middle of the window always can, one with a target
- * only while its target is in the page. There is none from the first step,
- * from a step which forbids going back, and past an earlier step which
- * forbids it: such a step is a point of no return for everything before it,
- * also while it cannot be shown itself.
+ * only while its target is in the page.
  */
 export function stepBefore(steps: readonly Step[], index: number, canShow: (step: Step, index: number) => boolean): number | null {
-	if (steps[index] === undefined || steps[index].preventBack) return null;
+	if (steps[index] === undefined) return null;
 
 	for (let before = index - 1; before >= 0; before--) {
-		const step = steps[before]!;
-
-		if (canShow(step, before)) return before;
-		if (step.preventBack) return null;
+		if (canShow(steps[before]!, before)) return before;
 	}
 
 	return null;
@@ -141,52 +196,6 @@ export function arrowMove(key: string, direction: Direction): 1 | -1 | 0 {
 	return (key === 'ArrowRight') === (direction === 'ltr') ? 1 : -1;
 }
 
-/** What is known about the element which has the focus, for `usesArrows`. */
-export type Focused = { tag: string; type?: string | null; role?: string | null; editable?: boolean };
-
-// Inputs which do nothing with the left and right arrows.
-const PLAIN_INPUTS = ['button', 'submit', 'reset', 'checkbox', 'file', 'image', 'color', 'hidden'];
-
-// Roles whose widgets move something with the arrows.
-const ARROW_ROLES = [
-	'textbox',
-	'searchbox',
-	'combobox',
-	'listbox',
-	'option',
-	'slider',
-	'spinbutton',
-	'scrollbar',
-	'menu',
-	'menubar',
-	'menuitem',
-	'menuitemcheckbox',
-	'menuitemradio',
-	'tablist',
-	'tab',
-	'radiogroup',
-	'radio',
-	'tree',
-	'treeitem',
-	'grid',
-	'gridcell',
-];
-
-/**
- * Whether the focused element takes text or uses the arrow keys itself: a
- * text input, a text area, a select, a slider, an editor. The tour leaves
- * the arrows to it, so the caret still moves in a field which is being
- * explained.
- */
-export function usesArrows(focused: Focused): boolean {
-	const tag = focused.tag.toLowerCase();
-
-	if (focused.editable) return true;
-	if (tag === 'textarea' || tag === 'select') return true;
-	if (tag === 'input') return !PLAIN_INPUTS.includes((focused.type ?? 'text').toLowerCase());
-	return ARROW_ROLES.includes((focused.role ?? '').toLowerCase());
-}
-
 /**
  * A short hash of the steps (FNV-1a, 32 bits, in base 36), so that a tour
  * which was changed counts as one nobody has seen. It covers everything a
@@ -196,13 +205,11 @@ export function hashOf(steps: readonly Step[]): string {
 	const source = JSON.stringify(
 		steps.map((step) => [
 			step.target?.kind ?? '',
-			step.target?.kind === 'field' ? step.target.key : (step.target?.selector ?? ''),
+			step.target?.kind === 'fields' ? step.target.keys : (step.target?.selector ?? ''),
 			step.title,
 			step.description,
 			step.side,
 			step.align,
-			step.forceClick,
-			step.preventBack,
 		]),
 	);
 

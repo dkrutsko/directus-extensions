@@ -4,7 +4,9 @@ import {
 	DEFAULT_LABEL,
 	announcement,
 	arrowMove,
+	formOrder,
 	hashOf,
+	leftOutText,
 	markSeen,
 	progressText,
 	readOptions,
@@ -13,10 +15,9 @@ import {
 	stepBefore,
 	storageKey,
 	storagePrefix,
-	usesArrows,
 	wasSeen,
 } from '../src/tour';
-import type { SeenStore, Step } from '../src/tour';
+import type { Placed, SeenStore, Step } from '../src/tour';
 
 /** A step as `readStep` gives it, with everything at its default but what is named. */
 const step = (overrides: Partial<Step> = {}): Step => ({
@@ -25,49 +26,62 @@ const step = (overrides: Partial<Step> = {}): Step => ({
 	description: '',
 	side: 'auto',
 	align: 'start',
-	forceClick: false,
-	preventBack: false,
 	...overrides,
 });
 
 describe('a step', () => {
 	test('with a field points at that field', () => {
-		expect(readStep({ field: 'title', title: 'The title' })).toEqual(step({ target: { kind: 'field', key: 'title' }, title: 'The title' }));
+		expect(readStep({ fields: ['title'], title: 'The title' })).toEqual(step({ target: { kind: 'fields', keys: ['title'] }, title: 'The title' }));
+	});
+
+	test('with several fields points at all of them, in the order they were chosen', () => {
+		expect(readStep({ fields: ['add', 'remove', 'notes'] })?.target).toEqual({ kind: 'fields', keys: ['add', 'remove', 'notes'] });
+	});
+
+	test('names each field once, without the space around its key, and passes over what is no key', () => {
+		expect(readStep({ fields: [' title ', 'title', '', '  ', null, 7, ['body'], { key: 'body' }, 'body'] })?.target).toEqual({
+			kind: 'fields',
+			keys: ['title', 'body'],
+		});
+	});
+
+	test('takes one key which is no list as a list of one', () => {
+		expect(readStep({ fields: ' title ' })?.target).toEqual({ kind: 'fields', keys: ['title'] });
 	});
 
 	test('with only a selector points at what the selector matches', () => {
 		expect(readStep({ element: '.header-bar .actions' })?.target).toEqual({ kind: 'selector', selector: '.header-bar .actions' });
 	});
 
-	test('with both points at the field', () => {
-		expect(readStep({ field: 'title', element: '.header-bar' })?.target).toEqual({ kind: 'field', key: 'title' });
+	test('with both points at the fields', () => {
+		expect(readStep({ fields: ['title'], element: '.header-bar' })?.target).toEqual({ kind: 'fields', keys: ['title'] });
 	});
 
 	test('with neither is a step for the middle of the window', () => {
 		expect(readStep({ title: 'Welcome', description: 'A few words.' })).toEqual(step({ title: 'Welcome', description: 'A few words.' }));
 	});
 
-	test('with a field or a selector of spaces, or of another type, has no target', () => {
-		for (const empty of ['', '   ', null, undefined, 0, 12, true, {}, ['title']]) {
-			expect(readStep({ field: empty, element: empty, title: 'Welcome' })?.target).toBeNull();
+	test('with fields or a selector of spaces, or of another type, has no target', () => {
+		for (const empty of ['', '   ', null, undefined, 0, 12, true, {}, [], [''], [null, 3]]) {
+			expect(readStep({ fields: empty, element: empty, title: 'Welcome' })?.target).toBeNull();
 		}
 
-		// An empty field leaves the selector its turn.
-		expect(readStep({ field: '  ', element: '#save' })?.target).toEqual({ kind: 'selector', selector: '#save' });
+		// No field leaves the selector its turn.
+		expect(readStep({ fields: ['  '], element: '#save' })?.target).toEqual({ kind: 'selector', selector: '#save' });
 	});
 
 	test('with no text and no target says nothing and is dropped', () => {
 		expect(readStep({})).toBeNull();
-		expect(readStep({ title: '  ', description: '\n', field: '', element: null })).toBeNull();
-		expect(readStep({ side: 'top', align: 'end', forceClick: true, preventBack: true })).toBeNull();
+		expect(readStep({ title: '  ', description: '\n', fields: [], element: null })).toBeNull();
+		expect(readStep({ side: 'top', align: 'end' })).toBeNull();
 	});
 
 	test('with a target and no text is kept', () => {
-		expect(readStep({ field: 'title' })).toEqual(step({ target: { kind: 'field', key: 'title' } }));
+		expect(readStep({ fields: ['title'] })).toEqual(step({ target: { kind: 'fields', keys: ['title'] } }));
 	});
 
 	test('which is no object is dropped', () => {
-		for (const entry of [null, undefined, 'title', 3, true, [], [{ field: 'title' }], () => ({ field: 'title' })]) {
+		for (const entry of [null, undefined, 'title', 3, true, [], [{ fields: ['title'] }], () => ({ fields: ['title'] })]) {
 			expect(readStep(entry)).toBeNull();
 		}
 	});
@@ -80,41 +94,28 @@ describe('a step', () => {
 	});
 
 	test('reads text of another type as no text', () => {
-		expect(readStep({ field: 'title', title: 12, description: { text: 'x' } })).toEqual(step({ target: { kind: 'field', key: 'title' } }));
+		expect(readStep({ fields: ['title'], title: 12, description: { text: 'x' } })).toEqual(step({ target: { kind: 'fields', keys: ['title'] } }));
 	});
 
 	test('takes each side and each alignment', () => {
-		for (const side of ['auto', 'top', 'bottom', 'start', 'end']) expect(readStep({ field: 'a', side })?.side).toBe(side);
-		for (const align of ['start', 'center', 'end']) expect(readStep({ field: 'a', align })?.align).toBe(align);
+		for (const side of ['auto', 'top', 'bottom', 'start', 'end']) expect(readStep({ fields: ['a'], side })?.side).toBe(side);
+		for (const align of ['start', 'center', 'end']) expect(readStep({ fields: ['a'], align })?.align).toBe(align);
 	});
 
 	test('reads a side or an alignment it does not know as the default', () => {
 		for (const odd of ['left', 'right', 'over', 'TOP', ' top', '', null, undefined, 1, {}, ['top']]) {
-			expect(readStep({ field: 'a', side: odd })?.side).toBe('auto');
+			expect(readStep({ fields: ['a'], side: odd })?.side).toBe('auto');
 		}
 
 		for (const odd of ['middle', 'left', 'Center', '', null, undefined, 0, {}, ['end']]) {
-			expect(readStep({ field: 'a', align: odd })?.align).toBe('start');
+			expect(readStep({ fields: ['a'], align: odd })?.align).toBe('start');
 		}
-	});
-
-	test('waits for a click and forbids going back only for `true`', () => {
-		expect(readStep({ field: 'a', forceClick: true, preventBack: true })).toMatchObject({ forceClick: true, preventBack: true });
-
-		for (const odd of [false, null, undefined, 1, 'true', 'yes', {}, []]) {
-			expect(readStep({ field: 'a', forceClick: odd, preventBack: odd })).toMatchObject({ forceClick: false, preventBack: false });
-		}
-	});
-
-	test('in the middle of the window cannot wait for a click, since there is nothing to click', () => {
-		expect(readStep({ title: 'Welcome', forceClick: true })?.forceClick).toBe(false);
-		expect(readStep({ element: '#save', forceClick: true })?.forceClick).toBe(true);
 	});
 });
 
 describe('the steps of a tour', () => {
 	test('are none when the option is missing or is no list', () => {
-		for (const raw of [undefined, null, '', 'steps', 0, 5, true, {}, { 0: { field: 'a' }, length: 1 }]) {
+		for (const raw of [undefined, null, '', 'steps', 0, 5, true, {}, { 0: { fields: ['a'] }, length: 1 }]) {
 			expect(readSteps(raw)).toEqual([]);
 		}
 	});
@@ -124,11 +125,11 @@ describe('the steps of a tour', () => {
 	});
 
 	test('keep their order, without the entries which say nothing', () => {
-		const steps = readSteps([{ title: 'Welcome' }, null, { field: 'title' }, {}, { element: '#save', title: 'Save' }, 'x', { description: 'Bye' }]);
+		const steps = readSteps([{ title: 'Welcome' }, null, { fields: ['title'] }, {}, { element: '#save', title: 'Save' }, 'x', { description: 'Bye' }]);
 
 		expect(steps.map((entry) => entry.title || entry.description || entry.target)).toEqual([
 			'Welcome',
-			{ kind: 'field', key: 'title' },
+			{ kind: 'fields', keys: ['title'] },
 			'Save',
 			'Bye',
 		]);
@@ -137,17 +138,24 @@ describe('the steps of a tour', () => {
 
 describe('the options', () => {
 	test('have their defaults when nothing is set', () => {
-		expect(readOptions({})).toEqual({ steps: [], buttonLabel: DEFAULT_LABEL, buttonIcon: DEFAULT_ICON, autoStart: false });
+		expect(readOptions({})).toEqual({ steps: [], buttonLabel: DEFAULT_LABEL, buttonIcon: DEFAULT_ICON, buttonType: 'normal', autoStart: false });
 		expect(DEFAULT_LABEL).toBe('Start tour');
 		expect(DEFAULT_ICON).toBe('tour');
 	});
 
 	test('are taken as they are set', () => {
-		const options = readOptions({ steps: [{ field: 'title' }], buttonLabel: ' Show me around ', buttonIcon: 'explore', autoStart: true });
+		const options = readOptions({
+			steps: [{ fields: ['title'] }],
+			buttonLabel: ' Show me around ',
+			buttonIcon: 'explore',
+			buttonType: 'success',
+			autoStart: true,
+		});
 
 		expect(options.steps).toHaveLength(1);
 		expect(options.buttonLabel).toBe('Show me around');
 		expect(options.buttonIcon).toBe('explore');
+		expect(options.buttonType).toBe('success');
 		expect(options.autoStart).toBe(true);
 	});
 
@@ -169,6 +177,14 @@ describe('the options', () => {
 		}
 	});
 
+	test('take each type of button, and read one they do not know as the quiet one', () => {
+		for (const type of ['normal', 'primary', 'info', 'success', 'warning', 'danger']) expect(readOptions({ buttonType: type }).buttonType).toBe(type);
+
+		for (const odd of ['', 'Primary', ' danger', 'secondary', 'error', null, undefined, 0, 1, true, {}, ['info']]) {
+			expect(readOptions({ buttonType: odd }).buttonType).toBe('normal');
+		}
+	});
+
 	test('start the tour by itself only for `true`', () => {
 		for (const odd of [false, null, undefined, 1, 'true', {}, []]) expect(readOptions({ autoStart: odd }).autoStart).toBe(false);
 	});
@@ -184,6 +200,81 @@ describe('the options', () => {
 	});
 });
 
+describe('the fields in the order of the form', () => {
+	/** A field of a collection, at the top of the form and with nothing to order it by unless it is said. */
+	const placed = (key: string, overrides: Partial<Placed> = {}): Placed => ({ key, group: null, sort: null, id: null, system: false, ...overrides });
+	const keysOf = (fields: Placed[]) => formOrder(fields).map((field) => field.key);
+
+	test('are ordered by their sort', () => {
+		expect(keysOf([placed('summary', { sort: 3 }), placed('title', { sort: 1 }), placed('author', { sort: 2 })])).toEqual(['title', 'author', 'summary']);
+	});
+
+	test('with the same sort are ordered by their id', () => {
+		expect(keysOf([placed('author', { sort: 1, id: 9 }), placed('title', { sort: 1, id: 4 })])).toEqual(['title', 'author']);
+	});
+
+	test('without a sort come after the ones which have one, in the order they came in', () => {
+		expect(keysOf([placed('pages'), placed('isbn'), placed('title', { sort: 2 }), placed('author', { sort: 0 })])).toEqual([
+			'author',
+			'title',
+			'pages',
+			'isbn',
+		]);
+	});
+
+	test('of a group come right after the group, in their own order', () => {
+		const fields = [
+			placed('pages', { group: 'more', sort: 2 }),
+			placed('shelf', { sort: 3 }),
+			placed('isbn', { group: 'more', sort: 1 }),
+			placed('more', { sort: 2 }),
+			placed('title', { sort: 1 }),
+		];
+
+		expect(keysOf(fields)).toEqual(['title', 'more', 'isbn', 'pages', 'shelf']);
+	});
+
+	test('of a group in a group come right after that group', () => {
+		const fields = [
+			placed('last', { sort: 2 }),
+			placed('outer', { sort: 1 }),
+			placed('deep', { group: 'inner', sort: 1 }),
+			placed('inner', { group: 'outer', sort: 1 }),
+			placed('beside', { group: 'outer', sort: 2 }),
+		];
+
+		expect(keysOf(fields)).toEqual(['outer', 'inner', 'deep', 'beside', 'last']);
+	});
+
+	test('of the system come before the others, whatever their sort', () => {
+		expect(keysOf([placed('nickname', { sort: 1 }), placed('email', { sort: 5, system: true }), placed('name', { sort: 2, system: true })])).toEqual([
+			'name',
+			'email',
+			'nickname',
+		]);
+	});
+
+	test('whose group is not there, or is in itself, come last and are not lost', () => {
+		const fields = [
+			placed('stray', { group: 'gone', sort: 1 }),
+			placed('one', { group: 'other', sort: 1 }),
+			placed('other', { group: 'one', sort: 2 }),
+			placed('title', { sort: 9 }),
+		];
+
+		expect(keysOf(fields)).toEqual(['title', 'stray', 'one', 'other']);
+	});
+
+	test('are the same fields, and the list which came in is left as it was', () => {
+		const fields = [placed('b', { sort: 2 }), placed('a', { sort: 1 })];
+		const ordered = formOrder(fields);
+
+		expect(ordered).toEqual([fields[1], fields[0]]);
+		expect(fields.map((field) => field.key)).toEqual(['b', 'a']);
+		expect(formOrder([])).toEqual([]);
+	});
+});
+
 describe('the progress', () => {
 	test('counts from one, over every step of the tour', () => {
 		expect(progressText(0, 5)).toBe('1 / 5');
@@ -195,6 +286,13 @@ describe('the progress', () => {
 	test('is announced with the title of the step', () => {
 		expect(announcement(1, 5, 'The title')).toBe('Step 2 of 5: The title');
 		expect(announcement(0, 3, '')).toBe('Step 1 of 3');
+	});
+});
+
+describe('a step which highlights fewer fields than it names', () => {
+	test('says how many, and why', () => {
+		expect(leftOutText(1, 2)).toBe('Highlighted 1 of 2 fields: the fields of a step have to be next to each other in the form.');
+		expect(leftOutText(2, 5)).toContain('Highlighted 2 of 5 fields');
 	});
 });
 
@@ -218,13 +316,6 @@ describe('going back', () => {
 		expect(stepBefore([step(), step()], 0, always)).toBeNull();
 	});
 
-	test('is not offered on a step which forbids it', () => {
-		const steps = [step(), step(), step({ preventBack: true }), step()];
-
-		expect(stepBefore(steps, 2, always)).toBeNull();
-		expect(stepBefore(steps, 3, always)).toBe(2);
-	});
-
 	test('passes over the steps which cannot be shown now', () => {
 		expect(stepBefore([there, gone, gone, there], 3, titled)).toBe(0);
 		expect(stepBefore([there, there, gone, there], 3, titled)).toBe(1);
@@ -238,19 +329,6 @@ describe('going back', () => {
 
 		// From the third there is the second.
 		expect(stepBefore([gone, there, there], 2, titled)).toBe(1);
-	});
-
-	test('does not lead past a step which forbids going back, shown or not', () => {
-		const wall = step({ preventBack: true });
-		const shownWall = step({ preventBack: true, title: 'Wall' });
-
-		// The wall cannot be shown: nothing before it can be reached.
-		expect(stepBefore([there, wall, there], 2, titled)).toBeNull();
-		expect(stepBefore([there, wall, gone, there], 3, titled)).toBeNull();
-
-		// The wall can be shown: it is where Back leads, and from there on there is no Back.
-		expect(stepBefore([there, shownWall, there], 2, titled)).toBe(1);
-		expect(stepBefore([there, shownWall, there], 1, titled)).toBeNull();
 	});
 
 	test('asks about each step with its place in the tour', () => {
@@ -285,41 +363,11 @@ describe('the arrow keys', () => {
 			expect(arrowMove(key, 'rtl')).toBe(0);
 		}
 	});
-
-	test('are left to what takes text', () => {
-		expect(usesArrows({ tag: 'INPUT' })).toBe(true);
-		expect(usesArrows({ tag: 'INPUT', type: null })).toBe(true);
-		expect(usesArrows({ tag: 'input', type: 'text' })).toBe(true);
-		expect(usesArrows({ tag: 'INPUT', type: 'search' })).toBe(true);
-		expect(usesArrows({ tag: 'INPUT', type: 'NUMBER' })).toBe(true);
-		expect(usesArrows({ tag: 'TEXTAREA' })).toBe(true);
-		expect(usesArrows({ tag: 'DIV', editable: true })).toBe(true);
-		expect(usesArrows({ tag: 'DIV', role: 'textbox' })).toBe(true);
-	});
-
-	test('are left to what moves with them', () => {
-		expect(usesArrows({ tag: 'SELECT' })).toBe(true);
-		expect(usesArrows({ tag: 'INPUT', type: 'range' })).toBe(true);
-		expect(usesArrows({ tag: 'INPUT', type: 'radio' })).toBe(true);
-		for (const role of ['slider', 'listbox', 'combobox', 'menu', 'menuitem', 'tab', 'tablist', 'radio', 'tree', 'grid', 'Spinbutton']) {
-			expect(usesArrows({ tag: 'DIV', role })).toBe(true);
-		}
-	});
-
-	test('move the tour from everything else', () => {
-		expect(usesArrows({ tag: 'BUTTON' })).toBe(false);
-		expect(usesArrows({ tag: 'A' })).toBe(false);
-		expect(usesArrows({ tag: 'DIV' })).toBe(false);
-		expect(usesArrows({ tag: 'DIV', role: 'button', editable: false })).toBe(false);
-		expect(usesArrows({ tag: 'DIV', role: 'dialog' })).toBe(false);
-		expect(usesArrows({ tag: 'INPUT', type: 'checkbox' })).toBe(false);
-		expect(usesArrows({ tag: 'INPUT', type: 'button' })).toBe(false);
-		expect(usesArrows({ tag: 'INPUT', type: 'file' })).toBe(false);
-	});
 });
 
 describe('the hash of the steps', () => {
-	const steps = () => readSteps([{ title: 'Welcome' }, { field: 'title', title: 'The title', description: 'On the cover.' }, { element: '#save', side: 'top' }]);
+	const steps = () =>
+		readSteps([{ title: 'Welcome' }, { fields: ['title'], title: 'The title', description: 'On the cover.' }, { element: '#save', side: 'top' }]);
 
 	test('is the same for the same steps', () => {
 		expect(hashOf(steps())).toBe(hashOf(steps()));
@@ -344,13 +392,17 @@ describe('the hash of the steps', () => {
 
 	test('is another when a target changes', () => {
 		const field = steps();
-		field[1] = { ...field[1]!, target: { kind: 'field', key: 'name' } };
+		field[1] = { ...field[1]!, target: { kind: 'fields', keys: ['name'] } };
 		expect(hashOf(field)).not.toBe(hashOf(steps()));
 
 		// A field and a selector of the same text are two targets.
-		const one = readSteps([{ field: 'title' }]);
+		const one = readSteps([{ fields: ['title'] }]);
 		const other = readSteps([{ element: 'title' }]);
 		expect(hashOf(one)).not.toBe(hashOf(other));
+
+		// One field more, and two keys which read like one.
+		expect(hashOf(readSteps([{ fields: ['title', 'body'] }]))).not.toBe(hashOf(one));
+		expect(hashOf(readSteps([{ fields: ['a', 'b'] }]))).not.toBe(hashOf(readSteps([{ fields: ['a,b'] }])));
 	});
 
 	test('is another when the order changes', () => {
@@ -362,11 +414,11 @@ describe('the hash of the steps', () => {
 		expect(hashOf([...steps(), ...readSteps([{ title: 'Bye' }])])).not.toBe(hashOf(steps()));
 	});
 
-	test('is another when the side, the alignment or a switch of a step changes', () => {
-		const base = hashOf(readSteps([{ field: 'a' }]));
+	test('is another when the side or the alignment of a step changes', () => {
+		const base = hashOf(readSteps([{ fields: ['a'] }]));
 
-		for (const change of [{ side: 'top' }, { align: 'end' }, { forceClick: true }, { preventBack: true }]) {
-			expect(hashOf(readSteps([{ field: 'a', ...change }]))).not.toBe(base);
+		for (const change of [{ side: 'top' }, { align: 'end' }]) {
+			expect(hashOf(readSteps([{ fields: ['a'], ...change }]))).not.toBe(base);
 		}
 	});
 

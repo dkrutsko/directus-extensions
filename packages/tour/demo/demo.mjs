@@ -8,11 +8,10 @@ import { collection, field, group } from '../../../sandbox/demo/define.mjs';
 
 const code = (text) => `\`${text}\``;
 
-/** A step in a note: what it points at, and what is special about it. */
-const stepText = ({ field: key, element, side, align, forceClick, preventBack }) => {
-	const target = key ? code(key) : element ? code(element) : 'no target';
-	const extra = [side && `${side}${align ? `, ${align}` : ''}`, forceClick && 'click to continue', preventBack && 'no going back'].filter(Boolean);
-	return extra.length > 0 ? `${target} (${extra.join(', ')})` : target;
+/** A step in a note: what it points at, and where its box sits when the step says so. */
+const stepText = ({ fields, element, side, align }) => {
+	const target = fields ? fields.map(code).join(' + ') : element ? code(element) : 'no target';
+	return side ? `${target} (${side}${align ? `, ${align}` : ''})` : target;
 };
 
 // The form shows the button, not the steps behind it. So the note lists what each step points at, in order, instead of
@@ -65,7 +64,7 @@ const demo = collection('demo_tour', {
 	singleton: true,
 	about:
 		'**Tour** draws a button which walks an editor through the form step by step: the page is dimmed, the field in ' +
-		'question is cut out of the dimming and stays usable, and a small box beside it says what the field is for. ' +
+		'question is cut out of the dimming, and a small box beside it says what the field is for. ' +
 		'Every button below starts a tour of the book in the first group.',
 
 	fields: [
@@ -76,8 +75,8 @@ const demo = collection('demo_tour', {
 				options: {
 					steps: [
 						{ title: 'A book on the shelf', description: 'This form describes one book of the library.\nThe next steps show the fields which matter most.' },
-						{ field: 'title', title: 'The title', description: 'As printed on the cover, with capitals as they are there.' },
-						{ field: 'summary', title: 'The summary', description: 'Two or three sentences for the catalogue. Try it: the field can be typed into while it is shown.' },
+						{ fields: ['title'], title: 'The title', description: 'As printed on the cover, with capitals as they are there.' },
+						{ fields: ['summary'], title: 'The summary', description: 'Two or three sentences for the catalogue.' },
 						{ title: 'That is all', description: 'Save the book with the button at the top of the page.' },
 					],
 				},
@@ -88,7 +87,7 @@ const demo = collection('demo_tour', {
 					buttonLabel: 'How to save',
 					buttonIcon: 'save',
 					steps: [
-						{ field: 'title', title: 'Change something', description: 'For example the title.' },
+						{ fields: ['title'], title: 'Change something', description: 'For example the title.' },
 						{ element: SAVE, title: 'Then save', description: 'The check mark turns blue as soon as there is something to save.' },
 					],
 				},
@@ -101,7 +100,7 @@ const demo = collection('demo_tour', {
 				options: {
 					buttonLabel: 'The four sides',
 					steps: ['top', 'bottom', 'start', 'end'].map((side) => ({
-						field: 'author',
+						fields: ['author'],
 						side,
 						title: `Side: ${side}`,
 						description: 'The box of this step wants this side of the field.',
@@ -113,7 +112,7 @@ const demo = collection('demo_tour', {
 				options: {
 					buttonLabel: 'The three alignments',
 					steps: ['start', 'center', 'end'].map((align) => ({
-						field: 'summary',
+						fields: ['summary'],
 						side: 'bottom',
 						align,
 						title: `Alignment: ${align}`,
@@ -123,16 +122,25 @@ const demo = collection('demo_tour', {
 			}),
 		]),
 
-		group('behaviour', 'Clicks, going back and skipped steps', { icon: 'ads_click' }, [
-			tour('clicking', 'Click to continue, and no going back', {
-				note: 'The second step has no Next: it waits for a click on the switch, which brings a field into the form. The third has no Back.',
+		group('behaviour', 'Several fields, and skipped steps', { icon: 'select_all' }, [
+			tour('several', 'Fields which are highlighted together', {
+				note: 'A step can name several fields which are next to each other. The second step names a wide field and one of the two under it, and leaves the other one dimmed.',
 				options: {
-					buttonLabel: 'Lend the book',
+					buttonLabel: 'Fields together',
 					steps: [
-						{ field: 'title', title: 'Lending a book', description: 'When somebody borrows this book, the form wants to know who.' },
-						{ field: 'on_loan', forceClick: true, title: 'Mark it as on loan', description: 'Turn the switch on.' },
-						{ field: 'borrower', preventBack: true, title: 'Who has it', description: 'This field is only there while the book is on loan.' },
-						{ title: 'Done', description: 'Turn the switch off again when the book comes back.' },
+						{ fields: ['title', 'author'], title: 'What it is called, and by whom', description: 'Both as printed on the cover.' },
+						{ fields: ['summary', 'shelf'], title: 'What it is about', description: 'The shelf follows from the summary more often than not.' },
+						{ fields: ['title', 'author', 'summary', 'shelf', 'on_loan'], title: 'The whole book', description: 'Five fields, one block.' },
+					],
+				},
+			}),
+			tour('apart', 'Fields which are not next to each other', {
+				note: 'The summary lies between the two fields of the first step, so only the one named first is highlighted. A line in the box tells an administrator, and nobody else.',
+				options: {
+					buttonLabel: 'Fields apart',
+					steps: [
+						{ fields: ['title', 'shelf'], title: 'Two fields with one between them', description: 'Only the title is highlighted.' },
+						{ fields: ['shelf', 'on_loan'], title: 'Two fields in one row', description: 'These two are next to each other.' },
 					],
 				},
 			}),
@@ -141,12 +149,12 @@ const demo = collection('demo_tour', {
 				options: {
 					buttonLabel: 'Two of six',
 					steps: [
-						{ field: 'title', title: 'The first of six', description: 'The next four steps point at nothing which is on the page, so Next goes to the last.' },
-						{ field: 'isbn', title: 'In a closed group', description: 'Shown only while “More about the book” is open.' },
-						{ field: 'borrower', title: 'Hidden by a condition', description: 'Shown only while the book is on loan.' },
+						{ fields: ['title'], title: 'The first of six', description: 'The next four steps point at nothing which is on the page, so Next goes to the last.' },
+						{ fields: ['isbn'], title: 'In a closed group', description: 'Shown only while “More about the book” is open.' },
+						{ fields: ['borrower'], title: 'Hidden by a condition', description: 'Shown only while the book is on loan.' },
 						{ element: '.no-such-element', title: 'Matches nothing' },
 						{ element: '#1abc', title: 'Not a selector' },
-						{ field: 'author', title: 'The last of six', description: 'The progress counts every step, shown or not.' },
+						{ fields: ['author'], title: 'The last of six', description: 'The progress counts every step, shown or not.' },
 					],
 				},
 			}),
@@ -157,14 +165,23 @@ const demo = collection('demo_tour', {
 				options: {
 					buttonLabel: 'Show me around',
 					buttonIcon: 'explore',
-					steps: [{ field: 'shelf', title: 'The shelf', description: 'Where the book stands.' }],
+					steps: [{ fields: ['shelf'], title: 'The shelf', description: 'Where the book stands.' }],
 				},
 			}),
+			...['primary', 'info', 'success', 'warning', 'danger'].map((type) =>
+				tour(`type_${type}`, `Type: ${type}`, {
+					options: {
+						buttonLabel: type[0].toUpperCase() + type.slice(1),
+						buttonType: type,
+						steps: [{ fields: ['shelf'], title: 'The shelf', description: 'Where the book stands.' }],
+					},
+				}),
+			),
 			tour('bare', 'Icon cleared', {
 				note: 'A cleared icon is stored as `null` and leaves a button of text alone.',
 				options: {
 					buttonIcon: null,
-					steps: [{ field: 'shelf', title: 'The shelf', description: 'Where the book stands.' }],
+					steps: [{ fields: ['shelf'], title: 'The shelf', description: 'Where the book stands.' }],
 				},
 			}),
 			tour('empty', 'No steps yet', {
@@ -198,8 +215,8 @@ const welcome = collection('demo_tour_welcome', {
 				buttonLabel: 'Show the tour again',
 				steps: [
 					{ title: 'Welcome to the reading club', description: 'A few words about this form, shown once.' },
-					{ field: 'club', title: 'The name', description: 'As it stands on the membership cards.' },
-					{ field: 'motto', title: 'The motto', description: 'Printed under the name.' },
+					{ fields: ['club'], title: 'The name', description: 'As it stands on the membership cards.' },
+					{ fields: ['motto'], title: 'The motto', description: 'Printed under the name.' },
 				],
 			},
 		}),

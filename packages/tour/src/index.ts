@@ -1,17 +1,19 @@
 import { defineInterface, useStores } from '@directus/extensions-sdk';
 import InterfaceComponent from './interface.vue';
 import preview from './preview';
-import { DEFAULT_ICON, DEFAULT_LABEL } from './tour';
+import { DEFAULT_ICON, DEFAULT_LABEL, formOrder } from './tour';
 
 type Choice = { text: string; value: string };
 
+const numberOr = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
 /**
  * The fields of a collection which a step can point at, for the dropdown of
- * a step. Groups are left out: a group has no element of its own in the
- * form, only its fields have.
+ * a step, in the order the form shows them. Groups are left out: a group has
+ * no element of its own in the form, only its fields have.
  *
  * `null` when the fields cannot be listed: outside a collection, or where
- * the stores cannot be reached. The key of the field is then typed in.
+ * the stores cannot be reached. The keys of the fields are then typed in.
  */
 function fieldChoices(collection: string | undefined): Choice[] | null {
 	if (!collection) return null;
@@ -20,14 +22,27 @@ function fieldChoices(collection: string | undefined): Choice[] | null {
 		const fields: unknown = useStores()['useFieldsStore']().getFieldsForCollection(collection);
 		if (!Array.isArray(fields)) return null;
 
-		return fields
-			.filter((field) => typeof field?.field === 'string' && field.meta?.special?.includes('group') !== true)
-			.map((field) => ({ text: typeof field.name === 'string' ? field.name : field.field, value: field.field }));
+		const known = fields
+			.filter((field) => typeof field?.field === 'string')
+			.map((field) => ({
+				key: field.field as string,
+				text: typeof field.name === 'string' ? field.name : (field.field as string),
+				isGroup: field.meta?.special?.includes('group') === true,
+				group: typeof field.meta?.group === 'string' ? (field.meta.group as string) : null,
+				sort: numberOr(field.meta?.sort),
+				id: numberOr(field.meta?.id),
+				system: field.meta?.system === true,
+			}));
+
+		return formOrder(known)
+			.filter((field) => !field.isGroup)
+			.map((field) => ({ text: field.text, value: field.key }));
 	} catch {
 		return null;
 	}
 }
 
+const SEVERAL = 'Several are highlighted together when they are next to each other in the form.';
 const CENTRED = 'Leave it empty for a step in the middle of the window, such as a welcome.';
 
 /**
@@ -35,11 +50,10 @@ const CENTRED = 'Leave it empty for a step in the middle of the window, such as 
  *
  * A presentation interface: a field without data which draws one button,
  * "Start tour", where it is placed in the form. A click walks the user
- * through the steps listed in its options. Each step points at a field of
- * the form, or at anything else on the page, with a title and a text; the
- * page is dimmed, the part in question is cut out of the dimming and stays
- * usable, and a box beside it carries the text, the progress and Back and
- * Next.
+ * through the steps listed in its options. Each step points at one or more
+ * fields of the form, or at anything else on the page, with a title and a
+ * text; the page is dimmed, the part in question is cut out of the dimming,
+ * and a box beside it carries the text, the progress and Back and Next.
  *
  * It is declared like the stock Notice and Divider
  * (app/src/interfaces/presentation-notice/index.ts:11-16 in Directus
@@ -47,7 +61,7 @@ const CENTRED = 'Leave it empty for a step in the middle of the window, such as 
  * loader of its own, and with a key which the app makes up.
  *
  * The options are a function of the collection, so that a step can choose
- * its field from a list. The id, the option keys and the keys of a step are
+ * its fields from a list. The id, the option keys and the keys of a step are
  * stored in the schema of every project which uses the interface: never
  * rename them.
  */
@@ -74,7 +88,7 @@ export default defineInterface({
 				meta: {
 					width: 'full',
 					interface: 'list',
-					note: 'In the order in which they are shown. A step whose field or element is not on the page when its turn comes is skipped.',
+					note: 'In the order in which they are shown. A step whose fields or element are not on the page when its turn comes is skipped.',
 					options: {
 						template: '{{ title }}',
 						addLabel: 'Add step',
@@ -100,21 +114,20 @@ export default defineInterface({
 								},
 							},
 							{
-								field: 'field',
-								name: '$t:field',
-								type: 'string',
+								field: 'fields',
+								name: 'Fields',
+								type: 'json',
 								meta: choices
 									? {
 											width: 'half',
-											interface: 'select-dropdown',
-											note: `The field this step points at. ${CENTRED}`,
-											options: { choices, allowNone: true },
+											interface: 'select-multiple-dropdown',
+											note: `What this step points at. ${SEVERAL} ${CENTRED}`,
+											options: { choices },
 										}
 									: {
 											width: 'half',
-											interface: 'input',
-											note: `The key of the field this step points at. ${CENTRED}`,
-											options: { font: 'monospace', trim: true },
+											interface: 'tags',
+											note: `The keys of the fields this step points at. ${SEVERAL} ${CENTRED}`,
 										},
 							},
 							{
@@ -170,34 +183,6 @@ export default defineInterface({
 									default_value: 'start',
 								},
 							},
-							{
-								field: 'forceClick',
-								name: 'Click to continue',
-								type: 'boolean',
-								meta: {
-									width: 'half',
-									interface: 'boolean',
-									note: 'The step has no Next: it moves on when the user clicks the highlighted part.',
-									options: { label: 'Wait for a click' },
-								},
-								schema: {
-									default_value: false,
-								},
-							},
-							{
-								field: 'preventBack',
-								name: 'No going back',
-								type: 'boolean',
-								meta: {
-									width: 'half',
-									interface: 'boolean',
-									note: 'For a step after which the one before no longer makes sense.',
-									options: { label: 'Hide Back' },
-								},
-								schema: {
-									default_value: false,
-								},
-							},
 						],
 					},
 				},
@@ -229,11 +214,34 @@ export default defineInterface({
 				},
 			},
 			{
+				field: 'buttonType',
+				name: 'Button type',
+				type: 'string',
+				meta: {
+					width: 'half',
+					interface: 'select-dropdown',
+					note: 'The colour of the button. Normal is the quiet one.',
+					options: {
+						choices: [
+							{ text: '$t:normal', value: 'normal' },
+							{ text: '$t:primary', value: 'primary' },
+							{ text: '$t:info', value: 'info' },
+							{ text: '$t:success', value: 'success' },
+							{ text: '$t:warning', value: 'warning' },
+							{ text: '$t:danger', value: 'danger' },
+						],
+					},
+				},
+				schema: {
+					default_value: 'normal',
+				},
+			},
+			{
 				field: 'autoStart',
 				name: 'Start by itself',
 				type: 'boolean',
 				meta: {
-					width: 'full',
+					width: 'half',
 					interface: 'boolean',
 					note: 'Starts the tour when the form opens, once for every user. What a user has seen is remembered in the browser, so it starts again in another browser, and after the steps were changed.',
 					options: { label: 'Once for every user' },

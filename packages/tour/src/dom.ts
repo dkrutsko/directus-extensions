@@ -1,9 +1,11 @@
 // What the tour reads from the page: where a step's target is, what clips
-// it, what can take the focus, and where the tour's own layer has to live.
-// Nothing here changes the page. It needs a browser, so it is covered by the
-// browser tests, not by the unit tests.
-import type { Rect } from './placement';
-import type { Focused, SeenStore, Target } from './tour';
+// and what scrolls it, what can take the focus, and where the tour's own
+// layer has to live. The only thing it changes on the page is how far a part
+// of it is scrolled. It needs a browser, so it is covered by the browser
+// tests, not by the unit tests.
+import { intersect, scrollFor, together } from './placement';
+import type { Point, Rect, Size } from './placement';
+import type { SeenStore, Target } from './tour';
 
 export const rectOf = (element: Element): Rect => {
 	const { x, y, width, height } = element.getBoundingClientRect();
@@ -56,28 +58,165 @@ export function findSelector(selector: string): HTMLElement | null {
 	return null;
 }
 
-export function findTarget(origin: Element, collection: string | undefined, target: Target): HTMLElement | null {
-	if (target === null) return null;
-	return target.kind === 'field' ? findField(origin, collection, target.key) : findSelector(target.selector);
-}
+/**
+ * What a step highlights: the `elements`, and for a step which names
+ * several fields what the shape of their cut-out depends on. `others` are
+ * the fields around them which are not highlighted, and `there` is how many
+ * of the fields the step names are on the page, highlighted or not.
+ */
+export type Found = { elements: HTMLElement[]; others: HTMLElement[]; there: number };
 
 /**
- * The ancestors which cut an element off where it leaves them: those which
- * scroll or hide what overflows. The walk ends at an ancestor which is fixed
- * to the window, since nothing above it scrolls it away.
+ * The fields a step names, as far as they are highlighted together: those
+ * which are on the page and next to each other (see `together`).
+ *
+ * What counts as a field in between is every field of the outermost form
+ * around `origin`, of whatever collection: what a group, a translation or a
+ * list draws inside that form is a field of the page like any other. A
+ * field which holds one of the named ones, such as its group, is not in
+ * between, and neither is one which a named one holds.
  */
-export function clippersOf(element: Element): Element[] {
+export function findFields(origin: Element, collection: string | undefined, keys: readonly string[]): Found | null {
+	const named = [...new Set(keys.map((key) => findField(origin, collection, key)).filter((field) => field !== null))];
+
+	if (named.length === 0) return null;
+	if (named.length === 1) return { elements: named, others: [], there: 1 };
+
+	let form = origin.closest('.v-form');
+	for (let outer = form; outer; outer = outer.parentElement?.closest('.v-form') ?? null) form = outer;
+
+	const around = [...(form?.querySelectorAll<HTMLElement>('[data-field]') ?? [])].filter(
+		(field) => isThere(field) && !named.some((one) => one.contains(field) || field.contains(one)),
+	);
+
+	const elements = together(named.map(rectOf), around.map(rectOf)).map((at) => named[at]!);
+
+	return { elements, others: [...around, ...named.filter((field) => !elements.includes(field))], there: named.length };
+}
+
+export function findTarget(origin: Element, collection: string | undefined, target: Target): Found | null {
+	if (target === null) return null;
+	if (target.kind === 'fields') return findFields(origin, collection, target.keys);
+
+	const element = findSelector(target.selector);
+	return element && { elements: [element], others: [], there: 1 };
+}
+
+const scrolls = (overflow: string) => overflow === 'auto' || overflow === 'scroll';
+
+/**
+ * What lies around the elements of a target. `clippers` are the ancestors
+ * which cut them off where they leave them, those which scroll or hide what
+ * overflows, the innermost first. `root` is what scrolls the document, when
+ * that moves the target too: the walk ends at an ancestor which is fixed to
+ * the window, since nothing above it scrolls it away.
+ */
+export type Frame = { clippers: Element[]; root: Element | null };
+
+export function frameOf(elements: readonly Element[]): Frame {
 	const clippers: Element[] = [];
 
-	for (let current: Element | null = element; current && current !== document.body; current = current.parentElement) {
+	let current: Element | null = elements[0] ?? null;
+	while (current && !elements.every((element) => current!.contains(element))) current = current.parentElement;
+
+	for (; current && current !== document.body; current = current.parentElement) {
 		const style = getComputedStyle(current);
 		const clips = style.overflowX !== 'visible' || style.overflowY !== 'visible';
 
-		if (current !== element && clips) clippers.push(current);
-		if (style.position === 'fixed') break;
+		if (!elements.includes(current) && clips) clippers.push(current);
+		if (style.position === 'fixed') return { clippers, root: null };
 	}
 
-	return clippers;
+	return { clippers, root: document.scrollingElement };
+}
+
+/** The parts of a frame which a user can scroll, the innermost first, each with the part of the window it shows its content in. */
+function scrollersOf(frame: Frame, viewport: Size): { element: Element; view: Rect; x: boolean; y: boolean }[] {
+	const whole = { x: 0, y: 0, ...viewport };
+	const found: { element: Element; view: Rect; x: boolean; y: boolean }[] = [];
+
+	for (const element of frame.clippers) {
+		const style = getComputedStyle(element);
+		const box = rectOf(element);
+		const inner = { x: box.x + element.clientLeft, y: box.y + element.clientTop, width: element.clientWidth, height: element.clientHeight };
+		const view = intersect(inner, whole);
+		const x = scrolls(style.overflowX) && element.scrollWidth > element.clientWidth;
+		const y = scrolls(style.overflowY) && element.scrollHeight > element.clientHeight;
+
+		if (view && (x || y)) found.push({ element, view, x, y });
+	}
+
+	if (frame.root) {
+		// The window takes how it scrolls from the root element, or from `body` when the root says nothing.
+		const root = getComputedStyle(document.documentElement);
+		const body = getComputedStyle(document.body);
+		const free = (overflow: string) => overflow !== 'hidden' && overflow !== 'clip';
+
+		const x = free(root.overflowX === 'visible' ? body.overflowX : root.overflowX);
+		const y = free(root.overflowY === 'visible' ? body.overflowY : root.overflowY);
+
+		if (x || y) found.push({ element: frame.root, view: whole, x, y });
+	}
+
+	return found;
+}
+
+/** A part of the page which scrolls, from where it is to where it shows the target. */
+export type Move = { element: Element; from: Point; to: Point };
+
+/**
+ * What has to scroll, and how far, so that a target shows: each part of the
+ * page around it which a user could scroll too, from the innermost
+ * outwards, as far as `scrollFor` asks and the part can go. A part which
+ * only hides what overflows it is left alone, since nobody could scroll it
+ * back. Nothing is moved here.
+ */
+export function movesToShow(target: Rect, frame: Frame, viewport: Size): Move[] {
+	const moves: Move[] = [];
+	let rect = target;
+
+	for (const { element, view, x, y } of scrollersOf(frame, viewport)) {
+		const want = scrollFor(rect, view);
+		const from = { x: element.scrollLeft, y: element.scrollTop };
+
+		// Right to left a part scrolls from 0 down to a negative number.
+		const widest = element.scrollWidth - element.clientWidth;
+		const [least, most] = getComputedStyle(element).direction === 'rtl' ? [-widest, 0] : [0, widest];
+
+		const to = {
+			x: x ? Math.max(least, Math.min(from.x + want.x, most)) : from.x,
+			y: y ? Math.max(0, Math.min(from.y + want.y, element.scrollHeight - element.clientHeight)) : from.y,
+		};
+
+		if (to.x === from.x && to.y === from.y) continue;
+
+		moves.push({ element, from, to });
+		rect = { ...rect, x: rect.x - (to.x - from.x), y: rect.y - (to.y - from.y) };
+	}
+
+	return moves;
+}
+
+/** Puts a part of the page a part of the way of its move: 0 is where it was, 1 where it shows the target. */
+export function scrollAlong(move: Move, part: number): void {
+	move.element.scrollTo({
+		left: move.from.x + (move.to.x - move.from.x) * part,
+		top: move.from.y + (move.to.y - move.from.y) * part,
+		behavior: 'instant',
+	});
+}
+
+/**
+ * Scrolls the page around a target by a distance, as a wheel or a finger
+ * over it would: the innermost part which can still go that way takes it.
+ */
+export function scrollAround(frame: Frame, viewport: Size, by: Point): void {
+	for (const { element, x, y } of scrollersOf(frame, viewport)) {
+		const before = { x: element.scrollLeft, y: element.scrollTop };
+
+		element.scrollBy({ left: x ? by.x : 0, top: y ? by.y : 0, behavior: 'instant' });
+		if (element.scrollLeft !== before.x || element.scrollTop !== before.y) return;
+	}
 }
 
 const FOCUSABLE = [
@@ -100,16 +239,6 @@ export function focusablesIn(root: Element | null): HTMLElement[] {
 		if (!(element instanceof HTMLElement) || element.tabIndex < 0) return false;
 		return element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
 	});
-}
-
-/** What `usesArrows` wants to know about an element. */
-export function describe(element: Element): Focused {
-	return {
-		tag: element.tagName,
-		type: element.getAttribute('type'),
-		role: element.getAttribute('role'),
-		editable: element instanceof HTMLElement && element.isContentEditable,
-	};
 }
 
 /**
@@ -177,15 +306,6 @@ export function hostOf(dialogs: readonly HTMLElement[]): HTMLElement {
 	const top = dialogs.at(-1);
 	return top && !isEntering(top) ? top : document.body;
 }
-
-/**
- * Whether one of the app's menus is open: a dropdown, a date picker, the
- * menu of a field's label. While a tour runs only the target and the box
- * can be reached, so it was opened from one of them, and the keys are the
- * menu's until it closes. A menu is in the page only while it is open
- * (app/src/components/v-menu.vue:478-490).
- */
-export const menuIsOpen = (): boolean => document.querySelector('#menu-outlet .v-menu-popper') !== null;
 
 /** The radius of the theme in pixels, read from an element whose own radius is set to it. */
 export function radiusOf(element: Element): number {
