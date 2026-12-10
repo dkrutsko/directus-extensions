@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { fromSettings, KEPT, settingsForm, subFieldForm, toSettings, TYPES } from '../src/settings';
+
+const plain = (_: string, fallback: string) => fallback;
+
+// What the settings of the stock Repeater store for two sub-fields.
+const stored = {
+	template: '{{service}} · {{url}}',
+	addLabel: 'Add a link',
+	sort: 'service',
+	fields: [
+		{
+			field: 'service',
+			name: 'service',
+			type: 'string',
+			meta: { field: 'service', type: 'string', width: 'half', required: true, note: 'Where it lives', interface: 'select-dropdown', options: { choices: [{ text: 'Video', value: 'video' }] }, display: null, display_options: null },
+		},
+		{ field: 'url', name: 'url', type: 'string', meta: { field: 'url', type: 'string', interface: 'input' } },
+	],
+};
+
+describe('toSettings', () => {
+	it('gives the sub-field editor one flat row per definition: its meta', () => {
+		const values = toSettings(stored);
+		expect(values['template']).toBe('{{service}} · {{url}}');
+		expect(values['addLabel']).toBe('Add a link');
+		expect(values['sort']).toBe('service');
+		expect(values['limit']).toBeNull();
+		expect(values['fields']).toEqual([stored.fields[0]!.meta, stored.fields[1]!.meta]);
+	});
+
+	it('leaves the confirmation out when it was never set, so the form shows its default', () => {
+		expect(toSettings(stored)).not.toHaveProperty('confirmRemove');
+		expect(toSettings({ confirmRemove: false })['confirmRemove']).toBe(false);
+		expect(toSettings({ confirmRemove: 'no' })).not.toHaveProperty('confirmRemove');
+	});
+
+	it('has no rows for options without sub-fields, whatever they hold', () => {
+		for (const options of [null, undefined, 'text', {}, { fields: [] }, { fields: 'x' }, { fields: [null, 3] }]) {
+			expect(toSettings(options)['fields']).toBeNull();
+		}
+	});
+
+	it('takes the key and the type from the definition when its meta lacks them', () => {
+		const values = toSettings({ fields: [{ field: 'a', type: 'integer', meta: { width: 'half' } }] });
+		expect(values['fields']).toEqual([{ width: 'half', field: 'a', type: 'integer' }]);
+	});
+});
+
+describe('fromSettings', () => {
+	it('stores what the stock Repeater stores, unchanged by a way through the form', () => {
+		expect(fromSettings(stored, toSettings(stored))).toEqual(stored);
+		expect(fromSettings(stored, {})).toEqual(stored);
+		expect(fromSettings(stored, null)).toEqual(stored);
+	});
+
+	it('takes what the form changed, and stores nothing for an option which was not touched', () => {
+		// The form reports all of its values with the one which changed.
+		const next = fromSettings(stored, { ...toSettings(stored), limit: 3 });
+		expect(next).toEqual({ ...stored, limit: 3 });
+		expect(next['fields']).toBe(stored.fields);
+		expect(fromSettings({}, { ...toSettings({}), template: '{{a}}' })).toEqual({ template: '{{a}}' });
+	});
+
+	it('stores null for an option which was cleared', () => {
+		expect(fromSettings(stored, { ...toSettings(stored), sort: null })).toEqual({ ...stored, sort: null });
+	});
+
+	it('keeps options the form does not know', () => {
+		const next = fromSettings({ ...stored, placeholder: 'Nothing yet', other: { a: 1 } }, { sort: null });
+		expect(next['placeholder']).toBe('Nothing yet');
+		expect(next['other']).toEqual({ a: 1 });
+		expect(next['sort']).toBeNull();
+	});
+
+	it('turns a new row of the editor into a definition named by its key', () => {
+		const row = { field: 'day', type: 'string', width: 'half', interface: 'input' };
+		const next = fromSettings(null, { fields: [row] });
+		expect(next['fields']).toEqual([{ field: 'day', name: 'day', type: 'string', meta: row }]);
+	});
+
+	it('stores an empty list of sub-fields when the last one is removed', () => {
+		expect(fromSettings(stored, { fields: null })['fields']).toEqual([]);
+		expect(fromSettings(stored, { fields: [] })['fields']).toEqual([]);
+	});
+
+	it('stores the confirmation when it is switched off', () => {
+		expect(fromSettings(stored, { confirmRemove: false })['confirmRemove']).toBe(false);
+		expect(fromSettings(stored, {})).not.toHaveProperty('confirmRemove');
+	});
+});
+
+describe('what was written by hand survives the editor', () => {
+	const handmade = {
+		fields: [
+			{ field: 'kind', name: 'kind', type: 'string', meta: { field: 'kind', type: 'string' }, schema: { default_value: 'video' } },
+			{ field: 'url', name: 'Web address', type: 'string', meta: { field: 'url', type: 'string' } },
+		],
+	};
+
+	it('carries a default value and a name of its own through the editor', () => {
+		const rows = toSettings(handmade)['fields'] as Record<string, unknown>[];
+		expect(rows[0]![KEPT]).toEqual({ schema: { default_value: 'video' } });
+		expect(rows[1]![KEPT]).toEqual({ name: 'Web address' });
+		expect(fromSettings(handmade, { fields: rows })['fields']).toEqual(handmade.fields);
+	});
+
+	it('keeps them when the sub-field is renamed, moved or edited', () => {
+		const [kind, url] = toSettings(handmade)['fields'] as Record<string, unknown>[];
+		const next = fromSettings(handmade, { fields: [{ ...url, width: 'half' }, { ...kind, field: 'sort_of' }] })['fields'] as Record<string, unknown>[];
+
+		expect(next[0]).toEqual({ field: 'url', name: 'Web address', type: 'string', meta: { field: 'url', type: 'string', width: 'half' } });
+		expect(next[1]).toEqual({ field: 'sort_of', name: 'sort_of', type: 'string', meta: { field: 'sort_of', type: 'string' }, schema: { default_value: 'video' } });
+	});
+
+	it('never stores the key it carries them under', () => {
+		const rows = toSettings(handmade)['fields'] as Record<string, unknown>[];
+		expect(JSON.stringify(fromSettings(handmade, { fields: rows }))).not.toContain(KEPT);
+	});
+});
+
+describe('the forms', () => {
+	it('offer every option of the README, in order', () => {
+		expect(settingsForm(plain, stored).map((field) => field.field)).toEqual(['template', 'addLabel', 'sort', 'limit', 'fields', 'confirmRemove']);
+	});
+
+	it('list the sub-fields to sort by, with their labels', () => {
+		const sort = settingsForm(plain, stored).find((field) => field.field === 'sort')!;
+		expect((sort.meta['options'] as { choices: unknown }).choices).toEqual([
+			{ value: 'service', text: 'Service' },
+			{ value: 'url', text: 'URL' },
+		]);
+	});
+
+	it('show the defaults as placeholders: the first sub-field as the template, and the real add label', () => {
+		const form = settingsForm(plain, stored);
+		expect((form[0]!.meta['options'] as { placeholder: string }).placeholder).toBe('{{service}}');
+		expect((form[1]!.meta['options'] as { placeholder: string }).placeholder).toBe('Create New');
+		expect((settingsForm(plain, null)[0]!.meta['options'] as { placeholder: string }).placeholder).toBe('{{key}}');
+	});
+
+	it('edit the sub-fields with the stock Repeater', () => {
+		const editor = settingsForm(plain, stored).find((field) => field.field === 'fields')!;
+		expect(editor.meta['interface']).toBe('list');
+		expect((editor.meta['options'] as { fields: { field: string }[] }).fields.map((field) => field.field)).toEqual(subFieldForm(plain).map((field) => field.field));
+	});
+
+	it('give a sub-field everything the stored shape holds', () => {
+		const keys = subFieldForm(plain).map((field) => field.field);
+		for (const key of ['field', 'type', 'width', 'required', 'note', 'interface', 'options', 'display', 'display_options']) expect(keys).toContain(key);
+	});
+
+	it('name the field types in the language of the user', () => {
+		const german = (key: string, fallback: string) => (key === 'string' ? 'Zeichenkette' : fallback);
+		const type = subFieldForm(german).find((field) => field.field === 'type')!;
+		const choices = (type.meta['options'] as { choices: { value: string; text: string }[] }).choices;
+
+		expect(choices).toHaveLength(TYPES.length);
+		expect(choices[0]).toEqual({ value: 'string', text: 'Zeichenkette' });
+		expect(choices.find((choice) => choice.value === 'geometry')!.text).toBe('Geometry (All)');
+		expect(choices.find((choice) => choice.value === 'dateTime')!.text).toBe('DateTime');
+	});
+});
