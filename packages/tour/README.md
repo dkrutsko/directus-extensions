@@ -1,0 +1,178 @@
+# directus-extension-tour
+
+[![npm](https://img.shields.io/npm/v/directus-extension-tour)](https://www.npmjs.com/package/directus-extension-tour)
+[![license](https://img.shields.io/npm/l/directus-extension-tour)](https://opensource.org/licenses/MIT)
+
+A guided tour for the item forms of [Directus](https://directus.io). You add a Tour field to a collection and list its steps in the settings of the field; each step points at a field of the form with a title and a short text. In the form the field is a button. An editor who clicks it is walked through the steps: the page is dimmed, the field in question is cut out of the dimming and can still be used, and a small box beside it says what the field is for. It is for forms which need explaining to the people who fill them in, without a manual somewhere else.
+
+![An item form of a book, dimmed. The field "Title" is cut out of the dimming, and under it a box reads "The title. As printed on the cover, with capitals as they are there.", with "2 / 4" and the buttons Back and Next](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/step-light.png)
+
+## Features
+
+- **A button where you put it.** The Tour is a presentation field, like the stock Notice and Divider: it holds no data, has no column, and sits wherever you drag it in the form, also in a group or in the form of a related item which opens in a drawer. A collection can have several.
+- **Steps point at fields by their key,** chosen from a list in the settings. Nothing has to be added to the fields. For what is not a field, such as the save button of the header, a step takes a CSS selector instead.
+- **The highlighted field stays usable.** It can be typed into, a dropdown in it opens, and a step can wait for a click on it ("click to continue") instead of offering Next. Everything else on the page is out of reach until the tour is over.
+- **Steps for a welcome and a closing word.** A step without a target is shown in the middle of the window.
+- **Steps which cannot be shown are skipped:** a field hidden by a condition, a field in a closed group, a selector which matches nothing. The tour never points at thin air and never stops over a mistake in a selector.
+- **It follows the page.** The cut-out and the box stay with the field while the form scrolls, the window changes size or a drawer slides in, and the box moves to another side when the one it wants has no room. In a narrow window it is docked across the top or the bottom.
+- **Keyboard and screen reader.** Enter starts the tour and goes on, the arrow keys move a step, Escape leaves, and Tab stays within the box and the highlighted field. A text which is too long for the box can be scrolled with the keys. The box is a dialog named by its title, and each step is announced.
+- **Once for every user, if you like.** A tour can start by itself the first time a user opens the form, and stay away after that.
+- **Plain text only.** Titles and texts are never treated as HTML.
+- **Looks like Directus** in light, dark and custom themes, follows right-to-left languages down to the arrow keys, uses the app's own words for Back, Next and Done in the language of the user, and does not animate for people who ask for less motion.
+- **Self-contained.** One app extension of about 27 KB which imports only `vue` and `@directus/extensions-sdk`, with no library inside.
+
+![The same form in the dark theme, on the same step of the tour](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/step-dark.png)
+
+## Installation
+
+Choose one:
+
+- **Marketplace.** In Directus go to Settings, Marketplace, search for `tour` and install. App-only extensions such as this one are listed under the default `MARKETPLACE_TRUST` setting.
+- **npm.** In the project that runs Directus run `npm install directus-extension-tour`. Directus discovers extensions listed in the root `package.json` on startup.
+- **Local folder.** Run `npm pack directus-extension-tour`, unpack the archive into `<EXTENSIONS_PATH>/directus-extension-tour` (`EXTENSIONS_PATH` defaults to `./extensions`) with `tar -xzf directus-extension-tour-*.tgz --strip-components 1 -C <that folder>`, then restart Directus. The archive holds `package.json` and `dist/`, which is all Directus needs at run time.
+
+## Usage
+
+1. Restart Directus if you installed via npm or a local folder, and reload the Data Studio, which fetches extensions once when it starts.
+2. Settings, Extensions: confirm **directus-extension-tour** is enabled.
+3. Settings, Data Model, open a collection and create a field. Choose **Tour**, in the "Presentation" group. The app makes up a key for the field; it has no column in the database.
+4. Add the steps, save, and drag the field to where the button should be. The top of the form is the usual place.
+
+![Two Tour fields side by side in a form: a button "Start tour" with a flag, and a button "How to save" with a disk](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/buttons-light.png)
+
+### The options of the field
+
+| Option | Default | Description |
+|---|---|---|
+| Steps | none | The tour, in the order in which the steps are shown. Without a step the form shows a quiet notice instead of the button, so that whoever sets the field up finds it. |
+| Button label | "Start tour" | The text of the button. It can be typed in, or picked from the translation strings of the project. |
+| Button icon | `tour` | The icon of the button. Clear it for a button of text alone. |
+| Start by itself | off | Starts the tour when the form opens, once for every user. See [Starting by itself](#starting-by-itself). |
+
+![The options of a Tour field in Data Model: four steps in a list, the label and the icon of the button, and the switch "Start by itself"](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/options-light.png)
+
+### The options of a step
+
+| Option | Default | Description |
+|---|---|---|
+| Title | none | The heading of the box. It also names the step in the list of steps. |
+| Description | none | The text of the box. Plain text; line breaks are kept. |
+| Field | none | The field this step points at, chosen from the fields of the collection. Groups are not offered: a group has no element of its own in the form, only its fields have. |
+| Element | none | For what is not a field: a CSS selector, looked up in the whole page. Used only when Field is empty. |
+| Side | Automatic | Where the box sits: Automatic, Top, Bottom, Start or End. Start and End follow the text direction. Automatic is below, or where there is the most room when below has none. |
+| Alignment | Start | How the box lines up with the highlighted part along that side: Start, Center or End. |
+| Click to continue | off | The step has no Next. It moves on when the user clicks the highlighted part, and the click does what it does: a button is pressed, a drawer opens. |
+| No going back | off | The step has no Back, for a step after which the one before no longer makes sense. |
+
+![The settings of one step in a drawer: title, description, the field it points at, an element selector, side, alignment and the two switches](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/step-options-light.png)
+
+A step with neither a field nor an element is shown in the middle of the window, with the whole page dimmed. A step with nothing in it at all is left out.
+
+A title or a description can be a translation string of the project: pick one with the button in the Title input, or type its reference, such as `$t:tour_welcome`, into either. The reference has to be the whole text; inside a sentence it is not replaced.
+
+## How a tour behaves
+
+- **Next and Back** move one step. On the last step Next reads Done. Back is offered only when there is an earlier step which can be shown at that moment: not on the first step the tour shows, and not past a step with No going back.
+- **Leaving.** Escape, the cross in the corner of the box and Done end the tour at once, without a question. A click on the dimmed page does nothing.
+- **The progress** ("2 / 5") counts every step of the tour, shown or skipped.
+- **A target which is not there** is waited for, for about half a second, which is long enough for a drawer to open, and then the step is skipped, forwards or backwards. When no later step can be shown the tour ends. The tour never opens a closed group for the user.
+- **The arrow keys** move one step, in the text direction: in a right-to-left language the left arrow goes on. While the focus is in a text field or anything else which uses the arrows, they are left to it. While a dropdown or another menu of the highlighted field is open, all keys are the menu's, and Escape closes the menu first.
+- **A long text scrolls inside the box,** which is never taller than the window, and in a narrow window never taller than the room beside the highlighted field. While it scrolls, the text is a stop of the Tab key, and the arrow keys, Page Up, Page Down, Home and End scroll it.
+- **The app's own dialogs come first.** While a dialog or drawer is open which has nothing to do with the tour, such as the question about unsaved changes, or a related item which the user opens from the highlighted field, the tour is out of the way: nothing of it is drawn and it takes no key. When the dialog is closed, the tour is back on the step it was on. A drawer which a step leads into is part of the tour.
+- **One tour at a time.** Starting a second one ends the first.
+- **A tour changes nothing.** The field holds no value and never reports one, so a tour leaves the item as it was. It works the same in a form which is read-only, on a new item and in a singleton.
+- **No button** in a batch edit and in the comparison of versions or revisions.
+
+## Recipes
+
+**The usual tour.** A welcome without a target, a step for each field which needs a word, and a closing step without a target.
+
+**Explain a button of the header.** Leave Field empty and give Element a selector. The save button has no name of its own; in Directus 11.17 this finds it:
+
+```
+.header-bar .actions .v-button:has([data-icon="check"])
+```
+
+A selector depends on the markup of the app, which can change with a release of Directus. Steps which point at fields do not.
+
+**Have the user do something.** Turn on Click to continue for the step which says what to click. If the click brings something new into the page, such as a drawer or a field which a condition shows, point the next step at it: the tour waits for it. Turn on No going back for that next step when going back would point at something which is gone.
+
+![A step of a tour which waits for a click: the box reads "Mark it as on loan. Turn the switch on. Click the highlighted part to continue." and has a Back button but no Next](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/click-light.png)
+
+**A tour for a related item.** Give the related collection a Tour field of its own. In the drawer of a related item its steps point at the fields of the drawer, also when the page behind has fields of the same keys.
+
+**Point at a group.** A group cannot be chosen as a field. Point at a field inside it, or at the group by a selector. A step whose field is in a closed group is skipped.
+
+## Starting by itself
+
+With **Start by itself** on, the tour starts when the form opens for a user who has neither finished nor left this tour before. Finished or left, it does not start again; the button still starts it at any time.
+
+What is remembered is one entry in the local storage of the browser, named by the id of the user, the collection, the key of the field and a short hash of the steps: `directus-extension-tour:<user>:<collection>:<field>:<hash>`. Nothing is stored in the database, so the extension needs no permission and no API. The price is that the memory is per browser:
+
+- A user who signs in with another browser, on another device or in a private window sees the tour once there too.
+- When a step is changed, added or removed, the tour counts as a new one and starts once more for everybody. A title or a text which is a translation string changes with the language of the user, so the tour also starts once more for a user who changes language.
+- Where the browser blocks local storage, nothing is remembered and the tour starts every time.
+
+The tour never starts by itself in a batch edit, in a comparison, or while the form is still loading. While a dialog of the app covers the form when it opens, the tour waits, and starts when the dialog is gone. When a form has two tours which start by themselves, the first starts and the second waits for the next visit. A Tour field in a closed group starts its tour when the group is opened.
+
+## What is stored
+
+The field stores nothing: it is an alias without a column, and the item never has a value under its key. The steps and the other options are part of the settings of the field (`directus_fields.options`), as JSON:
+
+```json
+{
+	"buttonLabel": "Show me around",
+	"buttonIcon": "explore",
+	"autoStart": true,
+	"steps": [
+		{ "title": "Welcome", "description": "A few words about this form." },
+		{ "field": "title", "title": "The title", "description": "As printed on the cover.", "side": "bottom", "align": "start" },
+		{ "element": ".header-bar .actions", "title": "Saving", "forceClick": false, "preventBack": true }
+	]
+}
+```
+
+`side` is `auto`, `top`, `bottom`, `start` or `end`, and `align` is `start`, `center` or `end`; anything else reads as the default. A missing key, `null` and a value of the wrong type read as the default too.
+
+## Compatibility
+
+Built and tested against Directus 11.17.4. The `host` range starts at 11.15.0, but only 11.17.4 has been tested. It has not been run against Directus 12.
+
+A step finds its field by the attributes which the form of Directus puts on every field (`data-field` and `data-collection`). Should a later release drop them, the steps would be skipped; nothing would break.
+
+Tested in Chrome only, not yet in Firefox or Safari, and not with a screen reader.
+
+## Limitations
+
+- A tour stays on one page. A step cannot open another item or another module.
+- The tour does not open a closed group or a collapsed section to reach a field; the step is skipped.
+- "Seen" is remembered per browser, not per user account. See [Starting by itself](#starting-by-itself).
+- The list of steps in the settings names each step by its title. A step without a title shows as a dash there.
+- Titles and texts are plain text. There is no formatting, no link and no picture in the box.
+- The box has no arrow which points at the field; the cut-out shows what is meant.
+- A selector is not checked when it is typed in. One which is no valid CSS, or matches nothing, makes its step one which is skipped.
+- In a batch edit and in a comparison the field draws nothing, but still takes its row in the form.
+- The fixed texts of the tour ("Start tour", "Close", "Click the highlighted part to continue.", the notice of a tour without steps, and what a screen reader hears of a step and of a text which scrolls) are in English. Back, Next and Done are in the language of the user.
+
+## Development
+
+This package lives in the [directus-extensions](https://github.com/dkrutsko/directus-extensions) repository, whose README covers the setup, the test Directus and releasing. The test Directus has a demo of the tour with every option, [described in its README](https://github.com/dkrutsko/directus-extensions/blob/main/sandbox/README.md#demos). After `npm install` in the repository root, run these in `packages/tour`:
+
+```bash
+npm run dev       # watch build, unminified
+npm run check     # vue-tsc, then tsc over the tests
+npm test          # vitest
+npm run build
+npm run validate
+```
+
+The code is laid out as follows:
+
+- `src/index.ts` declares the interface and its options, `src/interface.vue` is the component with the button, the tour and all styles, and `src/preview.ts` is the drawing in the interface picker.
+- `src/tour.ts` and `src/placement.ts` are everything which needs no browser: what the options and the steps come to, what is remembered, what a key means, and the geometry of the cut-out and the box. They use no Vue, DOM or Directus APIs, so the tests run them in Node.
+- `src/dom.ts` is what the tour reads from the page: where a target is, what clips it, what can take the focus.
+- `tests` holds the unit tests, and `sandbox` the browser tests which run in a real Directus.
+
+## License
+
+[MIT](https://github.com/dkrutsko/directus-extensions/blob/main/packages/tour/LICENSE)

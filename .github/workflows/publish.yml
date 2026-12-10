@@ -23,6 +23,7 @@ on:
           - status-grid
           - steps
           - switch
+          - tour
           # packages:end
       version:
         description: 'Version to publish. Must equal "version" in its package.json, e.g. 1.0.1'

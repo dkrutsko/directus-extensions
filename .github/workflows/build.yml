@@ -28,6 +28,7 @@ on:
           - status-grid
           - steps
           - switch
+          - tour
           # packages:end
       browser:
         description: 'Also run the browser tests in a real Directus'
