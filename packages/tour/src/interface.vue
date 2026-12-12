@@ -113,12 +113,22 @@ const markdown = appMarkdown();
  * its images again, and take the place a reader has scrolled to and the
  * focus from a link. Without the app's directive the text is shown as it
  * was written.
+ *
+ * Markdown may hold markup, and a link which was written as markup keeps
+ * the target it was written with. Like every other link of the text it is
+ * made to open in a new tab, so that no link takes the form away from
+ * under the tour.
  */
 function drawText(el: HTMLElement, binding: DirectiveBinding<string>, vnode: VNode, before: VNode | null) {
 	if (binding.value === binding.oldValue) return;
 
 	if (markdown) markdown(el, { ...binding, value: { value: binding.value, target: '_blank' } }, vnode, before);
 	else el.textContent = binding.value;
+
+	for (const link of el.querySelectorAll('a[href]')) {
+		link.setAttribute('target', '_blank');
+		link.setAttribute('rel', 'noopener noreferrer');
+	}
 
 	el.classList.toggle('tour-plain', markdown === null);
 	el.scrollTop = 0;
@@ -944,9 +954,16 @@ onBeforeUnmount(() => end(false));
 	white-space: pre-line;
 }
 
+/*
+ * The text scrolls when it is longer than its part of the box. Whatever it
+ * holds is drawn inside it and nowhere else (`contain`): the app lets
+ * markup with a style of its own through, and without this a part of a
+ * text which fixes itself to the window would lie over the page.
+ */
 .tour-text {
 	min-block-size: 1.25rem;
 	overflow-y: auto;
+	contain: paint;
 }
 
 /* A text which the app could not draw as Markdown is shown as it was written. */

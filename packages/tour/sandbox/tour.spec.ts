@@ -36,6 +36,17 @@ const PICTURE = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www
 const FOLDER = 'Sandbox tour pictures';
 const PIXEL = 'sandbox-tour-pixel.png';
 
+// The id of a folder which does not exist, and an image which is not to arrive.
+const GONE = '11111111-2222-4333-8444-555555555555';
+const LOST = 'sandbox-tour-lost.png';
+
+/** What the Markdown editor of a step holds: the editor keeps itself on its element. */
+type Editor = { CodeMirror: { getValue(): string } };
+const written = (field: Locator) => field.locator('.CodeMirror').evaluate((element) => (element as unknown as Editor).CodeMirror.getValue());
+
+/** A PNG of one pixel. */
+const pixel = () => Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
 // The save button of the header has no name to go by: it is the round button with the check mark.
 const SAVE = '.header-bar .actions .v-button:has([data-icon="check"])';
 
@@ -109,6 +120,8 @@ test.beforeAll(async ({ api }) => {
 			input('inside_a', { group: 'box', sort: 1 }),
 			input('first', { sort: 3 }),
 			input('after', { sort: 5 }),
+			// Its folder for images is one which is not there, as after the folder was deleted.
+			tour('stale', { folder: GONE, steps: [{ fields: ['first'], title: 'With a folder which is gone' }] }, { sort: 7 }),
 		],
 	});
 
@@ -220,21 +233,15 @@ test.beforeAll(async ({ api }) => {
 							'<a href="javascript:window.sandboxTourMarkup = true" onclick="window.sandboxTourMarkup = true">a link</a> ' +
 							'[another](javascript:window.sandboxTourMarkup=true)',
 					},
-				],
-			}),
-			tour('rich', {
-				buttonLabel: 'Rich',
-				steps: [
 					{
 						fields: ['title'],
-						title: 'A text with **stars**',
+						title: 'Markup which would reach beyond the text',
 						description:
-							'Some of it is **bold** and some *slanted*.\n\n' +
-							'- one\n- two\n\n' +
-							'See [the server](/server/ping), or `code`.\n\n' +
-							`![A purple bar](${PICTURE})`,
+							'<style>#main-content { outline: 3px solid rgb(255, 0, 0) }</style>\n\n' +
+							'<iframe src="/server/ping"></iframe>\n\n' +
+							'<a href="/server/ping" target="_self">in this tab</a>\n\n' +
+							'<div class="sandbox-tour-cover" style="position: fixed; inset: 0; background: rgb(255, 0, 0)">Over everything</div>',
 					},
-					{ fields: ['subtitle'], title: 'Plain', description: 'No more than words.' },
 				],
 			}),
 			tour('aligned', {
@@ -331,6 +338,23 @@ test.beforeAll(async ({ api }) => {
 			input('left'),
 			input('right'),
 			input('under', { width: 'full' }),
+
+			// Under the fields above, which the tests of several fields measure where a click on their button leaves them.
+			tour('rich', {
+				buttonLabel: 'Rich',
+				steps: [
+					{
+						fields: ['title'],
+						title: 'A text with **stars**',
+						description:
+							'Some of it is **bold** and some *slanted*.\n\n' +
+							'- one\n- two\n\n' +
+							'See [the server](/server/ping), or `code`.\n\n' +
+							`![A purple bar](${PICTURE})`,
+					},
+					{ fields: ['subtitle'], title: 'Plain', description: 'No more than words.' },
+				],
+			}),
 
 			// Room to scroll.
 			...Array.from({ length: 12 }, (_, index) => input(`filler_${index + 1}`, { width: 'full' })),
@@ -452,6 +476,17 @@ const edited = (page: Page) => page.locator('#main-content .v-form .field-label.
 /** Starts the tour of a Tour field of the page and waits for its first step. */
 async function start(page: Page, name: string) {
 	await startOf(page, name).click();
+	await expect(box(page)).toBeVisible();
+}
+
+/**
+ * Starts a tour with a part of the form in the middle of the window, where it and what is around it can be
+ * measured, and with the keyboard: a click would first scroll the page to the button.
+ */
+async function startAround(page: Page, name: string, middle: Locator) {
+	await middle.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+	await startOf(page, name).evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
+	await page.keyboard.press('Enter');
 	await expect(box(page)).toBeVisible();
 }
 
@@ -1343,6 +1378,33 @@ test('markup in a title is shown as text, and of markup in a text nothing runs',
 	await expect(title(page)).toHaveText('<b>Bold</b> & <i>so on</i>');
 	expect(await page.evaluate(() => 'sandboxTourMarkup' in window)).toBe(false);
 
+	// Markup which would reach beyond the text does not: a stylesheet and a frame are left out by the app, a link
+	// which asks for this tab opens in a new one like the others, and a part which fixes itself to the window is
+	// drawn in the text and nowhere else.
+	await next(page).click();
+	await expect(title(page)).toHaveText('Markup which would reach beyond the text');
+	await expect(text(page).locator('style, iframe')).toHaveCount(0);
+	expect(await page.locator('#main-content').evaluate((element) => getComputedStyle(element).outlineColor)).not.toBe('rgb(255, 0, 0)');
+
+	const inThisTab = text(page).getByRole('link', { name: 'in this tab' });
+	await expect(inThisTab).toHaveAttribute('target', '_blank');
+	await expect(inThisTab).toHaveAttribute('rel', 'noopener noreferrer');
+
+	// Both are measured in one go: the box is on its way to its place.
+	const [cover, within] = await text(page).evaluate((element) =>
+		[element.querySelector('.sandbox-tour-cover')!, element].map((part) => part.getBoundingClientRect().toJSON() as DOMRect),
+	);
+	expect(cover!.left).toBeGreaterThanOrEqual(within!.left - 0.5);
+	expect(cover!.top).toBeGreaterThanOrEqual(within!.top - 0.5);
+	expect(cover!.right).toBeLessThanOrEqual(within!.right + 0.5);
+	expect(cover!.bottom).toBeLessThanOrEqual(within!.bottom + 0.5);
+
+	// The corners of the window are the dimming's still, and the buttons of the box are reached.
+	const { width, height } = page.viewportSize()!;
+	for (const [x, y] of [[5, 5], [width - 5, height - 5]]) expect(await covered(page, x!, y!), `the dimming at ${x}, ${y}`).toBe(true);
+	await next(page).click();
+	await expect(layer(page)).toHaveCount(0);
+
 	// To clean the markup the app's sanitiser has the browser read it, and the browser reports each handler it meets
 	// there to the console: the policy of the app would not have run it either. Those two reports are all there is.
 	expect(errors.map((error) => /inline event handler violates .* Content Security Policy/.test(error))).toEqual([true, true]);
@@ -1979,7 +2041,7 @@ test('a step chooses its fields from a list in the order of the form, the fields
 			.allInnerTexts()
 			.then((texts) => texts.map((text) => text.trim()).filter((text) => text !== ''));
 
-	await expect.poll(names).toEqual(['ID', 'Guide', 'First', 'Inside A', 'Inside B', 'After', 'Last']);
+	await expect.poll(names).toEqual(['ID', 'Guide', 'First', 'Inside A', 'Inside B', 'After', 'Last', 'Stale']);
 });
 
 test('an image which is uploaded while a step is written goes to the folder of the options', async ({ page, api }) => {
@@ -1998,17 +2060,38 @@ test('an image which is uploaded while a step is written goes to the folder of t
 	await editor.locator('.CodeMirror').waitFor();
 	await editor.locator('.toolbar .v-button:has([data-icon="insert_photo"]) button').click();
 
-	// A PNG of one pixel.
-	const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-	await page.locator('input[type="file"]').last().setInputFiles({ name: PIXEL, mimeType: 'image/png', buffer: pixel });
+	await page.locator('input[type="file"]').last().setInputFiles({ name: PIXEL, mimeType: 'image/png', buffer: pixel() });
 
 	// The editor gets the image as Markdown, with the address of the file.
-	type Written = { CodeMirror: { getValue(): string } };
-	const written = () => editor.locator('.CodeMirror').evaluate((element) => (element as unknown as Written).CodeMirror.getValue());
-	await expect.poll(written).toMatch(/^!\[\]\(\S+\/assets\/[0-9a-f-]{36}\)/);
+	await expect.poll(() => written(editor)).toMatch(/^!\[\]\(\S+\/assets\/[0-9a-f-]{36}\)/);
 
 	const files = await api.get<{ id: string; folder: string | null }[]>(`/files?filter[filename_download][_eq]=${PIXEL}&fields=id,folder`);
 	expect(files.map((file) => file.folder)).toEqual([folder]);
+});
+
+test('with a folder of the options which is gone, an upload fails with the error of the app and writes nothing', async ({ page, api, errors }) => {
+	await page.goto(`/admin/settings/data-model/${ORDER}/stale`);
+
+	const settings = page.locator('#dialog-outlet .v-drawer').first();
+	await settings.getByText('Interface', { exact: true }).first().click();
+	await settings.getByText('With a folder which is gone').click();
+
+	const editor = page.locator('#dialog-outlet .v-drawer').last().locator('.field[data-field="description"]');
+	await editor.locator('.CodeMirror').waitFor();
+	await editor.locator('.toolbar .v-button:has([data-icon="insert_photo"]) button').click();
+
+	const refused = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/files');
+	await page.locator('input[type="file"]').last().setInputFiles({ name: LOST, mimeType: 'image/png', buffer: pixel() });
+	expect((await refused).status()).toBe(400);
+
+	// The app says so in its own words, the text of the step is as it was, and no file was made.
+	await expect(page.getByText('[INVALID_FOREIGN_KEY]')).toBeVisible();
+	expect(await written(editor)).toBe('');
+	expect(await api.get<unknown[]>(`/files?filter[filename_download][_eq]=${LOST}&fields=id`)).toEqual([]);
+
+	// The request which was refused is the one error of the page.
+	expect(errors.map((error) => /status of 400/.test(error))).toEqual([true]);
+	errors.length = 0;
 });
 
 test('under a contrast theme of the system the box has a line around it', async ({ page }) => {
@@ -2031,10 +2114,8 @@ test('a step which names several fields highlights them together, in one rectang
 
 	const [wide, left, right, under] = ['wide', 'left', 'right', 'under'].map((name) => fieldOf(page, name)) as [Locator, Locator, Locator, Locator];
 
-	// Two side by side, named the other way round. The field under them is brought into the window first, so that
-	// all of the block is there to be measured wherever the click on the button leaves the page.
-	await under.scrollIntoViewIfNeeded();
-	await start(page, 'pair');
+	// Two side by side, named the other way round, with the field over them and the one under them in the window.
+	await startAround(page, 'pair', left);
 	await expect(title(page)).toHaveText('Two side by side');
 	await expect(left).toBeInViewport({ ratio: 1 });
 	await expect(under).toBeInViewport({ ratio: 1 });
@@ -2066,8 +2147,12 @@ test('a step which names several fields highlights them together, in one rectang
 
 test('a step which names a wide field and one of two narrow ones under it leaves the other one dimmed', async ({ page }) => {
 	await openItem(page, COLLECTION, id);
-	await start(page, 'ell');
+
+	// All of the block is in the window, so the tour has nowhere to scroll to, and the fields stay where they are
+	// measured.
+	await startAround(page, 'ell', fieldOf(page, 'left'));
 	await expect(title(page)).toHaveText('A wide one and a narrow one');
+	for (const name of ['wide', 'left', 'right']) await expect(fieldOf(page, name)).toBeInViewport({ ratio: 1 });
 
 	const wide = (await fieldOf(page, 'wide').boundingBox())!;
 	const left = (await fieldOf(page, 'left').boundingBox())!;

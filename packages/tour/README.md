@@ -79,11 +79,12 @@ The description of a step is Markdown. The settings of a step edit it with the s
 ![A step whose text has a word in bold, a picture of a lighthouse as wide as the box, and a quote under it](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/text-light.png)
 
 - **Formatting.** Bold, italics, strikethrough, headings, bulleted and numbered lists, quotes, code, rules and tables. An empty line starts a new paragraph; a single line break does not break the line, as usual in Markdown. End a line with two spaces to break it.
-- **Links** open in a new tab, so the tour and what was typed into the form stay where they are. A link is a stop of the Tab key.
+- **Links** open in a new tab, so the tour and what was typed into the form stay where they are, whichever way a link was written. A link is a stop of the Tab key.
 - **Images** are never wider than the box, which is at most 22rem wide (352px at the usual font size of a browser), and keep their proportions. The image button of the editor uploads a file, or takes one from the file library or an address. A new upload goes into the folder of the option **Image folder**, or to the top of the file library when none is chosen. The option only says where uploads go from then on; it moves no file.
 - **Who sees an image.** An image from the file library is fetched as the user who takes the tour, so it shows to the users whose role may read that file. Give the folder a read permission for everybody who is to see the tour.
+- **Images from elsewhere.** Directus lets its pages load images from its own address only (the `img-src` of its Content Security Policy), so an image at the address of another site, typed into the text by hand, does not show unless the project allows that site with `CONTENT_SECURITY_POLICY_DIRECTIVES__IMG_SRC`. The image button of the editor avoids this: given an address, it copies the image into the file library.
 - **Where an image lives.** The editor writes the full address of the file into the text, such as `https://example.com/assets/<id>`. A tour which is moved to another instance with the schema keeps pointing at the first one.
-- **Markup.** Markdown may hold HTML. The app draws the text with its own Markdown renderer, which removes scripts, event handlers and addresses which are scripts before anything reaches the page.
+- **Markup.** Markdown may hold HTML. The app draws the text with its own Markdown renderer, which removes scripts, event handlers, stylesheets, frames and addresses which are scripts before anything reaches the page. What it lets through, such as an element with a style of its own, is drawn inside the text and nowhere else in the window.
 - **Size.** The title and the text are in the size of the text of the form, as the app sets it, and so is a heading in the text, which is told from the rest by its weight. There is no option for the size, as Directus has none for its own text.
 
 ## How a tour behaves
@@ -118,7 +119,7 @@ A step can name more than one field, and the fields are then cut out of the dimm
 
 **The usual tour.** A welcome without a target, a step for each field which needs a word, and a closing step without a target.
 
-**Explain a button of the header.** Leave Field empty and give Element a selector. The save button has no name of its own; in Directus 11.17 this finds it:
+**Explain a button of the header.** Leave Fields empty and give Element a selector. The save button has no name of its own; in Directus 11.17 this finds it:
 
 ```
 .header-bar .actions .v-button:has([data-icon="check"])
@@ -186,7 +187,8 @@ Tested in Chrome only, not yet in Firefox or Safari, and not with a screen reade
 - The list of steps in the settings names each step by its title. A step without a title shows as a dash there.
 - A title is plain text. Only the text of a step is Markdown.
 - The size of the title and the text is that of the app, and the greatest width of the box is fixed.
-- An image is stored by its full address on the instance it was uploaded to, and shows only to users who may read the file. See [The text of a step](#the-text-of-a-step).
+- An image is stored by its full address on the instance it was uploaded to, and shows only to users who may read the file. An image at the address of another site does not show under the usual settings of Directus. See [The text of a step](#the-text-of-a-step).
+- When the folder of Image folder is deleted, the option still holds it: an upload from the editor of a step then fails with the app's error "Invalid foreign key" until another folder is chosen.
 - An image which loads late makes the box grow when it arrives, and the box may then move to a side with more room.
 - The box has no arrow which points at the field; the cut-out shows what is meant.
 - A selector is not checked when it is typed in. One which is no valid CSS, or matches nothing, makes its step one which is skipped.

@@ -43,7 +43,7 @@ function fieldChoices(collection: string | undefined): Choice[] | null {
 }
 
 /** The buttons of the stock Markdown editor, less the one for tables, which a box of this width has little room for. */
-const TOOLBAR = ['heading', 'bold', 'italic', 'strikethrough', 'bullist', 'numlist', 'blockquote', 'code', 'link', 'image', 'empty'];
+const TOOLBAR = ['heading', 'bold', 'italic', 'strikethrough', 'bullist', 'numlist', 'blockquote', 'code', 'link', 'image'];
 
 const SEVERAL = 'Several are highlighted together when they are next to each other in the form.';
 const CENTRED = 'Leave it empty for a step in the middle of the window, such as a welcome.';
