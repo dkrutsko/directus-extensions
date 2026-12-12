@@ -9,7 +9,8 @@ let endRunning: (() => void) | null = null;
 
 <script setup lang="ts">
 import { useStores } from '@directus/extensions-sdk';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue';
+import type { DirectiveBinding, ObjectDirective, VNode } from 'vue';
 import {
 	dialogsInMotion,
 	findTarget,
@@ -53,8 +54,9 @@ import type { Direction, Step, Target } from './tour';
  * emits a value: the field holds no data.
  *
  * The options are untrusted and are read once, by `readOptions`. Their texts
- * reach the page as text only; a selector is only ever handed to
- * `querySelectorAll`, inside a `try`.
+ * reach the page as text only, but for the text of a step, which is
+ * Markdown and which the app itself draws and sanitises (`vRich`); a
+ * selector is only ever handed to `querySelectorAll`, inside a `try`.
  */
 defineOptions({ inheritAttrs: false });
 
@@ -84,6 +86,45 @@ const NOWHERE: Frame = { clippers: [], root: null };
 
 const t = useAppText();
 const id = useId();
+
+type Draw = (el: HTMLElement, binding: DirectiveBinding, vnode: VNode, before: VNode | null) => void;
+
+/**
+ * The app's own way of drawing Markdown, its directive `v-md`
+ * (app/src/directives/markdown.ts:4-15 in Directus 11.17.4): it turns the
+ * text into HTML, takes out of it whatever could run or reach beyond the
+ * text, and, asked for `_blank`, makes every link open in a new tab without
+ * a way back to this one (app/src/utils/md.ts:14-31). The editor of a step
+ * shows its preview with the same directive, so a text looks here as it
+ * looked there. `null` where the app has no such directive.
+ */
+function appMarkdown(): Draw | null {
+	const stock: unknown = getCurrentInstance()?.appContext.directives['md'];
+	const hook = typeof stock === 'function' ? stock : typeof stock === 'object' && stock !== null ? (stock as ObjectDirective).beforeMount : null;
+
+	return typeof hook === 'function' ? (hook as Draw) : null;
+}
+
+const markdown = appMarkdown();
+
+/**
+ * Draws the text of a step. It is drawn when it comes and when it changes,
+ * and not with every frame the box moves in: drawing it again would load
+ * its images again, and take the place a reader has scrolled to and the
+ * focus from a link. Without the app's directive the text is shown as it
+ * was written.
+ */
+function drawText(el: HTMLElement, binding: DirectiveBinding<string>, vnode: VNode, before: VNode | null) {
+	if (binding.value === binding.oldValue) return;
+
+	if (markdown) markdown(el, { ...binding, value: { value: binding.value, target: '_blank' } }, vnode, before);
+	else el.textContent = binding.value;
+
+	el.classList.toggle('tour-plain', markdown === null);
+	el.scrollTop = 0;
+}
+
+const vRich: ObjectDirective<HTMLElement, string> = { beforeMount: drawText, updated: drawText };
 
 const options = computed(() => readOptions(props));
 
@@ -748,7 +789,7 @@ onBeforeUnmount(() => end(false));
 						:tabindex="scrolls ? 0 : undefined"
 						:role="scrolls ? 'region' : undefined"
 						:aria-label="scrolls ? 'Text of the step' : undefined"
-						v-text="step.description"
+						v-rich="step.description"
 					/>
 					<div v-if="note && user.admin" class="tour-note">{{ note }} Only administrators see this note.</div>
 
@@ -906,7 +947,112 @@ onBeforeUnmount(() => end(false));
 .tour-text {
 	min-block-size: 1.25rem;
 	overflow-y: auto;
+}
+
+/* A text which the app could not draw as Markdown is shown as it was written. */
+.tour-text.tour-plain {
 	white-space: pre-line;
+}
+
+/*
+ * What Markdown comes to. The app draws it into the text (`vRich`), so
+ * these elements are not of this template and are reached with `:deep`.
+ * The app takes the margins and the bullets from every element; here each
+ * block gets its distance from the one before it, and nothing before the
+ * first or after the last. Everything is in the size of the text of the
+ * page, a heading too: it is told from the text by its weight and colour.
+ */
+.tour-text :deep(:is(p, ul, ol, blockquote, pre, table, hr, h1, h2, h3, h4, h5, h6)) {
+	margin: 0;
+}
+
+.tour-text :deep(* + :is(p, ul, ol, blockquote, pre, table, hr, h1, h2, h3, h4, h5, h6)) {
+	margin-block-start: 0.5rem;
+}
+
+.tour-text :deep(:is(h1, h2, h3, h4, h5, h6)) {
+	color: var(--theme--foreground-accent);
+	font-weight: 600;
+	font-size: inherit;
+}
+
+/* Underlined, so that a link is told from the text by more than its colour. */
+.tour-text :deep(a) {
+	color: var(--theme--primary);
+	text-decoration: underline;
+}
+
+.tour-text :deep(:is(ul, ol)) {
+	padding-inline-start: 1.25rem;
+}
+
+.tour-text :deep(ul) {
+	list-style: disc;
+}
+
+.tour-text :deep(ol) {
+	list-style: decimal;
+}
+
+.tour-text :deep(li + li) {
+	margin-block-start: 0.125rem;
+}
+
+.tour-text :deep(blockquote) {
+	padding-inline-start: 0.75rem;
+	color: var(--theme--foreground-subdued);
+	border-inline-start: 2px solid var(--theme--border-color);
+}
+
+.tour-text :deep(code) {
+	padding: 0.0625rem 0.25rem;
+	font-family: var(--theme--fonts--monospace--font-family);
+	background-color: var(--theme--background-normal);
+	border-radius: var(--theme--border-radius);
+}
+
+.tour-text :deep(pre) {
+	padding: 0.5rem 0.75rem;
+	overflow-x: auto;
+	background-color: var(--theme--background-normal);
+	border-radius: var(--theme--border-radius);
+}
+
+.tour-text :deep(pre code) {
+	padding: 0;
+	overflow-wrap: normal;
+	white-space: pre;
+	background: none;
+}
+
+/* An image is never wider than the box, and keeps its proportions. */
+.tour-text :deep(img) {
+	max-inline-size: 100%;
+	block-size: auto;
+	vertical-align: middle;
+	border-radius: var(--theme--border-radius);
+}
+
+.tour-text :deep(hr) {
+	border: 0;
+	border-block-start: var(--theme--border-width) solid var(--theme--border-color);
+}
+
+.tour-text :deep(table) {
+	display: block;
+	max-inline-size: 100%;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+
+.tour-text :deep(:is(th, td)) {
+	padding: 0.25rem 0.5rem;
+	text-align: start;
+	border: var(--theme--border-width) solid var(--theme--border-color);
+}
+
+.tour-text :deep(th) {
+	font-weight: 600;
 }
 
 /*

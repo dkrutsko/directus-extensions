@@ -54,6 +54,21 @@ const BOOK = [
 	]),
 ];
 
+// A picture for a text, kept in the definition so that the demo needs no file: a lighthouse on a rock, by night.
+const PICTURE = `data:image/svg+xml;base64,${Buffer.from(
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120" width="320" height="120">' +
+		'<rect width="320" height="120" fill="#1b2a41"/>' +
+		'<circle cx="262" cy="26" r="11" fill="#f4e9c9"/>' +
+		'<path d="M0 104h320v16H0z" fill="#0c1524"/>' +
+		'<path d="M96 104q30-18 64-18t64 18z" fill="#324a5f"/>' +
+		'<path d="M150 88l4-52h12l4 52z" fill="#f2f4f7"/>' +
+		'<path d="M152 62h16v9h-16z" fill="#c8553d"/>' +
+		'<path d="M151 28h18v8h-18z" fill="#f4e9c9"/>' +
+		'<path d="M149 28l11-9 11 9z" fill="#c8553d"/>' +
+		'<path d="M169 32l92-14v28z" fill="#f4e9c9" opacity=".25"/>' +
+		'</svg>',
+).toString('base64')}`;
+
 // The save button of the header, which has no name of its own to go by: the round button with the check mark.
 const SAVE = '.header-bar .actions .v-button:has([data-icon="check"])';
 
@@ -74,7 +89,7 @@ const demo = collection('demo_tour', {
 				note: 'The usual tour: a step without a target is shown in the middle of the window.',
 				options: {
 					steps: [
-						{ title: 'A book on the shelf', description: 'This form describes one book of the library.\nThe next steps show the fields which matter most.' },
+						{ title: 'A book on the shelf', description: 'This form describes one book of the library.\n\nThe next steps show the fields which matter most.' },
 						{ fields: ['title'], title: 'The title', description: 'As printed on the cover, with capitals as they are there.' },
 						{ fields: ['summary'], title: 'The summary', description: 'Two or three sentences for the catalogue.' },
 						{ title: 'That is all', description: 'Save the book with the button at the top of the page.' },
@@ -89,6 +104,30 @@ const demo = collection('demo_tour', {
 					steps: [
 						{ fields: ['title'], title: 'Change something', description: 'For example the title.' },
 						{ element: SAVE, title: 'Then save', description: 'The check mark turns blue as soon as there is something to save.' },
+					],
+				},
+			}),
+			tour('formatted', 'A text with formatting, a link and a picture', {
+				note: 'The text of a step is Markdown. A link opens in a new tab, and a picture is never wider than the box.',
+				options: {
+					buttonLabel: 'About the summary',
+					buttonIcon: 'format_bold',
+					steps: [
+						{
+							fields: ['summary'],
+							title: 'The summary',
+							description:
+								'Two or three sentences for the catalogue. A good one says:\n\n' +
+								'- what the book is **about**\n' +
+								'- who it is *for*\n' +
+								'- why it is worth the time\n\n' +
+								'Pictures for the catalogue are kept in the [file library](/admin/files).',
+						},
+						{
+							fields: ['title'],
+							title: 'The title',
+							description: `As printed on the **cover**, with capitals as they are there.\n\n![A lighthouse on a rock, by night](${PICTURE})\n\n> The cover of this one shows the lighthouse.`,
+						},
 					],
 				},
 			}),
@@ -128,7 +167,7 @@ const demo = collection('demo_tour', {
 				options: {
 					buttonLabel: 'Fields together',
 					steps: [
-						{ fields: ['title', 'author'], title: 'What it is called, and by whom', description: 'Both as printed on the cover.' },
+						{ fields: ['title', 'author'], title: 'What it is called, and by whom', description: 'Both as printed on the **cover**.' },
 						{ fields: ['summary', 'shelf'], title: 'What it is about', description: 'The shelf follows from the summary more often than not.' },
 						{ fields: ['title', 'author', 'summary', 'shelf', 'on_loan'], title: 'The whole book', description: 'Five fields, one block.' },
 					],

@@ -19,9 +19,9 @@ A guided tour for the item forms of [Directus](https://directus.io). You add a T
 - **It follows the page.** The cut-out and the box stay with the field while the form scrolls, the window changes size or a drawer slides in, and the box moves to another side when the one it wants has no room. In a narrow window it is docked across the top or the bottom.
 - **Keyboard and screen reader.** Enter starts the tour and goes on, the arrow keys move a step, Escape leaves, and Tab stays within the box. A text which is too long for the box can be scrolled with the keys. The box is a modal dialog named by its title, and each step is announced. Under a contrast theme of the system (forced colours) the box has a line around it, and the highlighted part stands out from the dimmed page.
 - **Once for every user, if you like.** A tour can start by itself the first time a user opens the form, and stay away after that.
-- **Plain text only.** Titles and texts are never treated as HTML.
+- **A text with formatting.** The text of a step is Markdown, written in the stock Markdown editor: bold and italics, lists, quotes, code, links, which open in a new tab, and images, which the editor uploads into a folder you choose. The app itself draws it and takes out whatever could run. A title is plain text.
 - **Looks like Directus** in light, dark and custom themes, follows right-to-left languages down to the arrow keys, uses the app's own words for Back, Next and Done in the language of the user, and does not animate for people who ask for less motion.
-- **Self-contained.** One app extension of about 34 KB which imports only `vue` and `@directus/extensions-sdk`, with no library inside.
+- **Self-contained.** One app extension of about 38 KB which imports only `vue` and `@directus/extensions-sdk`, with no library inside: the editor and the drawing of Markdown are the app's own.
 
 ![The same form in the dark theme, on the same step of the tour](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/step-dark.png)
 
@@ -50,26 +50,41 @@ Choose one:
 | Button label | "Start tour" | The text of the button. It can be typed in, or picked from the translation strings of the project. |
 | Button icon | `tour` | The icon of the button. Clear it for a button of text alone. |
 | Button type | Normal | The colour of the button: Normal, Primary, Info, Success, Warning or Danger, as the stock Button Links has them. Normal is the quiet grey one, Primary the colour of the project. |
+| Image folder | File Library Root | The folder of the file library into which the editor of a step uploads an image. See [The text of a step](#the-text-of-a-step). |
 | Start by itself | off | Starts the tour when the form opens, once for every user. See [Starting by itself](#starting-by-itself). |
 
-![The options of a Tour field in Data Model: four steps in a list, the label, the icon and the type of the button, and the switch "Start by itself"](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/options-light.png)
+![The options of a Tour field in Data Model: four steps in a list, the label, the icon and the type of the button, the folder for images and the switch "Start by itself"](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/options-light.png)
 
 ### The options of a step
 
 | Option | Default | Description |
 |---|---|---|
 | Title | none | The heading of the box. It also names the step in the list of steps. |
-| Description | none | The text of the box. Plain text; line breaks are kept. |
+| Description | none | The text of the box, as Markdown, with a toolbar for its formatting and a preview. See [The text of a step](#the-text-of-a-step). |
 | Fields | none | What this step points at: one field, or several which are next to each other, chosen from the fields of the collection, which are listed in the order of the form. See [Several fields in one step](#several-fields-in-one-step). Groups are not offered: a group has no element of its own in the form, only its fields have. |
 | Element | none | For what is not a field: a CSS selector, looked up in the whole page. Used only when Fields is empty. |
 | Side | Automatic | Where the box sits: Automatic, Top, Bottom, Start or End. Start and End follow the text direction. Automatic is below, or where there is the most room when below has none. |
 | Alignment | Start | How the box lines up with the highlighted part along that side: Start, Center or End. |
 
-![The settings of one step in a drawer: title, description, the two fields it points at, an element selector, side and alignment](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/step-options-light.png)
+![The settings of one step in a drawer: title, the description in the Markdown editor, the two fields it points at, an element selector, side and alignment](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/step-options-light.png)
 
 A step with neither fields nor an element is shown in the middle of the window, with the whole page dimmed. A step with nothing in it at all is left out.
 
 A title or a description can be a translation string of the project: pick one with the button in the Title input, or type its reference, such as `$t:tour_welcome`, into either. The reference has to be the whole text; inside a sentence it is not replaced.
+
+## The text of a step
+
+The description of a step is Markdown. The settings of a step edit it with the stock Markdown editor, whose Preview shows what the formatting comes to.
+
+![A step whose text has a word in bold, a picture of a lighthouse as wide as the box, and a quote under it](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/tour/docs/images/text-light.png)
+
+- **Formatting.** Bold, italics, strikethrough, headings, bulleted and numbered lists, quotes, code, rules and tables. An empty line starts a new paragraph; a single line break does not break the line, as usual in Markdown. End a line with two spaces to break it.
+- **Links** open in a new tab, so the tour and what was typed into the form stay where they are. A link is a stop of the Tab key.
+- **Images** are never wider than the box, which is at most 22rem wide (352px at the usual font size of a browser), and keep their proportions. The image button of the editor uploads a file, or takes one from the file library or an address. A new upload goes into the folder of the option **Image folder**, or to the top of the file library when none is chosen. The option only says where uploads go from then on; it moves no file.
+- **Who sees an image.** An image from the file library is fetched as the user who takes the tour, so it shows to the users whose role may read that file. Give the folder a read permission for everybody who is to see the tour.
+- **Where an image lives.** The editor writes the full address of the file into the text, such as `https://example.com/assets/<id>`. A tour which is moved to another instance with the schema keeps pointing at the first one.
+- **Markup.** Markdown may hold HTML. The app draws the text with its own Markdown renderer, which removes scripts, event handlers and addresses which are scripts before anything reaches the page.
+- **Size.** The title and the text are in the size of the text of the form, as the app sets it, and so is a heading in the text, which is told from the rest by its weight. There is no option for the size, as Directus has none for its own text.
 
 ## How a tour behaves
 
@@ -138,23 +153,26 @@ The field stores nothing: it is an alias without a column, and the item never ha
 	"buttonLabel": "Show me around",
 	"buttonIcon": "explore",
 	"buttonType": "primary",
+	"folder": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
 	"autoStart": true,
 	"steps": [
 		{ "title": "Welcome", "description": "A few words about this form." },
-		{ "fields": ["title"], "title": "The title", "description": "As printed on the cover.", "side": "bottom", "align": "start" },
+		{ "fields": ["title"], "title": "The title", "description": "As printed on the **cover**.", "side": "bottom", "align": "start" },
 		{ "fields": ["starts", "ends"], "title": "When it runs" },
 		{ "element": ".header-bar .actions", "title": "Saving" }
 	]
 }
 ```
 
-`fields` is a list of field keys. `buttonType` is `normal`, `primary`, `info`, `success`, `warning` or `danger`, `side` is `auto`, `top`, `bottom`, `start` or `end`, and `align` is `start`, `center` or `end`; anything else reads as the default. A missing key, `null` and a value of the wrong type read as the default too.
+`fields` is a list of field keys, `description` is Markdown, and `folder` is the id of a folder of the file library or missing. `buttonType` is `normal`, `primary`, `info`, `success`, `warning` or `danger`, `side` is `auto`, `top`, `bottom`, `start` or `end`, and `align` is `start`, `center` or `end`; anything else reads as the default. A missing key, `null` and a value of the wrong type read as the default too.
 
 ## Compatibility
 
 Built and tested against Directus 11.17.4. The `host` range starts at 11.15.0, but only 11.17.4 has been tested. It has not been run against Directus 12.
 
 A step finds its field by the attributes which the form of Directus puts on every field (`data-field` and `data-collection`). Should a later release drop them, the steps would be skipped; nothing would break.
+
+The text of a step is drawn by the app's own Markdown directive (`v-md`). Should a later release drop it, the text would be shown as it was written.
 
 Tested in Chrome only, not yet in Firefox or Safari, and not with a screen reader. Forced colours were tried as Chrome emulates them, not with a contrast theme of Windows.
 
@@ -166,7 +184,10 @@ Tested in Chrome only, not yet in Firefox or Safari, and not with a screen reade
 - The tour does not open a closed group or a collapsed section to reach a field; the step is skipped.
 - "Seen" is remembered per browser, not per user account. See [Starting by itself](#starting-by-itself).
 - The list of steps in the settings names each step by its title. A step without a title shows as a dash there.
-- Titles and texts are plain text. There is no formatting, no link and no picture in the box.
+- A title is plain text. Only the text of a step is Markdown.
+- The size of the title and the text is that of the app, and the greatest width of the box is fixed.
+- An image is stored by its full address on the instance it was uploaded to, and shows only to users who may read the file. See [The text of a step](#the-text-of-a-step).
+- An image which loads late makes the box grow when it arrives, and the box may then move to a side with more room.
 - The box has no arrow which points at the field; the cut-out shows what is meant.
 - A selector is not checked when it is typed in. One which is no valid CSS, or matches nothing, makes its step one which is skipped.
 - In a batch edit and in a comparison the field draws nothing, but still takes its row in the form.

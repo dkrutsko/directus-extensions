@@ -42,6 +42,9 @@ function fieldChoices(collection: string | undefined): Choice[] | null {
 	}
 }
 
+/** The buttons of the stock Markdown editor, less the one for tables, which a box of this width has little room for. */
+const TOOLBAR = ['heading', 'bold', 'italic', 'strikethrough', 'bullist', 'numlist', 'blockquote', 'code', 'link', 'image', 'empty'];
+
 const SEVERAL = 'Several are highlighted together when they are next to each other in the form.';
 const CENTRED = 'Leave it empty for a step in the middle of the window, such as a welcome.';
 
@@ -77,8 +80,12 @@ export default defineInterface({
 	hideLabel: true,
 	hideLoader: true,
 	autoKey: true,
-	options: ({ collection }) => {
+	options: ({ collection, field }) => {
 		const choices = fieldChoices(collection);
+
+		// The folder of the options, as far as it is chosen: the editor of a step puts the images it uploads there.
+		const chosen: unknown = field?.meta?.options?.['folder'];
+		const folder = typeof chosen === 'string' && chosen !== '' ? chosen : undefined;
 
 		return [
 			{
@@ -109,8 +116,12 @@ export default defineInterface({
 								type: 'text',
 								meta: {
 									width: 'full',
-									interface: 'input-multiline',
-									note: 'The text of the box. Plain text; line breaks are kept.',
+									interface: 'input-rich-text-md',
+									note: 'The text of the box, as Markdown: bold, lists, links, which open in a new tab, and images.',
+									options: {
+										toolbar: TOOLBAR,
+										folder,
+									},
 								},
 							},
 							{
@@ -234,6 +245,16 @@ export default defineInterface({
 				},
 				schema: {
 					default_value: 'normal',
+				},
+			},
+			{
+				field: 'folder',
+				name: 'Image folder',
+				type: 'uuid',
+				meta: {
+					width: 'half',
+					interface: 'system-folder',
+					note: 'Where an image goes which is uploaded while the text of a step is written. Without one it goes to the top of the file library.',
 				},
 			},
 			{

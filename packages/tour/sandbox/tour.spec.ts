@@ -26,6 +26,16 @@ const BOOKS = 'sandbox_tour_books';
 const WORDS = 'sandbox_tour_books_translations';
 const LANGUAGES = 'sandbox_tour_languages';
 
+// The end of a line in Markdown which is to stay one: two spaces before it.
+const BREAK = '  \n';
+
+// A picture which needs no file: 600 by 200, wider than the box.
+const PICTURE = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="#6644ff"/></svg>').toString('base64')}`;
+
+// The folder which a Tour field names for the images of its steps, and an image which a test uploads.
+const FOLDER = 'Sandbox tour pictures';
+const PIXEL = 'sandbox-tour-pixel.png';
+
 // The save button of the header has no name to go by: it is the round button with the check mark.
 const SAVE = '.header-bar .actions .v-button:has([data-icon="check"])';
 
@@ -43,7 +53,7 @@ const ID = { field: 'id', type: 'integer', schema: { is_primary_key: true, has_a
 
 const GUIDE = [
 	{ fields: ['title'], title: 'The title', description: 'What the page is called.' },
-	{ fields: ['body'], title: 'The body', description: 'The text of the page.\nOn two lines.' },
+	{ fields: ['body'], title: 'The body', description: 'The text of the page.\n\nIn two paragraphs.' },
 	{ title: 'That is all', description: 'A closing word.' },
 ];
 
@@ -54,6 +64,7 @@ let other: number;
 let part: number;
 let auto: number;
 let book: number;
+let folder: string;
 
 /** Makes the user who is no administrator, afresh, with a role and a policy of their own. */
 async function makeEditor(api: Api) {
@@ -79,6 +90,11 @@ test.beforeAll(async ({ api }) => {
 	if (related) await api.delete(`/fields/${BOOKS}/parent`);
 
 	await api.drop(COLLECTION, PARTS, HELPERS, ORDER, AUTO, WORDS, BOOKS, LANGUAGES);
+
+	for (const file of await api.get<{ id: string }[]>(`/files?filter[filename_download][_eq]=${PIXEL}&fields=id`)) await api.delete(`/files/${file.id}`);
+	const stale = await api.get<{ id: string }[]>(`/folders?filter[name][_eq]=${encodeURIComponent(FOLDER)}&fields=id`);
+	for (const old of stale) await api.delete(`/folders/${old.id}`);
+	folder = (await api.post<{ id: string }>('/folders', { name: FOLDER })).id;
 
 	await api.post('/collections', {
 		collection: ORDER,
@@ -195,10 +211,30 @@ test.beforeAll(async ({ api }) => {
 				buttonLabel: 'Markup',
 				steps: [
 					{
-						field: 'title',
+						fields: ['title'],
 						title: '<b>Bold</b> & <i>so on</i>',
-						description: '<img src="/sandbox-tour-no-such-image.png" onerror="window.sandboxTourMarkup = true"> and text',
+						// An image which no browser can read, so that its `onerror` would run, without a request which fails.
+						description:
+							'<img src="data:image/png;base64,AAAA" onerror="window.sandboxTourMarkup = true"> and text ' +
+							'<script>window.sandboxTourMarkup = true</script>' +
+							'<a href="javascript:window.sandboxTourMarkup = true" onclick="window.sandboxTourMarkup = true">a link</a> ' +
+							'[another](javascript:window.sandboxTourMarkup=true)',
 					},
+				],
+			}),
+			tour('rich', {
+				buttonLabel: 'Rich',
+				steps: [
+					{
+						fields: ['title'],
+						title: 'A text with **stars**',
+						description:
+							'Some of it is **bold** and some *slanted*.\n\n' +
+							'- one\n- two\n\n' +
+							'See [the server](/server/ping), or `code`.\n\n' +
+							`![A purple bar](${PICTURE})`,
+					},
+					{ fields: ['subtitle'], title: 'Plain', description: 'No more than words.' },
 				],
 			}),
 			tour('aligned', {
@@ -230,7 +266,7 @@ test.beforeAll(async ({ api }) => {
 			tour('wordy', {
 				buttonLabel: 'Wordy',
 				steps: [
-					{ fields: ['title'], title: 'Long', description: Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of sixty.`).join('\n') },
+					{ fields: ['title'], title: 'Long', description: Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of sixty.`).join(BREAK) },
 					{ fields: ['title'], title: 'Short', description: 'One line.' },
 				],
 			}),
@@ -588,11 +624,8 @@ test('Next, Back and the arrow keys move one step, and Done ends the tour with t
 	await expect(next(page)).toBeFocused();
 	await expectHoleAround(page, fieldOf(page, 'body'));
 
-	// The text keeps its line break, as text.
-	expect(await text(page).evaluate((element) => [element.textContent, getComputedStyle(element).whiteSpace])).toEqual([
-		'The text of the page.\nOn two lines.',
-		'pre-line',
-	]);
+	// The text is Markdown: an empty line parts two paragraphs.
+	await expect(text(page).locator('p')).toHaveText(['The text of the page.', 'In two paragraphs.']);
 
 	await back(page).click();
 	await expect(title(page)).toHaveText('The title');
@@ -1290,21 +1323,88 @@ test('leaving the page during a tour takes the tour away', async ({ page }) => {
 	expect(stops.size).toBe(3);
 });
 
-test('markup in a title or a text is shown as text', async ({ page }) => {
+test('markup in a title is shown as text, and of markup in a text nothing runs', async ({ page, errors }) => {
 	await openItem(page, COLLECTION, id);
 	await start(page, 'markup');
 
+	// The title is text: no element came of it, and the dialog is named by it as it stands.
 	await expect(title(page)).toHaveText('<b>Bold</b> & <i>so on</i>');
-	await expect(text(page)).toHaveText('<img src="/sandbox-tour-no-such-image.png" onerror="window.sandboxTourMarkup = true"> and text');
-
-	// No element came of it, and nothing ran.
 	await expect(title(page).locator('*')).toHaveCount(0);
-	await expect(text(page).locator('*')).toHaveCount(0);
-	await expect(box(page).locator('b, img')).toHaveCount(0);
+	await expect(page.getByRole('dialog', { name: '<b>Bold</b> & <i>so on</i>' })).toBeVisible();
+
+	// The text is Markdown, which may hold markup. The app draws it, and leaves out what could run: the script, the
+	// handlers, and an address which is a script.
+	await expect(text(page)).toContainText('and text');
+	await expect(text(page).locator('img')).toHaveCount(1);
+	await expect(text(page).locator('a')).toHaveText(['a link', 'another']);
+	await expect(text(page).locator('script, [onerror], [onclick], [href^="javascript"]')).toHaveCount(0);
+
+	for (const link of await text(page).locator('a').all()) await link.click();
+	await expect(title(page)).toHaveText('<b>Bold</b> & <i>so on</i>');
 	expect(await page.evaluate(() => 'sandboxTourMarkup' in window)).toBe(false);
 
-	// The dialog is named by the text as it stands.
-	await expect(page.getByRole('dialog', { name: '<b>Bold</b> & <i>so on</i>' })).toBeVisible();
+	// To clean the markup the app's sanitiser has the browser read it, and the browser reports each handler it meets
+	// there to the console: the policy of the app would not have run it either. Those two reports are all there is.
+	expect(errors.map((error) => /inline event handler violates .* Content Security Policy/.test(error))).toEqual([true, true]);
+	errors.length = 0;
+});
+
+test('the text of a step is Markdown: bold, a list and a picture are drawn, and a link opens in a new tab', async ({ page, context }) => {
+	await openItem(page, COLLECTION, id);
+	await start(page, 'rich');
+
+	// The title stays text.
+	await expect(title(page)).toHaveText('A text with **stars**');
+
+	await expect(text(page).locator('strong')).toHaveText('bold');
+	await expect(text(page).locator('em')).toHaveText('slanted');
+	await expect(text(page).locator('ul > li')).toHaveText(['one', 'two']);
+	await expect(text(page).locator('code')).toHaveText('code');
+
+	// The words of the box are in the size of the text of the page.
+	const size = (part: Locator) => part.evaluate((element) => getComputedStyle(element).fontSize);
+	const usual = await size(fieldOf(page, 'title').locator('input'));
+	expect([await size(title(page)), await size(text(page)), await size(text(page).locator('strong'))]).toEqual([usual, usual, usual]);
+
+	// The picture is 600px wide and the box is not: it is as wide as the text, in its proportions, and the box with it
+	// is still beside the field.
+	const picture = text(page).getByRole('img', { name: 'A purple bar' });
+	await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(600);
+
+	const shown = (await picture.boundingBox())!;
+	expect(shown.width).toBeLessThanOrEqual((await text(page).boundingBox())!.width + 0.5);
+	expect(shown.width / shown.height).toBeCloseTo(3, 1);
+	await expectHoleAround(page, fieldOf(page, 'title'));
+	await expect.poll(async () => overlap((await box(page).boundingBox())!, (await fieldOf(page, 'title').boundingBox())!)).toBe(false);
+
+	// The text is drawn once, not with every frame in which the box moves: the picture is the element it was.
+	await picture.evaluate((image) => image.setAttribute('data-sandbox-seen', 'yes'));
+	const before = (await box(page).boundingBox())!.y;
+	await page.mouse.move(5, 300);
+	await page.mouse.wheel(0, 40);
+	await expect.poll(async () => (await box(page).boundingBox())!.y).not.toBe(before);
+	await expect(picture).toHaveAttribute('data-sandbox-seen', 'yes');
+
+	// A link is a stop of the Tab key, and opens in a new tab which has no way back to this one. The tour stays.
+	const link = text(page).getByRole('link', { name: 'the server' });
+	await expect(link).toHaveAttribute('target', '_blank');
+	await expect(link).toHaveAttribute('rel', /noopener/);
+
+	await page.keyboard.press('Shift+Tab');
+	await expect(link).toBeFocused();
+
+	const [opened] = await Promise.all([context.waitForEvent('page'), page.keyboard.press('Enter')]);
+	await opened.waitForLoadState();
+	expect(new URL(opened.url()).pathname).toBe('/server/ping');
+	await opened.close();
+
+	await expect(title(page)).toHaveText('A text with **stars**');
+	expect(new URL(page.url()).pathname).toBe(`/admin/content/${COLLECTION}/${id}`);
+
+	// The next step has its own text, and nothing of this one.
+	await next(page).click();
+	await expect(text(page)).toHaveText('No more than words.');
+	await expect(text(page).locator('img, a, ul')).toHaveCount(0);
 });
 
 test('the box sits on the side and at the alignment of the step', async ({ page }) => {
@@ -1882,6 +1982,35 @@ test('a step chooses its fields from a list in the order of the form, the fields
 	await expect.poll(names).toEqual(['ID', 'Guide', 'First', 'Inside A', 'Inside B', 'After', 'Last']);
 });
 
+test('an image which is uploaded while a step is written goes to the folder of the options', async ({ page, api }) => {
+	await page.goto(`/admin/settings/data-model/${ORDER}/guide`);
+
+	const settings = page.locator('#dialog-outlet .v-drawer').first();
+	await settings.getByText('Interface', { exact: true }).first().click();
+
+	// The folder is chosen here and now, and not saved: the editor of a step has it at once.
+	await settings.locator('.field[data-field="folder"] .interface .v-input').first().click();
+	await page.locator('.v-menu-content').getByText(FOLDER).click();
+
+	await settings.getByText('The first field').click();
+
+	const editor = page.locator('#dialog-outlet .v-drawer').last().locator('.field[data-field="description"]');
+	await editor.locator('.CodeMirror').waitFor();
+	await editor.locator('.toolbar .v-button:has([data-icon="insert_photo"]) button').click();
+
+	// A PNG of one pixel.
+	const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+	await page.locator('input[type="file"]').last().setInputFiles({ name: PIXEL, mimeType: 'image/png', buffer: pixel });
+
+	// The editor gets the image as Markdown, with the address of the file.
+	type Written = { CodeMirror: { getValue(): string } };
+	const written = () => editor.locator('.CodeMirror').evaluate((element) => (element as unknown as Written).CodeMirror.getValue());
+	await expect.poll(written).toMatch(/^!\[\]\(\S+\/assets\/[0-9a-f-]{36}\)/);
+
+	const files = await api.get<{ id: string; folder: string | null }[]>(`/files?filter[filename_download][_eq]=${PIXEL}&fields=id,folder`);
+	expect(files.map((file) => file.folder)).toEqual([folder]);
+});
+
 test('under a contrast theme of the system the box has a line around it', async ({ page }) => {
 	await openItem(page, COLLECTION, id);
 	await start(page, 'guide');
@@ -1902,17 +2031,22 @@ test('a step which names several fields highlights them together, in one rectang
 
 	const [wide, left, right, under] = ['wide', 'left', 'right', 'under'].map((name) => fieldOf(page, name)) as [Locator, Locator, Locator, Locator];
 
-	// Two side by side, named the other way round.
+	// Two side by side, named the other way round. The field under them is brought into the window first, so that
+	// all of the block is there to be measured wherever the click on the button leaves the page.
+	await under.scrollIntoViewIfNeeded();
 	await start(page, 'pair');
 	await expect(title(page)).toHaveText('Two side by side');
 	await expect(left).toBeInViewport({ ratio: 1 });
+	await expect(under).toBeInViewport({ ratio: 1 });
 	await expectHoleAround(page, [left, right]);
 
-	// Nothing between them is dimmed, and the fields above and below are.
+	// Nothing between them is dimmed, and the fields above and below are. Those two are looked at near their far
+	// end, where the box, which sits at the near end of the pair, is not.
+	const farEnd = (rect: Box) => ({ x: Math.round(rect.x + rect.width - 20), y: centre(rect).y });
 	const pair = await around([left, right]);
 	expect(await covered(page, centre(pair).x, centre(pair).y)).toBe(false);
-	expect(await covered(page, centre((await wide.boundingBox())!).x, centre((await wide.boundingBox())!).y)).toBe(true);
-	expect(await covered(page, centre((await under.boundingBox())!).x, centre((await under.boundingBox())!).y)).toBe(true);
+	expect(await covered(page, farEnd((await wide.boundingBox())!).x, farEnd((await wide.boundingBox())!).y)).toBe(true);
+	expect(await covered(page, farEnd((await under.boundingBox())!).x, farEnd((await under.boundingBox())!).y)).toBe(true);
 
 	// The box is beside the rectangle around both, and nobody is told anything.
 	expect(overlap((await box(page).boundingBox())!, pair)).toBe(false);
