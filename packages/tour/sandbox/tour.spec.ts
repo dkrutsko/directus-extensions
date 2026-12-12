@@ -1019,8 +1019,14 @@ test('the hole ends where the page cuts the target off, and is gone when the tar
 	await expect(body).not.toBeInViewport();
 	await expect.poll(() => page.locator('.tour-dim').evaluate((element: HTMLElement) => element.style.clipPath.match(/M/g)?.length)).toBe(1);
 
+	// In the middle to the pixel: the box is put on whole pixels, which leaves one of an odd size half a pixel off.
 	const { width, height } = page.viewportSize()!;
-	await expect.poll(async () => centre((await box(page).boundingBox())!)).toEqual({ x: width / 2, y: expect.closeTo(height / 2, 0) });
+	const off = async () => {
+		const middle = centre((await box(page).boundingBox())!);
+		return Math.max(Math.abs(middle.x - width / 2), Math.abs(middle.y - height / 2));
+	};
+
+	await expect.poll(off).toBeLessThanOrEqual(1);
 });
 
 test('a tour in a drawer points at the fields of the drawer, and Escape ends the tour, not the drawer', async ({ page }) => {
