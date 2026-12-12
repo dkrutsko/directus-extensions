@@ -1570,10 +1570,17 @@ test('right to left, start is the right, and the left arrow goes on', async ({ p
 	await expect(title(page)).toHaveText('Below, end');
 
 	// In the box the progress is at the right and the buttons at the left, and the close button in the left corner.
-	const placed = (await box(page).boundingBox())!;
-	expect(centre((await progress(page).boundingBox())!).x).toBeGreaterThan(centre(placed).x);
-	expect(centre((await next(page).boundingBox())!).x).toBeLessThan(centre(placed).x);
-	expect(centre((await close(page).boundingBox())!).x).toBeLessThan(centre(placed).x);
+	// All four are measured in one go: the box is on its way back to its place.
+	const [placed, counted, forward, cross] = (await box(page).evaluate((element) =>
+		[element, ...['.tour-progress', '.tour-next', '.tour-close'].map((part) => element.querySelector(part)!)].map((part) => {
+			const { left, width } = part.getBoundingClientRect();
+			return left + width / 2;
+		}),
+	)) as [number, number, number, number];
+
+	expect(counted).toBeGreaterThan(placed);
+	expect(forward).toBeLessThan(placed);
+	expect(cross).toBeLessThan(placed);
 
 	// It was a mirrored page to the end.
 	await expect(fieldOf(page, 'subtitle')).toHaveCSS('direction', 'rtl');
@@ -2319,8 +2326,13 @@ test('a tour which starts by itself in a drawer waits until the drawer has come 
 	await expectHoleAround(page, page.locator('#dialog-outlet .field[data-field="title"]'));
 	await expect(layer(page)).not.toHaveClass(/tour-fresh/);
 
+	// Twenty frames with the layer are waited for, so that it has been seen to be steady after it came: how many
+	// frames a machine draws while the layer fades in is its own business.
+	type Samples = { sandboxTourSamples: { samples: { there: boolean; where: string; opacity: number; shifted: boolean }[]; running: boolean } };
+	await page.waitForFunction(() => (window as unknown as Samples).sandboxTourSamples.samples.filter((sample) => sample.there).length >= 20);
+
 	const samples = await page.evaluate(() => {
-		const state = (window as unknown as { sandboxTourSamples: { samples: { there: boolean; where: string; opacity: number; shifted: boolean }[]; running: boolean } }).sandboxTourSamples;
+		const state = (window as unknown as Samples).sandboxTourSamples;
 		state.running = false;
 		return state.samples;
 	});
@@ -2329,7 +2341,7 @@ test('a tour which starts by itself in a drawer waits until the drawer has come 
 	const since = samples.findIndex((sample) => sample.there);
 	const shown = samples.slice(since);
 	expect(since).toBeGreaterThan(0);
-	expect(shown.length).toBeGreaterThan(10);
+	expect(shown.length).toBeGreaterThanOrEqual(20);
 	expect(shown.filter((sample) => !sample.there || sample.shifted || sample.where !== 'dialog')).toEqual([]);
 
 	// It faded in once, as every tour does, and was steady after that.
