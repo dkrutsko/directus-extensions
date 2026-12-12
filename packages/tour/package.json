@@ -1,7 +1,7 @@
 {
   "name": "directus-extension-tour",
   "description": "Tour interface for Directus: a button in the item form which walks editors through its fields step by step, with the page dimmed around each one",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "author": {
     "name": "David Krutsko",
