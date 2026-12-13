@@ -4,13 +4,16 @@
 // is worked out, so what a click picks is what was drawn there.
 //
 // Notes on the styles, which have no comments of their own (the build would ship them):
-// - The ring and the line are black or white, whichever shows on the colour under them. That is a colour of the
-//   picture and not of the theme, so it comes from the script as `--cp-ink`.
+// - The mark of the plane is a bead in the colour which is under it, with a ring which is black or white,
+//   whichever shows on that colour; the mark of the slider is a line across it in that black or white. They are
+//   colours of the picture and not of the theme, so they come from the script, as `--cp-here` and `--cp-ink`.
+// - The bead reaches over the edge of the plane at the ends of its way, so the plane cuts off nothing which
+//   leaves it; the picture has the round corners itself. The slider does cut off its line there.
 // - `forced-color-adjust: none` keeps the picture and its marks in their own colours under a contrast theme: a
 //   colour picker which shows no colours picks nothing.
 // - `touch-action: none` lets a finger drag the mark instead of scrolling the dialog.
 import { computed, onMounted, ref, watch } from 'vue';
-import { clamp, lightness } from './color';
+import { clamp, lightness, toCss } from './color';
 import { paintPlane, paintSlider, SIZE } from './paint';
 import { colorAt, sliderColorAt, type Mode, type Position } from './picker';
 
@@ -52,19 +55,21 @@ const painted = computed(() => (props.slider ? `${props.mode} ${props.position.x
 onMounted(paint);
 watch(painted, paint);
 
-/** Black on a light colour and white on a dark one, judged where the mark is. */
-const ink = computed(() => {
+/** The colour which is painted where the mark is. */
+const here = computed(() => {
 	const { x, y, z } = props.position;
-
-	if (props.slider) return lightness(sliderColorAt(props.mode, x, y, z)) < 128 ? INK_LIGHT : INK_DARK;
-	return lightness(colorAt(props.mode, x, y, z)) < 150 ? INK_LIGHT : INK_DARK;
+	return props.slider ? sliderColorAt(props.mode, x, y, z) : colorAt(props.mode, x, y, z);
 });
 
-const mark = computed(() =>
-	props.slider
-		? { top: `${(1 - props.position.z) * 100}%`, '--cp-ink': ink.value }
-		: { left: `${props.position.x * 100}%`, top: `${(1 - props.position.y) * 100}%`, '--cp-ink': ink.value },
-);
+/** Black on a light colour and white on a dark one, judged where the mark is. */
+const ink = computed(() => (lightness(here.value) < (props.slider ? 128 : 150) ? INK_LIGHT : INK_DARK));
+
+const mark = computed(() => ({
+	...(props.slider ? {} : { left: `${props.position.x * 100}%` }),
+	top: `${(1 - (props.slider ? props.position.z : props.position.y)) * 100}%`,
+	'--cp-ink': ink.value,
+	'--cp-here': toCss(here.value),
+}));
 
 /** The value a screen reader is given as a number: the slider's, or the plane's from left to right. */
 const now = computed(() => Math.round((props.slider ? props.position.z : props.position.x) * 100));
@@ -204,10 +209,8 @@ function onKeydown(event: KeyboardEvent) {
 .cp-plane {
 	position: relative;
 	flex: none;
-	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
 	border-radius: var(--theme--border-radius);
 	outline: 0;
-	overflow: hidden;
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
@@ -215,8 +218,8 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .cp-plane:focus-visible {
-	border-color: var(--theme--form--field--input--border-color-focus);
-	box-shadow: var(--theme--form--field--input--box-shadow-focus);
+	outline: 2px solid var(--theme--primary);
+	outline-offset: 2px;
 }
 
 .cp-plane-square {
@@ -228,6 +231,7 @@ function onKeydown(event: KeyboardEvent) {
 .cp-plane-slider {
 	inline-size: var(--cp-slider-size);
 	block-size: var(--cp-plane-size);
+	overflow: hidden;
 	cursor: ns-resize;
 }
 
@@ -235,26 +239,34 @@ function onKeydown(event: KeyboardEvent) {
 	display: block;
 	inline-size: 100%;
 	block-size: 100%;
+	border-radius: inherit;
 }
 
 .cp-plane-mark {
 	position: absolute;
-	pointer-events: none;
-}
-
-.cp-plane-square .cp-plane-mark {
-	inline-size: 12px;
-	block-size: 12px;
-	margin: -6px 0 0 -6px;
-	border: 2px solid var(--cp-ink);
+	box-sizing: border-box;
+	inline-size: 16px;
+	block-size: 16px;
+	margin: -8px 0 0 -8px;
+	border: 3px solid var(--cp-ink);
 	border-radius: 50%;
+	background-color: var(--cp-here);
+	pointer-events: none;
 }
 
 .cp-plane-slider .cp-plane-mark {
 	left: 0;
-	right: 0;
+	inline-size: 100%;
 	block-size: 2px;
-	margin-top: -1px;
+	margin: -1px 0 0;
+	border: 0;
+	border-radius: 0;
 	background-color: var(--cp-ink);
+}
+
+@media (forced-colors: active) {
+	.cp-plane:focus-visible {
+		outline-color: Highlight;
+	}
 }
 </style>

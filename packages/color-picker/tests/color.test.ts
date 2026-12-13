@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, clamp, hsvToRgb, lightness, parseHex, parseRgbFunction, rgbToHsv, toCss, toHex } from '../src/color';
+import { bytes, clamp, faintOn, hsvToRgb, lightness, over, parseHex, parseRgbFunction, rgbToHsv, toCss, toHex } from '../src/color';
 
 describe('hsvToRgb', () => {
 	it('gives the six corners of the hue circle', () => {
@@ -76,6 +76,43 @@ describe('bytes, clamp and lightness', () => {
 		expect(lightness({ r: 0, g: 0, b: 0 })).toBe(0);
 		expect(lightness({ r: 0, g: 255, b: 0 })).toBeGreaterThan(lightness({ r: 255, g: 0, b: 0 }));
 		expect(lightness({ r: 255, g: 0, b: 0 })).toBeGreaterThan(lightness({ r: 0, g: 0, b: 255 }));
+	});
+});
+
+describe('over and faintOn', () => {
+	const WHITE = { r: 255, g: 255, b: 255 };
+	const NIGHT = { r: 13, g: 17, b: 23 };
+
+	it('lets the ground through a colour which is not solid', () => {
+		expect(over({ r: 0, g: 0, b: 0, a: 1 }, WHITE)).toEqual({ r: 0, g: 0, b: 0 });
+		expect(over({ r: 0, g: 0, b: 0, a: 0 }, WHITE)).toEqual(WHITE);
+		expect(over({ r: 255, g: 0, b: 0, a: 0.5 }, { r: 0, g: 0, b: 255 })).toEqual({ r: 127.5, g: 0, b: 127.5 });
+	});
+
+	it('keeps an opacity inside its range', () => {
+		expect(over({ r: 0, g: 0, b: 0, a: 3 }, WHITE)).toEqual({ r: 0, g: 0, b: 0 });
+		expect(over({ r: 0, g: 0, b: 0, a: -1 }, WHITE)).toEqual(WHITE);
+	});
+
+	it('finds a colour faint on a ground it is close to', () => {
+		expect(faintOn({ r: 255, g: 255, b: 255, a: 1 }, WHITE)).toBe(true);
+		expect(faintOn({ r: 246, g: 248, b: 250, a: 1 }, WHITE)).toBe(true);
+		expect(faintOn({ r: 0, g: 0, b: 0, a: 1 }, NIGHT)).toBe(true);
+	});
+
+	it('finds no colour faint which differs in one part or more', () => {
+		expect(faintOn({ r: 255, g: 255, b: 0, a: 1 }, WHITE)).toBe(false);
+		expect(faintOn({ r: 31, g: 111, b: 235, a: 1 }, WHITE)).toBe(false);
+		expect(faintOn({ r: 255, g: 255, b: 255, a: 1 }, NIGHT)).toBe(false);
+		expect(faintOn({ r: 223, g: 255, b: 255, a: 1 }, WHITE)).toBe(false);
+		expect(faintOn({ r: 224, g: 255, b: 255, a: 1 }, WHITE)).toBe(true);
+	});
+
+	it('judges a colour which is not solid by what shows of it', () => {
+		expect(faintOn({ r: 0, g: 0, b: 0, a: 0.1 }, WHITE)).toBe(true);
+		expect(faintOn({ r: 0, g: 0, b: 0, a: 0.4 }, WHITE)).toBe(false);
+		expect(faintOn({ r: 0, g: 0, b: 0, a: 0.4 }, NIGHT)).toBe(true);
+		expect(faintOn({ r: 255, g: 0, b: 0, a: 0 }, NIGHT)).toBe(true);
 	});
 });
 

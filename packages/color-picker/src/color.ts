@@ -111,6 +111,30 @@ export function lightness(color: Rgb): number {
 	return (color.r * 11 + color.g * 16 + color.b * 5) / 32;
 }
 
+/** A colour as it shows on a solid ground: one which is not solid lets the ground through. */
+export function over(color: Rgba, ground: Rgb): Rgb {
+	const a = clamp(color.a, 0, 1);
+
+	return {
+		r: color.r * a + ground.r * (1 - a),
+		g: color.g * a + ground.g * (1 - a),
+		b: color.b * a + ground.b * (1 - a),
+	};
+}
+
+/** No part of a colour is further than this from the ground it is hard to tell from. */
+const FAINT = 32;
+
+/**
+ * Whether a colour is hard to tell from the ground it is shown on, such as white on a white card. A swatch of
+ * such a colour needs a border to be seen.
+ */
+export function faintOn(color: Rgba, ground: Rgb): boolean {
+	const shown = over(color, ground);
+
+	return Math.max(Math.abs(shown.r - ground.r), Math.abs(shown.g - ground.g), Math.abs(shown.b - ground.b)) < FAINT;
+}
+
 const HEX = /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**

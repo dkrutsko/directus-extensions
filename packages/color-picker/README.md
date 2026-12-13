@@ -27,16 +27,18 @@ Choose one:
 
 ![Four fields in a form](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/fields-light.png)
 
-The field shows the color and its hex text. A click on the color opens the picker. The text can also be typed: a hex color with three or six digits (four or eight where the field takes an opacity), with or without the `#`, is taken as soon as it is whole. The cross empties the field.
+The field shows the color and its hex text. A click on the color opens the picker beside the field, or in the middle of the window: see the option "Placement". The text can also be typed: a hex color with three or six digits (four or eight where the field takes an opacity), with or without the `#`, is taken as soon as it is whole. The cross empties the field.
 
 ### The picker
 
-- **The plane and the slider.** The letter in front of a number puts that component on the slider: H, S and B for hue, saturation and brightness, R, G and B for red, green and blue. The plane then shows the other two of the same three. Click or drag in either; with the keyboard, the arrow keys move the ring or the line by one step and with Shift by ten, Page Up and Page Down by ten, Home and End go to the ends.
-- **The numbers.** Drag a number sideways to change it, or click it and type. While a number is typed, the arrow keys step it (with Shift by ten), Enter keeps it and Escape puts back what was there. The wheel steps the number under the pointer. The bar behind a number shows where it is in its range.
-- **The hex color.** Type or paste a color; `#` copies it.
+- **The plane and the slider.** The letter in front of a number puts that component on the slider: H, S and B for hue, saturation and brightness, R, G and B for red, green and blue. The plane then shows the other two of the same three. Click or drag in either; with the keyboard, the arrow keys move the mark by one step and with Shift by ten, Page Up and Page Down by ten, Home and End go to the ends.
+- **The numbers.** Drag a number sideways to change it, ten times finer with Shift, or click it and type. While a number is typed, the arrow keys step it (with Shift by ten), Enter keeps it and Escape puts back what was there. The wheel steps the number under the pointer. The line under a number shows where it is in its range. How a drag changes a number is the option **Input Method**, below.
+- **The hex color.** Type or paste a color, with or without the `#`. The button in front of it copies the color, with its `#`.
 - **New and old.** The upper color is the one being picked, the lower one the color the field has. A click on the old color goes back to it. A click on the new color makes it the one to compare with, for a second round.
 - **The eyedropper** picks a color from anywhere on the screen. It is the browser's own, and the button is only there in a browser which has one (Chrome and Edge on a computer, at the time of writing).
-- **Select** puts the color into the field; **Cancel** and Escape leave the field as it was. Nothing changes in the form before Select, and the item is saved as always, with the form.
+- **Select** puts the color into the field; **Cancel**, the cross in the corner and Escape leave the field as it was. Nothing changes in the form before Select, and the item is saved as always, with the form.
+
+![The picker opened below its field](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/placed-light.png)
 
 ![Red on the slider: the plane is blue across and green upwards](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/red-light.png)
 
@@ -48,9 +50,27 @@ The field shows the color and its hex text. A click on the color opens the picke
 |---|---|---|---|
 | Opacity | `opacity` | off | Adds a fourth number, A, from 0 to 100 percent. The letter A makes the color solid again. |
 | Slider | `mode` | `hue` | The component the slider holds when the picker opens: `hue`, `saturation`, `brightness`, `red`, `green` or `blue`. The letters change it at any time, and the picker of a field opens again on the last one used until the page is left. |
-| Preset Colors | `presets` | none | Colors offered under the picker, each with a name. One click picks one. |
+| Input Method | `input` | `drag` | How the pointer changes a number: `drag`, `relative` or `position`. See below. |
+| Placement | `placement` | `auto` | Where the picker opens: `auto`, `top`, `bottom`, `start`, `end` or `center`. See below. |
+| Preset Colors | `presets` | the nine colors of the stock Color interface | Colors offered at the foot of the picker, beside its buttons, each with a name. One click picks one. Fourteen fit in a line, and more wrap into further lines. The list starts with the default ones, which can be changed or removed. An empty list offers none. |
 
-`opacity` and `presets` are the keys of the stock Color interface, in the same form. The stock interface offers a palette of its own when a field has no presets; this one offers none.
+`opacity` and `presets` are the keys of the stock Color interface, in the same form. The presets start as the nine colors which that interface offers a field without any, under the same names. Here they are in the list of the options, so each can be replaced or removed, and a field whose list was emptied offers none. Under the stock interface such a field offers the nine again.
+
+The input methods:
+
+- **"Drag":** the number moves by as much as the pointer moves, from wherever it is pressed.
+- **"Relative":** the same, with the pointer held in its place for the drag where the browser allows it, so the drag has no edge of the screen to run into. The browser may say for a moment how to get the pointer back; Escape ends the drag and puts back the number from before it. Where the browser does not lock the pointer, and for a finger, this is "Drag".
+- **"Position":** the number is where the pointer is along its field, as on a slider: the start of the field is 0 and its end the largest value.
+
+With every method a press which goes nowhere is a click, which lets the number be typed.
+
+The placements:
+
+- **"Automatic":** beside the field, where there is room: below it, else above it, else on the side of it which has more room.
+- **"Top", "Bottom", "Start", "End":** on that side of the field. Start and End follow the direction of the text. Where that side has no room, the picker takes the opposite side, and then one of the other two.
+- **"Center":** in the middle of the window, wherever the field is.
+
+Beside its field the picker keeps a small gap, starts where the field starts and stays inside the window. It is as wide as a field which takes the whole width of a form. It never lies over its field: where no side has room for it, as in a small window, it opens in the middle. It follows the field when the window changes its size.
 
 ### What is stored
 

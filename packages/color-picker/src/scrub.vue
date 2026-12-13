@@ -1,14 +1,20 @@
 <script setup lang="ts">
 // A number field which is also a slider: drag it sideways to change the value, click it to type one, turn the
-// wheel over it or press the arrow keys to step. A bar behind the number shows where the value is in its range.
+// wheel over it or press the arrow keys to step. A line along its lower edge shows where the value is in its range.
 // Enter keeps what was typed and Escape puts back what was there when the typing began; the focus stays.
+//
+// How a drag changes the value is the input method of the field (`Input` in scrub.ts). With `relative` the pointer
+// is locked once the drag has begun, not on the press: a press which goes nowhere is a click, and a click should
+// not hide the pointer. Where the lock is refused or not to be had, and for a finger, the drag goes on as the
+// `drag` method does. A lock which ends while the button is held was ended by the browser, which does that on
+// Escape, and counts as Escape: the value from before the press is back.
 //
 // Notes on the styles, which have no comments of their own (the build would ship them):
 // - The input fills the box and is the only thing in it which takes the focus. While it is not being typed into
 //   it takes no pointer events, so a press lands on the box, which decides between a drag and a click.
 // - `touch-action: none` lets a finger drag the value instead of scrolling the dialog.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { digitsOf, dragged, filled, SLACK, stepped, typed } from './scrub';
+import { DEFAULT_INPUT, digitsOf, dragged, filled, nudged, placed, SLACK, stepped, typed, type Input } from './scrub';
 
 const props = withDefaults(
 	defineProps<{
@@ -18,8 +24,10 @@ const props = withDefaults(
 		suffix?: string;
 		/** How much a pixel of a drag is worth. */
 		sensitivity?: number;
+		/** How the pointer changes the value. */
+		input?: Input;
 	}>(),
-	{ suffix: '', sensitivity: 0.3 },
+	{ suffix: '', sensitivity: 0.3, input: DEFAULT_INPUT },
 );
 
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>();
@@ -37,8 +45,16 @@ const text = ref('');
 
 /** The value when the typing began, which Escape puts back. */
 let before = 0;
-let press: { pointer: number; x: number; value: number } | null = null;
 let lastWheel = 0;
+
+/**
+ * A press of the pointer: where it came down and where it was last, the value from before it, the value of the
+ * drag before it is made whole, and whether the pointer is locked.
+ */
+let press: { pointer: number; touch: boolean; x: number; lastX: number; before: number; raw: number; locked: boolean } | null = null;
+
+/** Whether the document is listened to for the coming and going of the lock. */
+let watching = false;
 
 const shown = computed(() => (editing.value ? text.value : `${props.modelValue}${props.suffix}`));
 const fill = computed(() => `${filled(props.modelValue, MIN, props.max)}%`);
@@ -127,31 +143,108 @@ function onKeydown(event: KeyboardEvent) {
 function onPointerDown(event: PointerEvent) {
 	if (editing.value || event.button !== 0) return;
 
-	press = { pointer: event.pointerId, x: event.clientX, value: props.modelValue };
+	press = {
+		pointer: event.pointerId,
+		touch: event.pointerType === 'touch',
+		x: event.clientX,
+		lastX: event.clientX,
+		before: props.modelValue,
+		raw: props.modelValue,
+		locked: false,
+	};
+
 	box.value?.setPointerCapture(event.pointerId);
 }
 
-function onPointerMove(event: PointerEvent) {
-	if (!press || event.pointerId !== press.pointer) return;
+/** Asks for the pointer to be locked. Where that is refused, the drag goes on with the pointer as it is. */
+function lock(element: HTMLElement) {
+	if (typeof element.requestPointerLock !== 'function') return;
 
-	const distance = event.clientX - press.x;
-	if (!dragging.value && Math.abs(distance) < SLACK) return;
+	if (!watching) {
+		document.addEventListener('pointerlockchange', onLockChange);
+		watching = true;
+	}
 
-	dragging.value = true;
-	set(dragged(press.value, distance, props.sensitivity, MIN, props.max));
+	try {
+		const asked = element.requestPointerLock() as Promise<void> | undefined;
+		if (asked && typeof asked.catch === 'function') asked.catch(() => undefined);
+	} catch {
+		// Refused.
+	}
 }
 
-function onPointerUp(event: PointerEvent, cancelled = false) {
-	if (!press || event.pointerId !== press.pointer) return;
+function onPointerMove(event: PointerEvent) {
+	const element = box.value;
+	if (!press || !element || event.pointerId !== press.pointer) return;
+
+	if (!dragging.value) {
+		if (Math.abs(event.clientX - press.x) < SLACK) return;
+
+		dragging.value = true;
+		if (props.input === 'relative' && !press.touch) lock(element);
+	}
+
+	if (props.input === 'position') {
+		const rect = element.getBoundingClientRect();
+		if (rect.width > 0) set(placed((event.clientX - rect.left) / rect.width, MIN, props.max));
+		return;
+	}
+
+	// A locked pointer does not move on the page; what it would have moved by is all it reports. The lock is asked
+	// of the document here and now: the event which announces it comes after the first movement under it.
+	const locked = document.pointerLockElement === element;
+	if (locked) press.locked = true;
+
+	const moved = locked ? event.movementX : event.clientX - press.lastX;
+
+	press.lastX = event.clientX;
+	press.raw = nudged(press.raw, moved, props.sensitivity, MIN, props.max, event.shiftKey);
+	set(dragged(press.before, press.raw, MIN, props.max));
+}
+
+/** The end of a press. `restore` puts back the value from before it. */
+function finish(restore: boolean): boolean {
+	const ended = press;
+	const element = box.value;
+	if (!ended) return false;
 
 	const wasDragging = dragging.value;
 	press = null;
 	dragging.value = false;
 
-	if (box.value?.hasPointerCapture(event.pointerId)) box.value.releasePointerCapture(event.pointerId);
+	if (element) {
+		try {
+			if (element.hasPointerCapture(ended.pointer)) element.releasePointerCapture(ended.pointer);
+		} catch {
+			// The pointer is gone.
+		}
+
+		if (document.pointerLockElement === element) document.exitPointerLock();
+	}
+
+	if (restore && wasDragging) set(ended.before);
+	return wasDragging;
+}
+
+function onPointerUp(event: PointerEvent, cancelled = false) {
+	if (!press || event.pointerId !== press.pointer) return;
 
 	// A press which went nowhere is a click: the number can be typed.
-	if (!wasDragging && !cancelled) input.value?.focus();
+	if (!finish(false) && !cancelled) input.value?.focus();
+}
+
+// The lock comes and goes on its own time. One which arrives after the press is over is given back at once.
+function onLockChange() {
+	const element = box.value;
+	const locked = element !== null && document.pointerLockElement === element;
+
+	if (!press) {
+		if (locked) document.exitPointerLock();
+		return;
+	}
+
+	if (press.locked && !locked) finish(true);
+	else press.locked = locked;
 }
 
 function onWheel(event: WheelEvent) {
@@ -166,7 +259,11 @@ function onWheel(event: WheelEvent) {
 
 // Vue adds wheel listeners as passive ones, which cannot keep the page from scrolling.
 onMounted(() => box.value?.addEventListener('wheel', onWheel, { passive: false }));
-onBeforeUnmount(() => box.value?.removeEventListener('wheel', onWheel));
+onBeforeUnmount(() => {
+	box.value?.removeEventListener('wheel', onWheel);
+	if (watching) document.removeEventListener('pointerlockchange', onLockChange);
+	if (box.value && document.pointerLockElement === box.value) document.exitPointerLock();
+});
 </script>
 
 <template>
@@ -235,15 +332,11 @@ onBeforeUnmount(() => box.value?.removeEventListener('wheel', onWheel));
 
 .cp-scrub-fill {
 	position: absolute;
-	inset-block: 0;
+	inset-block-end: 0;
 	inset-inline-start: 0;
+	block-size: 3px;
 	background-color: var(--theme--primary);
-	opacity: 0.2;
 	pointer-events: none;
-}
-
-.cp-editing .cp-scrub-fill {
-	display: none;
 }
 
 .cp-scrub-input {
@@ -252,14 +345,14 @@ onBeforeUnmount(() => box.value?.removeEventListener('wheel', onWheel));
 	inline-size: 100%;
 	block-size: 100%;
 	margin: 0;
-	padding: 0 8px;
+	padding: 0 10px;
 	border: 0;
 	outline: 0;
 	background: none;
 	color: var(--theme--form--field--input--foreground);
 	font: inherit;
 	font-variant-numeric: tabular-nums;
-	text-align: end;
+	text-align: start;
 	cursor: inherit;
 	pointer-events: none;
 	appearance: none;
@@ -267,7 +360,6 @@ onBeforeUnmount(() => box.value?.removeEventListener('wheel', onWheel));
 
 .cp-editing .cp-scrub-input {
 	pointer-events: auto;
-	text-align: start;
 	user-select: text;
 	-webkit-user-select: text;
 }
@@ -275,7 +367,6 @@ onBeforeUnmount(() => box.value?.removeEventListener('wheel', onWheel));
 @media (forced-colors: active) {
 	.cp-scrub-fill {
 		background-color: Highlight;
-		opacity: 0.4;
 		forced-color-adjust: none;
 	}
 }
