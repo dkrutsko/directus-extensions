@@ -3,6 +3,7 @@
 import { parseHex, toHex } from './color';
 import { isMode, type Mode } from './picker';
 import { DEFAULT_PLACEMENT, isPlacement, type Placement } from './place';
+import { RECENT_MOST } from './recent';
 import { DEFAULT_INPUT, isInput, type Input } from './scrub';
 
 /** A colour offered under the picker: what it is called, and the colour as the field would store it. */
@@ -20,14 +21,17 @@ export interface Options {
 	input: Input;
 	/** Where the dialog of the picker opens. */
 	placement: Placement;
+	/** How many of the colours which were picked last the picker offers. With 0 the field remembers none either. */
+	recent: number;
+	/** The colours offered under the picker: the default ones, where the field has them, and then its own. */
 	presets: Preset[];
 }
 
 /**
- * The presets a field starts with, as the default of the option: the colours the stock Color interface offers a
- * field without presets (app/src/interfaces/select-color/select-color.vue:41-81 in Directus 11.17.4). They are in
- * the list of the options form from the start, where each can be changed or removed. The names are the app's
- * translations (`colors.*`); the app and the interface put them into the user's language.
+ * The default colours, which a field offers before its own presets unless its option `defaults` is off: the ones
+ * the stock Color interface offers a field without presets (app/src/interfaces/select-color/select-color.vue:41-81
+ * in Directus 11.17.4). The names are the app's translations (`colors.*`), which the interface puts into the
+ * user's language.
  */
 export const DEFAULT_PRESETS: readonly Preset[] = Object.freeze([
 	{ name: '$t:colors.purple', color: '#6644FF' },
@@ -41,7 +45,7 @@ export const DEFAULT_PRESETS: readonly Preset[] = Object.freeze([
 	{ name: '$t:colors.white', color: '#FFFFFF' },
 ]);
 
-/** More presets than this are not shown: the options of a field are data, and a list of thousands would be drawn. */
+/** More presets of its own than this a field does not show: the options of a field are data, and a list of thousands would be drawn. */
 export const MOST_PRESETS = 60;
 
 const NAME_LENGTH = 80;
@@ -51,14 +55,22 @@ const NAME_LENGTH = 80;
  * of the stock Color interface, so a field keeps them when its interface changes. A preset which is no hex colour
  * is left out, and the opacity of one is dropped where the field takes none.
  *
- * Presets which were never set are the default ones, which is what the options form shows for such a field. Once
- * set they are taken as they are: an empty list offers nothing, and neither does `null`, which is what the form
- * stores when the last preset is removed (app/src/interfaces/list/list.vue:201-207). The stock interface offers
- * its colours for `null` as well, so there they cannot be removed.
+ * The colours a field offers (`presets` of the result) are the default ones and then its own. The default ones are
+ * there unless `defaults` is off, so a field without options offers what it does under the stock interface. One
+ * of them which the field has among its own presets is offered once, as the field's own, under the name it has
+ * there.
  */
-export function readOptions(raw: { opacity?: unknown; mode?: unknown; input?: unknown; placement?: unknown; presets?: unknown }): Options {
+export function readOptions(raw: {
+	opacity?: unknown;
+	mode?: unknown;
+	input?: unknown;
+	placement?: unknown;
+	recent?: unknown;
+	defaults?: unknown;
+	presets?: unknown;
+}): Options {
 	const opacity = raw.opacity === true;
-	const presets: Preset[] = raw.presets === undefined ? DEFAULT_PRESETS.map((preset) => ({ ...preset })) : [];
+	const presets: Preset[] = [];
 
 	if (Array.isArray(raw.presets)) {
 		for (const entry of raw.presets as unknown[]) {
@@ -76,11 +88,17 @@ export function readOptions(raw: { opacity?: unknown; mode?: unknown; input?: un
 		}
 	}
 
+	// On unless it was turned off: a field from before the option, or from the stock interface, has them.
+	const own = new Set(presets.map((preset) => preset.color));
+	const defaults = raw.defaults === false ? [] : DEFAULT_PRESETS.filter((preset) => !own.has(preset.color)).map((preset) => ({ ...preset }));
+
 	return {
 		opacity,
 		mode: isMode(raw.mode) ? raw.mode : 'hue',
 		input: isInput(raw.input) ? raw.input : DEFAULT_INPUT,
 		placement: isPlacement(raw.placement) ? raw.placement : DEFAULT_PLACEMENT,
-		presets,
+		// A whole number up to the most there is. Anything else, which the options form does not store, is none.
+		recent: typeof raw.recent === 'number' && Number.isFinite(raw.recent) ? Math.min(Math.max(Math.trunc(raw.recent), 0), RECENT_MOST) : 0,
+		presets: [...defaults, ...presets],
 	};
 }

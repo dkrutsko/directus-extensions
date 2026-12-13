@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PLACEMENT, GAP, isPlacement, MARGIN, place, PLACEMENTS, type Placement, type Rect } from '../src/place';
+import { DEFAULT_PLACEMENT, GAP, holePath, isPlacement, MARGIN, place, PLACEMENTS, type Placement, type Rect } from '../src/place';
 
 const viewport = { width: 1600, height: 900 };
 const box = { width: 400, height: 300 };
@@ -131,5 +131,35 @@ describe('place', () => {
 
 	it('gives whole pixels', () => {
 		expect(at({ x: 600.4, y: 420.6, width: 300.2, height: 60.3 }, 'bottom')).toEqual({ x: 600, y: Math.round(420.6 + 60.3 + GAP), side: 'bottom' });
+	});
+});
+
+describe('holePath', () => {
+	const view = { width: 800, height: 600 };
+
+	it('is the window, and inside it the field with round corners', () => {
+		expect(holePath(view, { x: 100, y: 50, width: 200, height: 40 }, 6)).toBe(
+			'M0 0H800V600H0Z' + 'M106 50H294A6 6 0 0 1 300 56V84A6 6 0 0 1 294 90H106A6 6 0 0 1 100 84V56A6 6 0 0 1 106 50Z',
+		);
+	});
+
+	it('has square corners without a radius', () => {
+		expect(holePath(view, { x: 100, y: 50, width: 200, height: 40 }, 0)).toBe('M0 0H800V600H0Z' + 'M100 50H300V90H100V50Z');
+		expect(holePath(view, { x: 100, y: 50, width: 200, height: 40 }, Number.NaN)).toBe('M0 0H800V600H0Z' + 'M100 50H300V90H100V50Z');
+	});
+
+	it('rounds no corner by more than half of the shorter side', () => {
+		expect(holePath(view, { x: 0, y: 0, width: 100, height: 20 }, 50)).toContain('A10 10 0 0 1');
+	});
+
+	it('is the whole window for a field without a size, or one which was not measured', () => {
+		expect(holePath(view, { x: 10, y: 10, width: 0, height: 40 }, 6)).toBe('M0 0H800V600H0Z');
+		expect(holePath(view, { x: Number.NaN, y: 10, width: 10, height: 40 }, 6)).toBe('M0 0H800V600H0Z');
+	});
+
+	it('writes no more than two decimals', () => {
+		expect(holePath({ width: 800.4, height: 600 }, { x: 10.123456, y: 20, width: 100, height: 40 }, 0)).toBe(
+			'M0 0H800.4V600H0Z' + 'M10.12 20H110.12V60H10.12V20Z',
+		);
 	});
 });

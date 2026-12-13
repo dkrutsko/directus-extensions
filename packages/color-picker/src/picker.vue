@@ -2,7 +2,9 @@
 // The picker itself: the plane and its slider, the new colour above the old one, the eyedropper, and the numbers
 // in two columns (red, green, blue and opacity; hue, saturation, brightness and the hex colour). The letter in
 // front of a number puts that component on the slider, and the plane then shows the other two of its family.
-// Under them is one row with the presets and, in the `actions` slot, the buttons of the dialog the picker is in.
+// Under all of that is one row with the presets, the colours which were picked last and, in the `actions` slot,
+// the buttons of the dialog the picker is in. One click on a swatch of that row picks its colour; two say that it
+// is the colour which is wanted (`select`), as the main button of the dialog does.
 //
 // Notes on the styles, which have no comments of their own (the build would ship them):
 // - The body of the picker is laid out from left to right in every language: the plane is a picture of the colour
@@ -21,13 +23,26 @@
 //   as the app draws the chosen one of a set of choices, in the primary colour.
 // - Four rows of numbers are as high as the plane, so the two end on one line: the gap between the rows is what
 //   the plane leaves of its height.
+// - The presets and the recent colours are one set of swatches with one place in the order of the Tab key: the
+//   arrow keys move among them, as in a toolbar. A thin line parts the two kinds. It stands in the gap between
+//   two swatches and takes no room of its own (its margins take back its width and one gap), so a swatch after
+//   it is in the same column as the ones of the line above, and it never begins a line.
+// - The captions of the new and the old colour are one line each and end in an ellipsis where a translation is
+//   longer than the box under them is wide.
 // - A swatch has no border, as the app's have none, but one whose colour is hard to tell from the card
 //   (`cp-faint`). The border is inside the size of the swatch, so it moves nothing.
+// - The box of the new and the old colour has its frame under its colours: an inset shadow, which the browser
+//   draws over the checks of the box and under what is in it. A solid colour covers the frame and a clear one
+//   shows it, as much as it shows the checks, so nothing moves and nothing appears at once while the opacity is
+//   dragged. A colour which is hard to tell from the card even when solid has the frame over it as well, on its
+//   own half of the box: the other half may hold a strong colour, which keeps its size.
 // - `forced-color-adjust: none` keeps the swatches in their colours under a contrast theme. The letter which is
 //   on has it too: without it the browser lays a plate in the colour of the page behind the letter, which hides
 //   it on the highlight.
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
-import { faintOn, parseHex, toCss, type Rgb } from './color';
+import { faintOn, isPlainColorText, parseHex, toCss, type Rgb } from './color';
+import { cssColor } from './css';
+import { useTexts } from './i18n';
 import type { Preset } from './options';
 import Plane from './plane.vue';
 import {
@@ -38,6 +53,7 @@ import {
 	isWholeHex,
 	LIMITS,
 	moved,
+	nextSwatch,
 	numbersOf,
 	picking,
 	positionOf,
@@ -57,6 +73,8 @@ const props = defineProps<{
 	old: Picked | null;
 	opacity: boolean;
 	presets: Preset[];
+	/** The colours which were picked last, as hex colours. */
+	recent: string[];
 	/** The component the slider starts on. */
 	startMode: Mode;
 	/** The colour of the card the picker is on, or `null` when it is not known. */
@@ -70,13 +88,16 @@ const emit = defineEmits<{
 	'update:old': [picked: Picked];
 	/** The component which was put on the slider, so the next opening can start there. */
 	mode: [mode: Mode];
+	/** The colour which is picked is the one which is wanted. */
+	select: [];
 }>();
+
+const text = useTexts();
 
 interface Row {
 	field: Field;
-	/** The letter on the button in front of the number. */
+	/** The letter on the button in front of the number. It is the same in every language, as RGB and HSB are. */
 	letter: string;
-	name: string;
 	suffix: string;
 	sensitivity: number;
 	/** The mode which the button turns on. Opacity has none: its button makes the colour solid. */
@@ -84,17 +105,17 @@ interface Row {
 }
 
 const RGB: Row[] = [
-	{ field: 'red', letter: 'R', name: 'Red', suffix: '', sensitivity: 0.3, mode: 'red' },
-	{ field: 'green', letter: 'G', name: 'Green', suffix: '', sensitivity: 0.3, mode: 'green' },
-	{ field: 'blue', letter: 'B', name: 'Blue', suffix: '', sensitivity: 0.3, mode: 'blue' },
+	{ field: 'red', letter: 'R', suffix: '', sensitivity: 0.3, mode: 'red' },
+	{ field: 'green', letter: 'G', suffix: '', sensitivity: 0.3, mode: 'green' },
+	{ field: 'blue', letter: 'B', suffix: '', sensitivity: 0.3, mode: 'blue' },
 ];
 
-const ALPHA: Row = { field: 'alpha', letter: 'A', name: 'Opacity', suffix: '%', sensitivity: 0.1, mode: null };
+const ALPHA: Row = { field: 'alpha', letter: 'A', suffix: '%', sensitivity: 0.1, mode: null };
 
 const HSB: Row[] = [
-	{ field: 'hue', letter: 'H', name: 'Hue', suffix: '°', sensitivity: 0.4, mode: 'hue' },
-	{ field: 'saturation', letter: 'S', name: 'Saturation', suffix: '%', sensitivity: 0.1, mode: 'saturation' },
-	{ field: 'brightness', letter: 'B', name: 'Brightness', suffix: '%', sensitivity: 0.1, mode: 'brightness' },
+	{ field: 'hue', letter: 'H', suffix: '°', sensitivity: 0.4, mode: 'hue' },
+	{ field: 'saturation', letter: 'S', suffix: '%', sensitivity: 0.1, mode: 'saturation' },
+	{ field: 'brightness', letter: 'B', suffix: '%', sensitivity: 0.1, mode: 'brightness' },
 ];
 
 // What the plane shows in each mode, from left to right and from bottom to top.
@@ -107,15 +128,8 @@ const AXES: Record<Mode, { x: Field; y: Field; z: Field }> = {
 	blue: { x: 'red', y: 'green', z: 'blue' },
 };
 
-const NAMES: Record<Field, string> = {
-	red: 'Red',
-	green: 'Green',
-	blue: 'Blue',
-	alpha: 'Opacity',
-	hue: 'Hue',
-	saturation: 'Saturation',
-	brightness: 'Brightness',
-};
+/** What a component is called, in the user's language. */
+const nameOf = (field: Field) => text(field === 'alpha' ? 'opacity' : field);
 
 const SUFFIXES: Record<Field, string> = { red: '', green: '', blue: '', alpha: '%', hue: '°', saturation: '%', brightness: '%' };
 
@@ -129,8 +143,8 @@ const axes = computed(() => AXES[mode.value]);
 /** One press of an arrow key is one whole number of the component on that axis. */
 const steps = computed<Position>(() => ({ x: 1 / LIMITS[axes.value.x], y: 1 / LIMITS[axes.value.y], z: 1 / LIMITS[axes.value.z] }));
 
-const say = (field: Field) => `${NAMES[field]} ${numbers.value[field]}${SUFFIXES[field]}`;
-const planeLabel = computed(() => `${NAMES[axes.value.x]} and ${NAMES[axes.value.y].toLowerCase()}`);
+const say = (field: Field) => `${nameOf(field)} ${numbers.value[field]}${SUFFIXES[field]}`;
+const planeLabel = computed(() => text(`plane_${mode.value}`));
 const planeText = computed(() => `${say(axes.value.x)}, ${say(axes.value.y)}`);
 
 function set(picked: Picked) {
@@ -156,10 +170,37 @@ function onLetter(row: Row) {
 const solid = (picked: Picked | null) => (picked ? toCss(bytesOf(picked)) : undefined);
 const clear = (picked: Picked | null) => (picked ? toCss(bytesOf(picked), picked.a) : undefined);
 
+/** Whether a colour needs a frame even when solid: there is none, or it is hard to tell from the card. */
+const pale = (picked: Picked | null) => !picked || !props.ground || faintOn({ ...bytesOf(picked), a: 1 }, props.ground);
+
 /** Whether a swatch needs its border: it has no colour, or one which is hard to tell from the card. */
 const faint = (picked: Picked | null) => !picked || !props.ground || faintOn({ ...bytesOf(picked), a: props.opacity ? picked.a : 1 }, props.ground);
 
 const swatches = computed(() => props.presets.map((preset) => ({ ...preset, picked: fromHex(preset.color, props.opacity) })));
+const recents = computed(() => props.recent.map((color) => ({ color, picked: fromHex(color, props.opacity) })));
+
+// The presets and the recent colours are one set for the keyboard: one of them takes the focus from the Tab key,
+// and the arrow keys move it.
+const dots = ref<HTMLElement | null>(null);
+const dotAt = ref(0);
+const dotCount = computed(() => swatches.value.length + recents.value.length);
+const dotNow = computed(() => Math.min(dotAt.value, Math.max(0, dotCount.value - 1)));
+
+function onDotKey(event: KeyboardEvent) {
+	const row = dots.value;
+	if (!row || event.altKey || event.ctrlKey || event.metaKey) return;
+
+	const list = [...row.querySelectorAll<HTMLElement>('.cp-dot')];
+	const places = list.map((dot) => ({ x: dot.offsetLeft, y: dot.offsetTop }));
+	const to = nextSwatch(places, list.indexOf(event.target as HTMLElement), event.key, getComputedStyle(row).direction === 'rtl');
+	if (to === null) return;
+
+	event.preventDefault();
+	event.stopPropagation();
+
+	dotAt.value = to;
+	list[to]?.focus();
+}
 
 /** The presets stand beside the buttons while there is room for this many of them in a line, or for all of fewer. */
 const BESIDE = 9;
@@ -197,6 +238,31 @@ function onHexInput(event: Event) {
 
 	const picked = fromHex(digits, props.opacity, props.modelValue);
 	if (picked) set(picked);
+}
+
+/**
+ * A colour which is pasted is taken in any form the browser reads: a hex colour with its `#`, `rgb(…)`, `hsl(…)`,
+ * a name. Hex digits which are not yet a colour are pasted as they are, to be typed on; anything else is not
+ * pasted at all, since the box would keep the letters of it which happen to be hex digits.
+ */
+async function onHexPaste(event: ClipboardEvent) {
+	const element = event.target as HTMLInputElement;
+	const text = event.clipboardData?.getData('text/plain').trim() ?? '';
+	const color = parseHex(text) ?? (isPlainColorText(text) ? cssColor(text, element.parentElement) : null);
+
+	if (!color) {
+		if (!/^#?[0-9a-f]*$/i.test(text)) event.preventDefault();
+		return;
+	}
+
+	event.preventDefault();
+
+	const picked = picking(color, props.opacity, props.modelValue);
+	set(picked);
+
+	hexText.value = hexOf(picked, props.opacity).slice(1);
+	await nextTick();
+	if (document.activeElement === element) element.select();
 }
 
 function onHexBlur() {
@@ -271,9 +337,15 @@ async function sample() {
 	}
 }
 
-function usePreset(preset: Preset) {
-	const picked = fromHex(preset.color, props.opacity, props.modelValue);
+function useColor(color: string) {
+	const picked = fromHex(color, props.opacity, props.modelValue);
 	if (picked) set(picked);
+}
+
+/** Two clicks on a swatch: the first has picked its colour, and the second says that it is the one. */
+function choose(color: string) {
+	useColor(color);
+	emit('select');
 }
 </script>
 
@@ -282,27 +354,28 @@ function usePreset(preset: Preset) {
 		<div class="cp-body" dir="ltr">
 			<div class="cp-main">
 				<Plane :mode="mode" :position="position" :steps="steps" :label="planeLabel" :value-text="planeText" @move="onMove" />
-				<Plane slider :mode="mode" :position="position" :steps="steps" :label="NAMES[axes.z]" :value-text="say(axes.z)" @move="onMove" />
+				<Plane slider :mode="mode" :position="position" :steps="steps" :label="nameOf(axes.z)" :value-text="say(axes.z)" @move="onMove" />
 
 				<div class="cp-side">
-					<span class="cp-caption">New</span>
-					<div class="cp-compare" :class="{ 'cp-faint': faint(modelValue) || faint(old) }">
+					<span class="cp-caption">{{ text('new') }}</span>
+					<div class="cp-compare">
 						<button
-							v-tooltip="'Compare with this color'"
+							v-tooltip="text('compare')"
 							type="button"
 							class="cp-swatch cp-new"
-							aria-label="New color: compare with this color"
+							:class="{ 'cp-faint': pale(modelValue) }"
+							:aria-label="text('new_label')"
 							@click="keepNew"
 						>
 							<span class="cp-solid" :style="{ backgroundColor: solid(modelValue) }"></span>
 							<span v-if="opacity" class="cp-clear"><span :style="{ backgroundColor: clear(modelValue) }"></span></span>
 						</button>
 						<button
-							v-tooltip="old ? 'Back to this color' : null"
+							v-tooltip="old ? text('back') : null"
 							type="button"
 							class="cp-swatch cp-old"
-							:class="{ 'cp-none': !old }"
-							:aria-label="old ? 'Old color: back to this color' : 'Old color: none'"
+							:class="{ 'cp-none': !old, 'cp-faint': pale(old) }"
+							:aria-label="old ? text('old_label') : text('old_none')"
 							:disabled="!old"
 							@click="backToOld"
 						>
@@ -310,15 +383,15 @@ function usePreset(preset: Preset) {
 							<span v-if="opacity" class="cp-clear"><span :style="{ backgroundColor: clear(old) }"></span></span>
 						</button>
 					</div>
-					<span class="cp-caption">Old</span>
+					<span class="cp-caption">{{ text('old') }}</span>
 
 					<button
 						v-if="canSample"
-						v-tooltip="'Pick a color from the screen'"
+						v-tooltip="text('sample')"
 						type="button"
 						class="cp-button cp-sample"
 						:class="{ 'cp-on': sampling }"
-						aria-label="Pick a color from the screen"
+						:aria-label="text('sample')"
 						@click="sample"
 					>
 						<v-icon name="colorize" />
@@ -330,11 +403,11 @@ function usePreset(preset: Preset) {
 				<div v-for="(rows, index) in columns" :key="index" class="cp-column">
 					<div v-for="row in rows" :key="row.field" class="cp-row">
 						<button
-							v-tooltip="row.mode ? `${row.name} on the slider` : 'Make the color solid'"
+							v-tooltip="row.mode ? text('on_slider', { name: nameOf(row.field) }) : text('solid')"
 							type="button"
 							class="cp-button cp-letter"
 							:class="{ 'cp-on': row.mode === mode }"
-							:aria-label="row.mode ? `${row.name} on the slider` : 'Make the color solid'"
+							:aria-label="row.mode ? text('on_slider', { name: nameOf(row.field) }) : text('solid')"
 							:aria-pressed="row.mode ? row.mode === mode : undefined"
 							:data-field="row.field"
 							@click="onLetter(row)"
@@ -344,7 +417,7 @@ function usePreset(preset: Preset) {
 						<Scrub
 							:model-value="numbers[row.field]"
 							:max="LIMITS[row.field]"
-							:label="row.name"
+							:label="nameOf(row.field)"
 							:suffix="row.suffix"
 							:sensitivity="row.sensitivity"
 							:input="input"
@@ -355,11 +428,11 @@ function usePreset(preset: Preset) {
 
 					<div v-if="index === 1" class="cp-row">
 						<button
-							v-tooltip="copied ? 'Copied' : 'Copy the hex color'"
+							v-tooltip="copied ? text('copied') : text('copy')"
 							type="button"
 							class="cp-button cp-letter cp-copy"
 							:class="{ 'cp-done': copied }"
-							aria-label="Copy the hex color"
+							:aria-label="text('copy')"
 							data-field="hex"
 							@click="copyHex"
 						>
@@ -371,11 +444,12 @@ function usePreset(preset: Preset) {
 							autocomplete="off"
 							autocapitalize="characters"
 							spellcheck="false"
-							aria-label="Hex color"
+							:aria-label="text('hex')"
 							:maxlength="opacity ? 8 : 6"
 							:value="hexShown"
 							@focus="onHexFocus"
 							@input="onHexInput"
+							@paste="onHexPaste"
 							@blur="onHexBlur"
 							@keydown="onHexKeydown"
 						/>
@@ -384,20 +458,50 @@ function usePreset(preset: Preset) {
 			</div>
 		</div>
 
-		<div class="cp-foot" :class="{ 'cp-ruled': presets.length > 0 }">
-			<div v-if="presets.length" class="cp-presets" role="group" aria-label="Presets" :style="{ '--cp-count': Math.min(presets.length, BESIDE) }">
+		<div class="cp-foot" :class="{ 'cp-ruled': dotCount > 0 }">
+			<div
+				v-if="dotCount > 0"
+				ref="dots"
+				class="cp-presets"
+				role="toolbar"
+				:aria-label="recents.length ? text('presets_recent') : text('presets')"
+				:style="{ '--cp-count': Math.min(dotCount, BESIDE) }"
+				@keydown="onDotKey"
+			>
 				<button
 					v-for="(preset, index) in swatches"
 					:key="index"
 					v-tooltip="preset.name"
 					type="button"
-					class="cp-preset"
+					class="cp-dot cp-preset"
 					:class="{ 'cp-faint': faint(preset.picked) }"
 					:aria-label="preset.name"
 					:data-color="preset.color"
-					@click="usePreset(preset)"
+					:tabindex="index === dotNow ? 0 : -1"
+					@focus="dotAt = index"
+					@click="useColor(preset.color)"
+					@dblclick="choose(preset.color)"
 				>
 					<span :style="{ backgroundColor: clear(preset.picked) }"></span>
+				</button>
+
+				<span v-if="swatches.length && recents.length" class="cp-rule" role="separator" aria-orientation="vertical"></span>
+
+				<button
+					v-for="(entry, index) in recents"
+					:key="entry.color"
+					v-tooltip="text('recent', { color: entry.color })"
+					type="button"
+					class="cp-dot cp-recent"
+					:class="{ 'cp-faint': faint(entry.picked) }"
+					:aria-label="text('recent_label', { color: entry.color })"
+					:data-color="entry.color"
+					:tabindex="swatches.length + index === dotNow ? 0 : -1"
+					@focus="dotAt = swatches.length + index"
+					@click="useColor(entry.color)"
+					@dblclick="choose(entry.color)"
+				>
+					<span :style="{ backgroundColor: clear(entry.picked) }"></span>
 				</button>
 			</div>
 
@@ -461,28 +565,29 @@ function usePreset(preset: Preset) {
 }
 
 .cp-caption {
+	max-inline-size: 100%;
+	overflow: hidden;
 	color: var(--theme--foreground-subdued);
 	font-size: 12px;
 	line-height: 20px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .cp-compare {
 	display: flex;
 	flex-direction: column;
 	align-self: stretch;
-	box-sizing: border-box;
 	block-size: 96px;
 	overflow: hidden;
 	border-radius: var(--theme--border-radius);
 	background: var(--cp-check);
+	box-shadow: inset 0 0 0 var(--theme--border-width) var(--theme--form--field--input--border-color);
 	forced-color-adjust: none;
 }
 
-.cp-faint {
-	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
-}
-
 .cp-swatch {
+	position: relative;
 	display: flex;
 	flex: 1 1 0;
 	margin: 0;
@@ -496,8 +601,27 @@ function usePreset(preset: Preset) {
 	cursor: default;
 }
 
+.cp-swatch.cp-faint::after {
+	position: absolute;
+	inset: 0;
+	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
+	content: '';
+	pointer-events: none;
+}
+
+.cp-new.cp-faint::after {
+	border-block-end: 0;
+	border-start-start-radius: var(--theme--border-radius);
+	border-start-end-radius: var(--theme--border-radius);
+}
+
+.cp-old.cp-faint::after {
+	border-block-start: 0;
+	border-end-start-radius: var(--theme--border-radius);
+	border-end-end-radius: var(--theme--border-radius);
+}
+
 .cp-swatch:focus-visible {
-	position: relative;
 	outline: 2px solid var(--theme--primary);
 	outline-offset: -2px;
 }
@@ -645,6 +769,15 @@ function usePreset(preset: Preset) {
 	min-inline-size: 0;
 }
 
+.cp-rule {
+	flex: none;
+	inline-size: var(--theme--border-width);
+	block-size: 20px;
+	margin-inline: calc((-8px - var(--theme--border-width)) / 2);
+	border-radius: var(--theme--border-width);
+	background-color: var(--theme--border-color);
+}
+
 .cp-actions {
 	display: flex;
 	flex: none;
@@ -673,7 +806,7 @@ function usePreset(preset: Preset) {
 	}
 }
 
-.cp-preset {
+.cp-dot {
 	box-sizing: border-box;
 	flex: none;
 	inline-size: 20px;
@@ -689,20 +822,20 @@ function usePreset(preset: Preset) {
 	transition: transform 125ms ease-out;
 }
 
-.cp-preset.cp-faint {
+.cp-dot.cp-faint {
 	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
 }
 
-.cp-preset > span {
+.cp-dot > span {
 	display: block;
 	block-size: 100%;
 }
 
-.cp-preset:hover {
+.cp-dot:hover {
 	transform: scale(1.2);
 }
 
-.cp-preset:focus-visible {
+.cp-dot:focus-visible {
 	outline: 2px solid var(--theme--primary);
 	outline-offset: 2px;
 }
@@ -717,7 +850,7 @@ function usePreset(preset: Preset) {
 
 	.cp-swatch:focus-visible,
 	.cp-button:focus-visible,
-	.cp-preset:focus-visible {
+	.cp-dot:focus-visible {
 		outline-color: Highlight;
 	}
 }

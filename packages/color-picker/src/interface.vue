@@ -27,12 +27,14 @@
 //   and as near the edge, so the two look alike in one form. It has a border only where it has no colour or one
 //   which is hard to tell from the box (`cp-faint`).
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { faintOn, parseHex, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
-import { useAppText } from './i18n';
+import { faintOn, isPlainColorText, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
+import { cssColor } from './css';
+import { useAppText, useTexts } from './i18n';
 import { readOptions } from './options';
-import { place, type Placed } from './place';
+import { HALO, holePath, place, type Placed } from './place';
 import { BLACK, fromHex, hexOf, picking, type Mode, type Picked } from './picker';
 import Picker from './picker.vue';
+import { loadRecent, recentFor, saveRecent, type Store } from './recent';
 
 defineOptions({ inheritAttrs: false });
 
@@ -44,9 +46,11 @@ const props = withDefaults(
 		loading?: boolean;
 		opacity?: boolean;
 		presets?: unknown;
+		defaults?: unknown;
 		mode?: unknown;
 		input?: unknown;
 		placement?: unknown;
+		recent?: unknown;
 	}>(),
 	{ disabled: false, nonEditable: false, loading: false, opacity: false },
 );
@@ -54,12 +58,21 @@ const props = withDefaults(
 const emit = defineEmits<{ input: [value: string | null] }>();
 
 const appText = useAppText();
+const text = useTexts();
 
 const root = ref<HTMLElement | null>(null);
 const card = ref<HTMLElement | null>(null);
 
 const settings = computed(() =>
-	readOptions({ opacity: props.opacity, presets: props.presets, mode: props.mode, input: props.input, placement: props.placement }),
+	readOptions({
+		opacity: props.opacity,
+		presets: props.presets,
+		defaults: props.defaults,
+		mode: props.mode,
+		input: props.input,
+		placement: props.placement,
+		recent: props.recent,
+	}),
 );
 const inert = computed(() => props.disabled || props.nonEditable || props.loading);
 
@@ -68,28 +81,8 @@ const presets = computed(() =>
 	settings.value.presets.map((preset) => (preset.name.startsWith('$t:') ? { ...preset, name: appText(preset.name.slice(3), preset.name.slice(3)) } : preset)),
 );
 
-/**
- * The colour of a stored value. A hex colour is read as it is. Anything else is put to the browser, which knows
- * the names and functions of CSS and what a variable of the theme stands for where the field is.
- */
-function colorOf(value: unknown): Rgba | null {
-	const hex = parseHex(value);
-	if (hex) return hex;
-
-	const host = root.value;
-	if (typeof value !== 'string' || value.trim() === '' || value.length > 200 || !host) return null;
-
-	const probe = document.createElement('span');
-	probe.style.color = value;
-	if (probe.style.color === '') return null;
-
-	probe.hidden = true;
-	host.appendChild(probe);
-	const computed = getComputedStyle(probe).color;
-	probe.remove();
-
-	return parseRgbFunction(computed);
-}
+/** The colour of a text as the browser reads it where the field is: a stored value, or what is typed. */
+const colorOf = (value: unknown): Rgba | null => cssColor(value, root.value);
 
 const current = computed(() => colorOf(props.value));
 const swatch = computed(() => (current.value ? toCss(current.value, current.value.a) : undefined));
@@ -118,8 +111,28 @@ function onType(text: string | null) {
 	const picked = fromHex(typing.value, settings.value.opacity);
 	const digits = typing.value.trim().replace(/^#/, '').length;
 
-	if (picked && (settings.value.opacity || digits === 3 || digits === 6)) store(hexOf(picked, settings.value.opacity));
+	if (picked) {
+		if (settings.value.opacity || digits === 3 || digits === 6) store(hexOf(picked, settings.value.opacity));
+		return;
+	}
+
+	// And a colour in another form of CSS, `rgb(…)`, `hsl(…)` or a name, once the browser reads it as one. It is
+	// stored as the hex colour it comes to. A variable is no such form: it stays what it is.
+	const color = isPlainColorText(typing.value) ? colorOf(typing.value) : null;
+	if (color) store(hexOf(picking(color, settings.value.opacity), settings.value.opacity));
 }
+
+/** The storage of the browser, which a browser may keep from a page. */
+function storage(): Store | null {
+	try {
+		return window.localStorage;
+	} catch {
+		return null;
+	}
+}
+
+/** The colours which were picked last, as the picker of this field offers them. */
+const recent = ref<string[]>([]);
 
 // The dialog and the colour which is picked in it.
 const active = ref(false);
@@ -154,6 +167,16 @@ function settle() {
 
 	const now = spot.value;
 	if (next?.x !== now?.x || next?.y !== now?.y || next?.side !== now?.side) spot.value = next;
+
+	// Beside its field the picker leaves the field as clear as it was: the dimming of the dialog gets a hole there.
+	// The dimming is the app's, the one part of its dialog which is reached into; without it nothing happens.
+	const dim = [...frame.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.classList.contains('v-overlay'));
+	if (!dim) return;
+
+	const corner = parseFloat(getComputedStyle(host.querySelector('.cp-open') ?? host).borderTopLeftRadius) || 0;
+	const hole = { x: x - HALO, y: y - HALO, width: width + 2 * HALO, height: height + 2 * HALO };
+
+	dim.style.clipPath = next ? `path(evenodd, "${holePath({ width: frame.clientWidth, height: frame.clientHeight }, hole, corner + HALO)}")` : '';
 }
 
 let sizes: ResizeObserver | null = null;
@@ -190,6 +213,15 @@ async function open() {
 	draft.value = color ? picking(color, settings.value.opacity) : { ...BLACK };
 	old.value = color ? draft.value : null;
 	typing.value = null;
+	recent.value =
+		settings.value.recent > 0
+			? recentFor(
+					loadRecent(storage()),
+					settings.value.presets.map((preset) => preset.color),
+					settings.value.opacity,
+					settings.value.recent,
+				)
+			: [];
 	active.value = true;
 
 	// The dialog takes no focus of its own; the plane is where the arrow keys do the most.
@@ -214,8 +246,11 @@ function cancel() {
 function select() {
 	if (!active.value) return;
 
+	const picked = hexOf(draft.value, settings.value.opacity);
+
 	active.value = false;
-	store(hexOf(draft.value, settings.value.opacity));
+	store(picked);
+	if (settings.value.recent > 0) saveRecent(storage(), picked);
 }
 
 function clear() {
@@ -233,7 +268,7 @@ function clear() {
 			:model-value="shown"
 			:disabled="disabled"
 			:non-editable="nonEditable"
-			:placeholder="appText('interfaces.select-color.placeholder', 'Choose a color...')"
+			:placeholder="text('placeholder')"
 			autocomplete="off"
 			spellcheck="false"
 			maxlength="200"
@@ -245,7 +280,7 @@ function clear() {
 					type="button"
 					class="cp-open"
 					:class="{ 'cp-faint': faint }"
-					aria-label="Open the color picker"
+					:aria-label="text('open')"
 					aria-haspopup="dialog"
 					:disabled="inert"
 					@click="open"
@@ -256,7 +291,7 @@ function clear() {
 
 			<template #append>
 				<div class="cp-icons">
-					<v-icon v-if="value !== null && !inert" v-tooltip="appText('clear_value', 'Clear value')" name="close" clickable class="cp-clear-value" @click="clear" />
+					<v-icon v-if="value !== null && !inert" v-tooltip="text('clear')" name="close" clickable class="cp-clear-value" @click="clear" />
 					<v-icon v-else name="palette" :clickable="!inert" class="cp-palette" @click="open" />
 				</div>
 			</template>
@@ -265,15 +300,8 @@ function clear() {
 		<v-dialog :model-value="active" persistent @esc="cancel" @apply="select">
 			<v-card class="cp-card" :class="{ 'cp-placed': spot }" :style="spotStyle" :data-side="spot?.side ?? 'center'">
 				<v-card-title class="cp-title">
-					<span>Pick a color</span>
-					<v-icon
-						v-tooltip="appText('cancel', 'Cancel')"
-						name="close"
-						clickable
-						class="cp-close"
-						:aria-label="appText('cancel', 'Cancel')"
-						@click="cancel"
-					/>
+					<span>{{ text('title') }}</span>
+					<v-icon v-tooltip="text('cancel')" name="close" clickable class="cp-close" :aria-label="text('cancel')" @click="cancel" />
 				</v-card-title>
 				<v-card-text class="cp-text">
 					<div ref="card">
@@ -282,14 +310,16 @@ function clear() {
 							v-model:old="old"
 							:opacity="settings.opacity"
 							:presets="presets"
+							:recent="recent"
 							:start-mode="lastMode ?? settings.mode"
 							:ground="ground"
 							:input="settings.input"
 							@mode="lastMode = $event"
+							@select="select"
 						>
 							<template #actions>
-								<v-button secondary class="cp-cancel" @click="cancel">{{ appText('cancel', 'Cancel') }}</v-button>
-								<v-button class="cp-select" @click="select">Select</v-button>
+								<v-button secondary class="cp-cancel" @click="cancel">{{ text('cancel') }}</v-button>
+								<v-button class="cp-select" @click="select">{{ text('select') }}</v-button>
 							</template>
 						</Picker>
 					</div>

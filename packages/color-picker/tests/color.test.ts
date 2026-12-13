@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, clamp, faintOn, hsvToRgb, lightness, over, parseHex, parseRgbFunction, rgbToHsv, toCss, toHex } from '../src/color';
+import { bytes, clamp, faintOn, hsvToRgb, isPlainColorText, lightness, over, parseHex, parseRgbFunction, rgbToHsv, toCss, toHex } from '../src/color';
 
 describe('hsvToRgb', () => {
 	it('gives the six corners of the hue circle', () => {
@@ -205,5 +205,24 @@ describe('toCss', () => {
 	it('lets nothing but numbers into the text', () => {
 		expect(toCss({ r: Number.NaN, g: 1, b: 2 })).toMatch(/^rgb\((?:NaN|\d+), 1, 2\)$/);
 		expect(toCss({ r: 1, g: 2, b: 3 }, 0.5)).toMatch(/^rgba\(\d+, \d+, \d+, [\d.]+\)$/);
+	});
+});
+
+describe('isPlainColorText', () => {
+	it('takes what CSS reads as a colour by itself', () => {
+		for (const text of ['red', 'RebeccaPurple', 'rgb(31, 111, 235)', 'rgb(31 111 235 / 50%)', 'hsl(216 84% 52%)', 'hwb(216 12% 8%)', ' transparent ', '#1F6FEB']) {
+			expect(isPlainColorText(text), text).toBe(true);
+		}
+	});
+
+	it('does not take what depends on where it is used', () => {
+		for (const text of ['var(--theme--primary)', 'VAR( --x )', 'currentColor', 'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'env(x)', 'attr(color)', 'rgb(calc(1 + 2) 0 0)']) {
+			expect(isPlainColorText(text), text).toBe(false);
+		}
+	});
+
+	it('does not take what is more than a value, nothing, or something very long', () => {
+		for (const text of ['red; background: url(x)', 'red !important', 'url(x)', 'red}', '<b>', '', '   ', 'a'.repeat(201)]) expect(isPlainColorText(text), text).toBe(false);
+		for (const value of [null, undefined, 12, {}, ['red']]) expect(isPlainColorText(value)).toBe(false);
 	});
 });

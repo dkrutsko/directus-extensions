@@ -22,18 +22,27 @@ const VALUES = {
 	by_lock: '#336699',
 	by_place: '#336699',
 	bare: '#336699',
-	emptied: '#336699',
+	switched: '#336699',
 	crowd: '#336699',
 	at_top: '#336699',
 	at_bottom: '#336699',
 	at_start: '#336699',
 	at_end: '#336699',
 	middle: '#336699',
+	recall: '#1F6FEB',
+	recall_clear: '#BC4C0099',
+	recall_bare: '#336699',
+	recall_edge: '#336699',
+	recall_all: '#336699',
 	locked: '#57606A',
 	themed: 'var(--theme--primary)',
 	empty: null,
 	stock: '#2DA44E80',
 };
+
+/** Presets which differ in their red. */
+const shades = (count: number) =>
+	Array.from({ length: count }, (_, index) => ({ name: `Shade ${index + 1}`, color: `#${(index * 12).toString(16).padStart(2, '0')}6699` }));
 
 const field = (name: string, meta: object = {}) => ({ field: name, type: 'string', schema: {}, meta: { interface: 'color-picker', ...meta } });
 
@@ -55,33 +64,34 @@ test.beforeAll(async ({ api }) => {
 				meta: { hidden: true },
 			},
 			field('plain'),
-			field('clear', { options: { opacity: true, presets: PRESETS } }),
+			field('clear', { options: { opacity: true, defaults: false, presets: PRESETS } }),
 			field('by_red', { options: { mode: 'red' } }),
 			field('by_lock', { options: { input: 'relative' } }),
 			field('by_place', { options: { input: 'position' } }),
-			// An empty list is no preset at all; a field whose presets were never set has the default ones.
-			field('bare', { options: { presets: [] } }),
-			// Its presets are removed in the options form by a test.
-			field('emptied'),
+			// Without the default colours, which a field has unless it turns them off, and with no presets of its own.
+			field('bare', { options: { defaults: false } }),
+			// Its default colours are turned off in the options form by a test.
+			field('switched'),
 			// More presets than one line beside the buttons holds.
-			field('crowd', {
-				options: {
-					presets: Array.from({ length: 20 }, (_, index) => ({
-						name: `Shade ${index + 1}`,
-						color: `#${(index * 12).toString(16).padStart(2, '0')}6699`,
-					})),
-				},
-			}),
+			field('crowd', { options: { defaults: false, presets: shades(20) } }),
 			// Where the picker opens. The two beside the field are half as wide as the form, so there is room beside them.
 			field('at_top', { options: { placement: 'top' } }),
 			field('at_bottom', { options: { placement: 'bottom' } }),
 			field('at_start', { width: 'half', options: { placement: 'start' } }),
 			field('at_end', { width: 'half', options: { placement: 'end' } }),
 			field('middle', { options: { placement: 'center' } }),
+			// The colours which were picked last, four of them: after the default colours, with an opacity, and alone.
+			field('recall', { options: { recent: 4 } }),
+			field('recall_clear', { options: { opacity: true, recent: 4, defaults: false, presets: PRESETS } }),
+			field('recall_bare', { options: { recent: 4, defaults: false } }),
+			// After presets which fill a line, and as many as there are after presets which end in the middle of one.
+			field('recall_edge', { options: { recent: 4, defaults: false, presets: shades(14) } }),
+			field('recall_all', { options: { recent: 28, defaults: false, presets: shades(18) } }),
 			field('locked', { readonly: true }),
 			field('themed'),
 			field('empty'),
-			// A field as the stock Color interface leaves it: its options are ours too.
+			// A field as the stock Color interface leaves it: its options are ours too, and it has no option for the
+			// default colours.
 			{ field: 'stock', type: 'string', schema: {}, meta: { interface: 'select-color', options: { opacity: true, presets: PRESETS } } },
 		],
 	});
@@ -439,7 +449,7 @@ test('a field with an opacity has a fourth number, and stores eight digits for a
 	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).clear).toBe('#112233');
 });
 
-test('a field whose presets were never set offers the ones of the stock Color interface, and an empty list none', async ({ page }) => {
+test('a field offers the colors of the stock Color interface unless it turns them off', async ({ page }) => {
 	await openItem(page, COLLECTION, still);
 	await open(page, 'plain');
 
@@ -536,9 +546,25 @@ test('the picker opens beside its field where the option says, on another side w
 	const side = () => card(page).getAttribute('data-side');
 	const near = (one: number, other: number) => expect(Math.abs(one - other)).toBeLessThanOrEqual(1);
 
-	/** Scrolls a field to the top, the middle or the bottom of the form, and opens its picker. */
+	/**
+	 * Scrolls a field to the top, the middle or the bottom of the form, and opens its picker. The app lays the form
+	 * out again after the window changed its size, which can undo a scroll, so the field is scrolled to its place
+	 * until it stays there.
+	 */
 	const openAt = async (name: string, block: 'start' | 'center' | 'end') => {
-		await fieldOf(page, name).evaluate((element, where) => element.scrollIntoView({ block: where }), block);
+		let last = Number.NaN;
+
+		await expect
+			.poll(async () => {
+				await fieldOf(page, name).evaluate((element, where) => element.scrollIntoView({ block: where }), block);
+
+				const { y } = await rectOf(anchor(name));
+				const stays = y === last;
+				last = y;
+				return stays;
+			})
+			.toBe(true);
+
 		await open(page, name);
 		return { field: await rectOf(anchor(name)), box: await rectOf(card(page)) };
 	};
@@ -559,12 +585,21 @@ test('the picker opens beside its field where the option says, on another side w
 	near(box.x, at.x);
 	near(box.width, at.width);
 
+	// Beside its field the picker leaves the field clear: the dimming of the dialog has a hole there.
+	const dimming = () => page.evaluate(() => document.querySelector<HTMLElement>('#dialog-outlet .v-overlay')?.style.clipPath ?? 'no dimming');
+	const dimmed = (x: number, y: number) => page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.closest('.v-overlay') !== null, [x, y]);
+
+	expect(await dimming()).toMatch(/^path\(evenodd, "M ?0 0/);
+	expect(await dimmed(at.x + at.width / 2, at.y + at.height / 2)).toBe(false);
+	expect(await dimmed(at.x + at.width / 2, at.y - 30)).toBe(true);
+
 	// The window gets too low for the picker above or below the field, or beside it: the middle. And back.
 	await page.setViewportSize({ width: 1440, height: 430 });
 	await expect(card(page)).toHaveAttribute('data-side', 'center');
 	box = await rectOf(card(page));
 	near(box.x + box.width / 2, 1440 / 2);
 	near(box.y + box.height / 2, 430 / 2);
+	expect(await dimming()).toBe('');
 
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await expect(card(page)).toHaveAttribute('data-side', 'bottom');
@@ -649,6 +684,291 @@ test('the picker opens beside its field where the option says, on another side w
 	await card(page).locator('.cp-preset').first().click();
 	await card(page).locator('.cp-select').click();
 	await expect(boxOf(page, 'middle')).toHaveValue('#6644FF');
+});
+
+test('the presets are one stop of the Tab key, and the arrow keys move among them', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'crowd');
+
+	// Twenty presets: fourteen in the first line and six in the second.
+	const dots = card(page).locator('.cp-dot');
+	const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim());
+
+	await expect(card(page).locator('.cp-presets')).toHaveAttribute('role', 'toolbar');
+	await expect(dots).toHaveCount(20);
+	expect(await dots.evaluateAll((list) => list.filter((dot) => (dot as HTMLElement).tabIndex === 0).length)).toBe(1);
+
+	await hex(page).focus();
+	await page.keyboard.press('Tab');
+	expect(await focused()).toBe('Shade 1');
+	await page.keyboard.press('Tab');
+	expect(await focused()).toBe('Cancel');
+	await page.keyboard.press('Shift+Tab');
+	expect(await focused()).toBe('Shade 1');
+
+	const walk: [string, string][] = [
+		['ArrowLeft', 'Shade 1'],
+		['ArrowRight', 'Shade 2'],
+		['ArrowRight', 'Shade 3'],
+		['ArrowDown', 'Shade 17'],
+		['ArrowDown', 'Shade 17'],
+		['ArrowLeft', 'Shade 16'],
+		['ArrowLeft', 'Shade 15'],
+		['ArrowLeft', 'Shade 14'],
+		['ArrowRight', 'Shade 15'],
+		['ArrowUp', 'Shade 1'],
+		['ArrowUp', 'Shade 1'],
+		['End', 'Shade 20'],
+		['ArrowRight', 'Shade 20'],
+		['ArrowUp', 'Shade 6'],
+		['Home', 'Shade 1'],
+		['End', 'Shade 20'],
+	];
+
+	for (const [key, name] of walk) {
+		await page.keyboard.press(key);
+		expect(await focused(), `after ${key}`).toBe(name);
+	}
+
+	// The Tab key comes back to the swatch the arrows left.
+	await page.keyboard.press('Tab');
+	expect(await focused()).toBe('Cancel');
+	await page.keyboard.press('Shift+Tab');
+	expect(await focused()).toBe('Shade 20');
+
+	// Enter picks it, and Escape still is Cancel.
+	await page.keyboard.press('Enter');
+	await expect(hex(page)).toHaveValue('E46699');
+	await page.keyboard.press('Escape');
+	await expect(card(page)).toHaveCount(0);
+	await expect(boxOf(page, 'crowd')).toHaveValue('#336699');
+});
+
+test('the colors picked last are offered again after the presets, as many as a field asks for, in every field which asks for some', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+
+	const recents = card(page).locator('.cp-recent');
+	const colors = () => recents.evaluateAll((list) => list.map((dot) => dot.getAttribute('data-color')));
+
+	const close = async () => {
+		await card(page).locator('.cp-cancel').click();
+		await expect(card(page)).toHaveCount(0);
+	};
+
+	const pick = async (name: string, digits: string) => {
+		await open(page, name);
+		await hex(page).fill(digits);
+		await card(page).locator('.cp-select').click();
+		await expect(card(page)).toHaveCount(0);
+	};
+
+	// Nothing was picked in this browser yet.
+	await open(page, 'recall');
+	await expect(recents).toHaveCount(0);
+	await expect(card(page).locator('.cp-rule')).toHaveCount(0);
+	await expect(card(page).locator('.cp-presets')).toHaveAttribute('aria-label', 'Preset Colors');
+	await close();
+
+	await pick('recall_clear', '11223380');
+	await pick('recall', '445566');
+	await pick('recall', '6644FF');
+
+	// The newest first, after the presets and a line. A colour which is a preset of the field is not offered twice,
+	// and one with an opacity is solid in a field which takes none.
+	await open(page, 'recall');
+	expect(await colors()).toEqual(['#445566', '#112233']);
+	await expect(card(page).locator('.cp-preset')).toHaveCount(9);
+	await expect(card(page).locator('.cp-rule')).toHaveCount(1);
+	await expect(card(page).locator('.cp-presets')).toHaveAttribute('aria-label', 'Preset and recent colors');
+	await expect(recents.first()).toHaveAttribute('aria-label', 'Recent color #445566');
+	expect(
+		await card(page)
+			.locator('.cp-presets > *')
+			.evaluateAll((list) => list.map((item) => item.className.match(/cp-(preset|rule|recent)/)?.[1]).join(' ')),
+	).toBe(`${'preset '.repeat(9)}rule recent recent`);
+
+	await recents.nth(1).click();
+	await expect(hex(page)).toHaveValue('112233');
+	await close();
+
+	// Another field has them too, each as it would store it.
+	await open(page, 'recall_clear');
+	expect(await colors()).toEqual(['#6644FF', '#445566', '#11223380']);
+	await recents.nth(2).click();
+	await expect(hex(page)).toHaveValue('11223380');
+	await close();
+
+	// A field without presets has only them, and no line.
+	await open(page, 'recall_bare');
+	expect(await colors()).toEqual(['#6644FF', '#445566', '#112233']);
+	await expect(card(page).locator('.cp-preset')).toHaveCount(0);
+	await expect(card(page).locator('.cp-rule')).toHaveCount(0);
+	await close();
+
+	// A field asks for none unless its option says otherwise: it offers none, and what is picked in it is not
+	// remembered.
+	await open(page, 'plain');
+	await expect(card(page).locator('.cp-preset')).toHaveCount(9);
+	await expect(recents).toHaveCount(0);
+	await expect(card(page).locator('.cp-rule')).toHaveCount(0);
+	await close();
+
+	await open(page, 'bare');
+	await expect(card(page).locator('.cp-presets')).toHaveCount(0);
+	await hex(page).fill('ABCDEF');
+	await card(page).locator('.cp-select').click();
+	await expect(boxOf(page, 'bare')).toHaveValue('#ABCDEF');
+
+	await open(page, 'recall_bare');
+	expect(await colors()).toEqual(['#6644FF', '#445566', '#112233']);
+	await close();
+
+	// A field shows as many as it asks for. More are kept, under one key of the browser's storage.
+	for (const digits of ['000001', '000002', '000003']) await pick('recall_bare', digits);
+
+	await open(page, 'recall_bare');
+	expect(await colors()).toEqual(['#000003', '#000002', '#000001', '#6644FF']);
+	await close();
+
+	await open(page, 'recall_all');
+	expect(await colors()).toEqual(['#000003', '#000002', '#000001', '#6644FF', '#445566', '#112233']);
+	await close();
+
+	const stored = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.includes('color-picker'))));
+	expect(Object.keys(stored)).toEqual(['directus-extension-color-picker.recent']);
+	expect(JSON.parse(stored['directus-extension-color-picker.recent']!)).toEqual(['#000003', '#000002', '#000001', '#6644FF', '#445566', '#11223380']);
+});
+
+test('the line before the recent colors takes no room: every swatch is in a column of the line above', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+
+	// Thirty colours in the storage of the browser, as the picker writes them.
+	await page.evaluate(() => {
+		const colors = Array.from({ length: 30 }, (_, index) => `#AA00${(index + 16).toString(16).toUpperCase()}`);
+		localStorage.setItem('directus-extension-color-picker.recent', JSON.stringify(colors));
+	});
+
+	const row = card(page).locator('.cp-presets');
+	const places = () =>
+		row.locator('.cp-dot').evaluateAll((list) => list.map((dot) => ({ x: (dot as HTMLElement).offsetLeft, y: (dot as HTMLElement).offsetTop })));
+	const rect = async (locator: Locator) => (await locator.boundingBox())!;
+
+	// Eighteen presets and the twenty-eight recent colours which are the most: fourteen in a line.
+	await open(page, 'recall_all');
+	await expect(row.locator('.cp-preset')).toHaveCount(18);
+	await expect(row.locator('.cp-recent')).toHaveCount(28);
+
+	const all = await places();
+	const [first] = all as [{ x: number; y: number }];
+
+	expect(all.map((place) => `${(place.x - first.x) / 28}:${(place.y - first.y) / 28}`)).toEqual(
+		Array.from({ length: 46 }, (_, index) => `${index % 14}:${Math.floor(index / 14)}`),
+	);
+
+	// The line stands in the middle of the gap between the last preset and the first recent colour.
+	let [last, rule, next] = [await rect(row.locator('.cp-preset').last()), await rect(row.locator('.cp-rule')), await rect(row.locator('.cp-recent').first())];
+
+	expect(next.x - (last.x + last.width)).toBeCloseTo(8, 1);
+	expect(rule.x - (last.x + last.width)).toBeCloseTo(next.x - (rule.x + rule.width), 1);
+	expect(rule.x - (last.x + last.width)).toBeGreaterThan(2);
+	expect(rule.y).toBeCloseTo(last.y, 1);
+
+	await card(page).locator('.cp-cancel').click();
+	await expect(card(page)).toHaveCount(0);
+
+	// Presets which fill a line: the line ends it, and the recent colours begin the next where a line begins.
+	await open(page, 'recall_edge');
+	await expect(row.locator('.cp-preset')).toHaveCount(14);
+	await expect(row.locator('.cp-recent')).toHaveCount(4);
+
+	[last, rule, next] = [await rect(row.locator('.cp-preset').last()), await rect(row.locator('.cp-rule')), await rect(row.locator('.cp-recent').first())];
+
+	expect(rule.y).toBeCloseTo(last.y, 1);
+	expect(rule.x).toBeGreaterThan(last.x + last.width);
+	expect(next.y - last.y).toBeCloseTo(28, 1);
+	expect(next.x).toBeCloseTo((await rect(row.locator('.cp-preset').first())).x, 1);
+
+	// The line is not in the way of the buttons.
+	const actions = await rect(card(page).locator('.cp-actions'));
+	expect(rule.x + rule.width).toBeLessThan(actions.x);
+});
+
+test('a color in another form of CSS is taken when it is pasted into the picker or typed into the field', async ({ page, context, api }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+	const id = await fresh(api);
+	await openItem(page, COLLECTION, id);
+
+	const paste = async (text: string) => {
+		await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+		await hex(page).focus();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.press('ControlOrMeta+v');
+	};
+
+	await open(page, 'clear');
+
+	await paste('rgb(31, 111, 235)');
+	await expect(hex(page)).toHaveValue('1F6FEB');
+	await expect(number(page, 'red')).toHaveValue('31');
+
+	await paste('hsl(140 57% 41% / 50%)');
+	await expect(hex(page)).toHaveValue('2DA45580');
+	await expect(number(page, 'alpha')).toHaveValue('50%');
+
+	await paste('RebeccaPurple');
+	await expect(hex(page)).toHaveValue('663399');
+
+	// A hex colour with its `#`, which is one sign more than the box takes when it is typed.
+	await paste('  #12345678 ');
+	await expect(hex(page)).toHaveValue('12345678');
+
+	// What is no colour by itself, or no colour at all, is not pasted.
+	for (const text of ['var(--theme--primary)', 'currentcolor', 'inherit', 'nonsense', 'red; color: blue']) {
+		await paste(text);
+		await expect(hex(page), text).toHaveValue('12345678');
+	}
+
+	// Digits which are not yet a colour are pasted to be typed on.
+	await paste('ab');
+	await expect(hex(page)).toHaveValue('AB');
+	await page.keyboard.type('c');
+	await expect(hex(page)).toHaveValue('ABC');
+	await expect(number(page, 'red')).toHaveValue('170');
+
+	await card(page).locator('.cp-cancel').click();
+	await expect(card(page)).toHaveCount(0);
+
+	// A field without an opacity takes a pasted colour without its own.
+	await open(page, 'plain');
+	await paste('rgba(31, 111, 235, 0.5)');
+	await expect(hex(page)).toHaveValue('1F6FEB');
+	await card(page).locator('.cp-cancel').click();
+	await expect(card(page)).toHaveCount(0);
+
+	// Typed into the box of the field, such a colour is stored as the hex colour it comes to.
+	await boxOf(page, 'plain').fill('hsl(140 57% 41%)');
+	await expect.poll(() => background(fieldOf(page, 'plain').locator('.cp-open-color'))).toBe('rgb(45, 164, 85)');
+	await boxOf(page, 'plain').blur();
+	await expect(boxOf(page, 'plain')).toHaveValue('#2DA455');
+
+	await boxOf(page, 'by_red').fill('tomato');
+	await boxOf(page, 'by_red').blur();
+	await expect(boxOf(page, 'by_red')).toHaveValue('#FF6347');
+
+	await boxOf(page, 'clear').fill('rgb(31 111 235 / 50%)');
+	await boxOf(page, 'clear').blur();
+	await expect(boxOf(page, 'clear')).toHaveValue('#1F6FEB80');
+
+	// What depends on where it is used is no such colour: the field keeps what it had.
+	for (const text of ['var(--theme--primary)', 'currentcolor', 'inherit', 'red; color: blue']) {
+		await boxOf(page, 'by_red').fill(text);
+		await boxOf(page, 'by_red').blur();
+		await expect(boxOf(page, 'by_red'), text).toHaveValue('#FF6347');
+	}
+
+	await save(page);
+	await expect.poll(async () => await api.get(`/items/${COLLECTION}/${id}`)).toMatchObject({ plain: '#2DA455', by_red: '#FF6347', clear: '#1F6FEB80' });
 });
 
 /** The distance of a test drag: eight movements of thirteen pixels, whole ones, as a locked pointer reports them. */
@@ -948,18 +1268,52 @@ test('a swatch has a border only where its color is hard to tell from what is be
 	await expect(fieldOf(page, 'plain').locator('.cp-open')).not.toHaveClass(/cp-faint/);
 
 	await open(page, 'plain');
-	await expect(card(page).locator('.cp-compare')).not.toHaveClass(/cp-faint/);
+	await expect(card(page).locator('.cp-new')).not.toHaveClass(/cp-faint/);
+	await expect(card(page).locator('.cp-old')).not.toHaveClass(/cp-faint/);
 
 	// In the picker: the colour of the card itself, whatever the theme makes it, is as faint as a colour gets.
 	const ground = await card(page).evaluate((element) => getComputedStyle(element).backgroundColor);
 	const [r, g, b] = ground.match(/\d+/g)!.map(Number) as [number, number, number];
 
 	await hex(page).fill([r, g, b].map((part) => part.toString(16).padStart(2, '0')).join(''));
-	await expect(card(page).locator('.cp-compare')).toHaveClass(/cp-faint/);
+	await expect(card(page).locator('.cp-new')).toHaveClass(/cp-faint/);
+
+	// Its half of the box has the border, and the half of the old colour, which is a strong one, has none.
+	await expect(card(page).locator('.cp-old')).not.toHaveClass(/cp-faint/);
 
 	// The opposite of it is not.
 	await hex(page).fill([r, g, b].map((part) => (255 - part).toString(16).padStart(2, '0')).join(''));
-	await expect(card(page).locator('.cp-compare')).not.toHaveClass(/cp-faint/);
+	await expect(card(page).locator('.cp-new')).not.toHaveClass(/cp-faint/);
+});
+
+test('the box of the new and the old color keeps its size and gets no border while the opacity changes', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'clear');
+
+	const box = card(page).locator('.cp-compare');
+	const fresh = card(page).locator('.cp-new');
+	const sizes = async () => [await box.boundingBox(), await fresh.locator('.cp-solid').boundingBox(), await fresh.locator('.cp-clear').boundingBox()];
+	const border = () => box.evaluate((element) => getComputedStyle(element).borderTopWidth);
+
+	const [whole, solid, clear] = await sizes();
+
+	// The colours fill the box to its edge: the solid half at its start and the clear one at its end.
+	expect(solid!.x).toBe(whole!.x);
+	expect(solid!.y).toBe(whole!.y);
+	expect(clear!.x + clear!.width).toBe(whole!.x + whole!.width);
+	expect(await border()).toBe('0px');
+
+	for (const alpha of ['FF', '52', '3D', '0A', '00']) {
+		await hex(page).fill(`BC4C00${alpha}`);
+		await expect(number(page, 'alpha')).toHaveValue(`${Math.round((parseInt(alpha, 16) / 255) * 100)}%`);
+
+		expect(await sizes(), `at ${alpha}`).toEqual([whole, solid, clear]);
+		await expect(fresh, `at ${alpha}`).not.toHaveClass(/cp-faint/);
+		expect(await border(), `at ${alpha}`).toBe('0px');
+	}
+
+	// The frame is under the colours, where a clear colour shows it and a solid one covers it.
+	expect(await box.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
 });
 
 test('a read-only field shows its color and opens nothing', async ({ page }) => {
@@ -1015,8 +1369,13 @@ test('a field of the stock Color interface keeps its value and its options when 
 		await expect(boxOf(page, 'stock')).toHaveValue('#2DA44E80');
 		await open(page, 'stock');
 		await expect(number(page, 'alpha')).toHaveValue('50%');
-		await expect(card(page).locator('.cp-preset')).toHaveCount(3);
-		await card(page).locator('.cp-preset').nth(0).click();
+
+		// Its three presets, after the default colours: the field has no option which turns those off.
+		const presets = card(page).locator('.cp-preset');
+		await expect(presets).toHaveCount(12);
+		expect(await presets.evaluateAll((list) => list.slice(8).map((item) => item.getAttribute('aria-label')))).toEqual(['White', 'Harbor', 'Moss', 'Shade']);
+
+		await presets.nth(9).click();
 		await card(page).locator('.cp-select').click();
 		await expect(boxOf(page, 'stock')).toHaveValue('#1F6FEB');
 	} finally {
@@ -1024,7 +1383,7 @@ test('a field of the stock Color interface keeps its value and its options when 
 	}
 });
 
-test('the options form in Data Model offers the opacity, the slider, the input method, the placement and the presets', async ({ page }) => {
+test('the options form in Data Model offers every option, with the default colors beside the recent ones', async ({ page }) => {
 	await page.goto(`/admin/settings/data-model/${COLLECTION}/plain`);
 
 	const drawer = page.locator('.v-drawer');
@@ -1048,6 +1407,29 @@ test('the options form in Data Model offers the opacity, the slider, the input m
 	for (const name of ['Drag', 'Relative', 'Position']) await expect(menu.getByText(name, { exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');
 
+	await expect(drawer.locator('.field[data-field="recent"]')).toContainText('Recent Colors');
+	await expect(drawer.locator('.field[data-field="recent"]')).toContainText('How many of the colors picked last');
+
+	// A whole number from none to two lines of them, and none unless it is set.
+	const count = drawer.locator('.field[data-field="recent"] input');
+	await expect(count).toHaveValue('0');
+	await expect(count).toHaveAttribute('type', 'number');
+	await expect(count).toHaveAttribute('min', '0');
+	await expect(count).toHaveAttribute('max', '28');
+
+	// The default colours are on, and stand beside the recent ones.
+	const defaults = drawer.locator('.field[data-field="defaults"]');
+	await expect(defaults).toContainText('Default Colors');
+	await expect(defaults).toContainText('Offers the nine colors of the stock Color interface');
+	await expect(defaults.locator('[role="checkbox"]')).toHaveAttribute('aria-pressed', 'true');
+
+	const [left, right] = [(await drawer.locator('.field[data-field="recent"]').boundingBox())!, (await defaults.boundingBox())!];
+	expect(right.y).toBeCloseTo(left.y, 0);
+	expect(right.x).toBeGreaterThan(left.x + left.width - 1);
+
+	await expect(drawer.locator('.field[data-field="presets"]')).toContainText('Colors of the field');
+	await expect(drawer.locator('.field[data-field="presets"] .v-list-item')).toHaveCount(0);
+
 	await expect(drawer.locator('.field[data-field="placement"]')).toContainText('Placement');
 	await expect(drawer.locator('.field[data-field="placement"]')).toContainText('Where the picker opens');
 	await expect(drawer.locator('.field[data-field="placement"] .v-select input')).toHaveValue('Automatic');
@@ -1057,54 +1439,204 @@ test('the options form in Data Model offers the opacity, the slider, the input m
 	await page.keyboard.press('Escape');
 });
 
-test('the default presets are in the list of the options form, where they are removed for good', async ({ page, api }) => {
+test('the default colors are turned off in the options form, and the presets of a field come after them', async ({ page, api }) => {
 	const id = await fresh(api);
 	const dialogs = page.locator('#dialog-outlet');
-	const rows = dialogs.locator('.field[data-field="presets"] .v-list-item');
-
-	await page.goto(`/admin/settings/data-model/${COLLECTION}/emptied`);
-	await dialogs.getByText('Interface', { exact: true }).first().click();
-
-	// Never set: the nine colours of the stock interface, named in the user's language.
-	await expect(rows).toHaveCount(9);
-	await expect(rows.nth(0)).toContainText('Purple - #6644FF');
-	await expect(rows.nth(8)).toContainText('White - #FFFFFF');
-
-	// One removed, which the app asks to confirm: the other eight are the field's own.
-	await rows.nth(0).locator('[data-icon="delete"]').click();
-	await dialogs.getByRole('button', { name: 'Delete', exact: true }).click();
-	await expect(rows).toHaveCount(8);
-
-	await dialogs.locator('.v-drawer').last().locator('header button').last().click();
-	await expect.poll(async () => (await api.get(`/fields/${COLLECTION}/emptied`)).meta.options?.presets?.length).toBe(8);
+	const toggle = dialogs.locator('.field[data-field="defaults"] [role="checkbox"]');
+	const presets = card(page).locator('.cp-preset');
+	const names = () => presets.evaluateAll((list) => list.map((item) => item.getAttribute('aria-label')));
 
 	await openItem(page, COLLECTION, id);
-	await open(page, 'emptied');
-	await expect(card(page).locator('.cp-preset')).toHaveCount(8);
-	await expect(card(page).locator('.cp-preset').first()).toHaveAttribute('aria-label', 'Blue');
+	await open(page, 'switched');
+	await expect(presets).toHaveCount(9);
 	await card(page).locator('.cp-cancel').click();
 
-	// All removed: the form stores that as nothing, and the picker offers none.
-	await page.goto(`/admin/settings/data-model/${COLLECTION}/emptied`);
+	// Turned off in the form: that is all which is stored, and the picker offers none.
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/switched`);
 	await dialogs.getByText('Interface', { exact: true }).first().click();
-	await expect(rows).toHaveCount(8);
-
-	for (let left = 8; left > 0; left--) {
-		await rows.first().locator('[data-icon="delete"]').click();
-		await dialogs.getByRole('button', { name: 'Delete', exact: true }).click();
-		await expect(rows).toHaveCount(left - 1);
-	}
+	await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
 	await dialogs.locator('.v-drawer').last().locator('header button').last().click();
-	await expect.poll(async () => (await api.get(`/fields/${COLLECTION}/emptied`)).meta.options).toEqual({ presets: null });
-
-	// Opened again, the list is still empty: the default ones do not come back.
-	await page.goto(`/admin/settings/data-model/${COLLECTION}/emptied`);
-	await dialogs.getByText('Interface', { exact: true }).first().click();
-	await expect(dialogs.locator('.field[data-field="presets"]')).toBeVisible();
-	await expect(rows).toHaveCount(0);
+	await expect.poll(async () => (await api.get(`/fields/${COLLECTION}/switched`)).meta.options).toEqual({ defaults: false });
 
 	await openItem(page, COLLECTION, id);
-	await open(page, 'emptied');
+	await open(page, 'switched');
 	await expect(card(page).locator('.cp-presets')).toHaveCount(0);
+	await card(page).locator('.cp-cancel').click();
+
+	// Opened again, the form shows it off.
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/switched`);
+	await dialogs.getByText('Interface', { exact: true }).first().click();
+	await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+	// With presets of its own, and without the default colours, a field offers only those.
+	const own = [
+		{ name: 'Harbor', color: '#1F6FEB' },
+		{ name: 'Paper', color: '#FFFFFF' },
+	];
+
+	await api.patch(`/fields/${COLLECTION}/switched`, { meta: { options: { defaults: false, presets: own } } });
+	await openItem(page, COLLECTION, id);
+	await open(page, 'switched');
+	expect(await names()).toEqual(['Harbor', 'Paper']);
+	await card(page).locator('.cp-cancel').click();
+
+	// With the default colours they come after them. White is one of both: it is offered once, as the field's own.
+	await api.patch(`/fields/${COLLECTION}/switched`, { meta: { options: { defaults: true, presets: own } } });
+	await openItem(page, COLLECTION, id);
+	await open(page, 'switched');
+	expect(await names()).toEqual(['Purple', 'Blue', 'Green', 'Yellow', 'Orange', 'Red', 'Black', 'Gray', 'Harbor', 'Paper']);
+});
+
+test('two clicks on a preset or on a recent color select it, as the button of the dialog does', async ({ page, api }) => {
+	const id = await fresh(api);
+	await openItem(page, COLLECTION, id);
+
+	await open(page, 'recall');
+	await card(page).locator('.cp-preset[data-color="#2ECDA7"]').dblclick();
+	await expect(card(page)).toHaveCount(0);
+	await expect(boxOf(page, 'recall')).toHaveValue('#2ECDA7');
+
+	// It was selected like any colour, so it is one of the recent ones. Two clicks on it there do the same.
+	await open(page, 'recall_bare');
+	await expect(card(page).locator('.cp-recent')).toHaveCount(1);
+	await expect(card(page).locator('.cp-recent')).toHaveAttribute('data-color', '#2ECDA7');
+	await card(page).locator('.cp-recent').dblclick();
+	await expect(card(page)).toHaveCount(0);
+	await expect(boxOf(page, 'recall_bare')).toHaveValue('#2ECDA7');
+
+	// One click only picks: the dialog stays, and the field has what it had.
+	await open(page, 'recall');
+	await card(page).locator('.cp-preset[data-color="#6644FF"]').click();
+	await expect(hex(page)).toHaveValue('6644FF');
+	await expect(card(page)).toBeVisible();
+	await expect(boxOf(page, 'recall')).toHaveValue('#2ECDA7');
+	await card(page).locator('.cp-cancel').click();
+
+	await save(page);
+	await expect.poll(async () => (await api.get(`/items/${COLLECTION}/${id}`)).recall).toBe('#2ECDA7');
+	expect((await api.get(`/items/${COLLECTION}/${id}`)).recall_bare).toBe('#2ECDA7');
+});
+
+test("a text is the project's translation, else the app's own text in the language of the user, else English", async ({ browser, api }) => {
+	const WHO = { email: 'translator@example.com', password: 'sandbox-translator' };
+	const LANGUAGE = 'de-DE';
+
+	// What a project writes in Settings, Translations. "Cancel" is a text the app has too: the project's wins.
+	const OWN: Record<string, string> = {
+		'color-picker.title': 'Farbe aussuchen',
+		'color-picker.select': 'Übernehmen',
+		'color-picker.cancel': 'Verwerfen',
+		'color-picker.new': 'Neu',
+		'color-picker.hue': 'Farbton',
+		'color-picker.on_slider': 'Regler: {name}',
+		'color-picker.plane_hue': 'Sättigung und Helligkeit',
+		'color-picker.recent_label': '{color} von vorhin',
+		'color-picker.slider': 'Regler',
+		'color-picker.slider_note': 'Was der Regler beim Öffnen hält.',
+		'color-picker.default_colors': 'Standardfarben',
+	};
+
+	const clean = async () => {
+		for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${WHO.email}&fields=id`)) await api.delete(`/users/${user.id}`);
+		for (const entry of await api.get<{ id: string }[]>('/translations?filter[key][_starts_with]=color-picker.&fields=id&limit=-1')) {
+			await api.delete(`/translations/${entry.id}`);
+		}
+	};
+
+	await clean();
+
+	try {
+		// Somebody who reads the app in German, so no other test reads these translations.
+		const { role } = await api.get<{ role: string }>('/users/me?fields=role');
+		await api.post('/users', { ...WHO, role, language: LANGUAGE });
+		await api.post(
+			'/translations',
+			Object.entries(OWN).map(([key, value]) => ({ key, value, language: LANGUAGE })),
+		);
+
+		const context = await browser.newContext({ baseURL: BASE_URL });
+		await context.addCookies([{ name: 'license-banner-dismissed', value: 'true', url: BASE_URL }]);
+		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
+
+		const german = await context.newPage();
+		const errors: string[] = [];
+		german.on('pageerror', (error) => errors.push(String(error)));
+
+		// A colour picked here is one of the recent ones of this browser.
+		await german.addInitScript(() => localStorage.setItem('directus-extension-color-picker.recent', '["#445566"]'));
+
+		await openItem(german, COLLECTION, still);
+		await expect(german.locator('html')).toHaveAttribute('lang', LANGUAGE);
+
+		// The field: the placeholder is the app's own text, in German, and the name of the button is English.
+		await expect(boxOf(german, 'empty')).toHaveAttribute('placeholder', 'Farbe wählen...');
+		await expect(fieldOf(german, 'recall').locator('.cp-open')).toHaveAttribute('aria-label', 'Open the color picker');
+
+		await open(german, 'recall');
+
+		// The project's: the title, the buttons, a caption, a name, and texts with a value in them.
+		await expect(card(german).locator('.cp-title span')).toHaveText('Farbe aussuchen');
+		await expect(card(german).locator('.cp-select')).toHaveText('Übernehmen');
+		await expect(card(german).locator('.cp-cancel')).toHaveText('Verwerfen');
+		await expect(card(german).locator('.cp-close')).toHaveAttribute('aria-label', 'Verwerfen');
+		await expect(card(german).locator('.cp-caption').first()).toHaveText('Neu');
+		await expect(number(german, 'hue')).toHaveAttribute('aria-label', 'Farbton');
+		await expect(letter(german, 'hue')).toHaveAttribute('aria-label', 'Regler: Farbton');
+		await expect(plane(german)).toHaveAttribute('aria-label', 'Sättigung und Helligkeit');
+		await expect(slider(german)).toHaveAttribute('aria-label', 'Farbton');
+		await expect(card(german).locator('.cp-recent')).toHaveAttribute('aria-label', '#445566 von vorhin');
+
+		// The app's, where the project has none: the names of red, green, blue and the opacity, also inside a
+		// text of the project; the row of the presets and its colours.
+		await expect(number(german, 'red')).toHaveAttribute('aria-label', 'Rot');
+		await expect(letter(german, 'red')).toHaveAttribute('aria-label', 'Regler: Rot');
+		await expect(letter(german, 'green')).toHaveAttribute('aria-label', 'Regler: Grün');
+		await expect(card(german).locator('.cp-preset').first()).toHaveAttribute('aria-label', 'Lila');
+
+		// English, where neither has one.
+		await expect(card(german).locator('.cp-caption').last()).toHaveText('Old');
+		await expect(number(german, 'saturation')).toHaveAttribute('aria-label', 'Saturation');
+		await expect(letter(german, 'saturation')).toHaveAttribute('aria-label', 'Regler: Saturation');
+		await expect(card(german).locator('.cp-hex')).toHaveAttribute('aria-label', 'Hex color');
+		await expect(card(german).locator('.cp-presets')).toHaveAttribute('aria-label', 'Preset and recent colors');
+
+		// A plane of a mode the project has no text for.
+		await letter(german, 'red').click();
+		await expect(plane(german)).toHaveAttribute('aria-label', 'Blue and green');
+		await expect(slider(german)).toHaveAttribute('aria-label', 'Rot');
+
+		await card(german).locator('.cp-cancel').click();
+		await expect(card(german)).toHaveCount(0);
+
+		await open(german, 'clear');
+		await expect(number(german, 'alpha')).toHaveAttribute('aria-label', 'Deckkraft');
+		await card(german).locator('.cp-cancel').click();
+
+		// The options form, which the app draws: the project's texts, the app's, and English.
+		await german.goto(`/admin/settings/data-model/${COLLECTION}/recall`);
+
+		const drawer = german.locator('.v-drawer');
+		await drawer.getByText('Benutzeroberfläche', { exact: true }).first().click();
+
+		await expect(drawer.locator('.field[data-field="mode"]')).toContainText('Regler');
+		await expect(drawer.locator('.field[data-field="mode"]')).toContainText('Was der Regler beim Öffnen hält.');
+		await expect(drawer.locator('.field[data-field="mode"] .v-select input')).toHaveValue('Farbton');
+		await expect(drawer.locator('.field[data-field="defaults"]')).toContainText('Standardfarben');
+		await expect(drawer.locator('.field[data-field="defaults"]')).toContainText('Offers the nine colors of the stock Color interface');
+		await expect(drawer.locator('.field[data-field="opacity"]')).toContainText('Deckkraft');
+		await expect(drawer.locator('.field[data-field="input"]')).toContainText('Input Method');
+
+		await drawer.locator('.field[data-field="mode"] .v-select').click();
+		const menu = german.locator('#menu-outlet .v-menu-popper').last();
+		for (const name of ['Farbton', 'Saturation', 'Brightness', 'Rot', 'Grün', 'Blau']) await expect(menu.getByText(name, { exact: true })).toBeVisible();
+		await german.keyboard.press('Escape');
+
+		expect(errors).toEqual([]);
+		await context.close();
+	} finally {
+		await clean();
+	}
 });

@@ -19,6 +19,7 @@ import {
 	positionOf,
 	rgbOf,
 	sliderColorAt,
+	nextSwatch,
 	withNumber,
 	type Picked,
 } from '../src/picker';
@@ -298,7 +299,14 @@ describe('hexDigits and isWholeHex', () => {
 			false,
 			false,
 		]);
-		expect(['123', '1234', '12345', '123456', '1234567', '12345678'].map((digits) => isWholeHex(digits, true))).toEqual([true, true, false, true, false, true]);
+		expect(['123', '1234', '12345', '123456', '1234567', '12345678'].map((digits) => isWholeHex(digits, true))).toEqual([
+			true,
+			true,
+			false,
+			true,
+			false,
+			true,
+		]);
 	});
 });
 
@@ -314,5 +322,53 @@ describe('the modes', () => {
 		expect(BLACK.a).toBe(1);
 		expect(Object.isFrozen(BLACK)).toBe(true);
 		expect(rgbOf(BLACK)).toEqual({ r: 0, g: 0, b: 0 });
+	});
+});
+
+describe('nextSwatch', () => {
+	// Two lines of four and one of two, as the page lays them out.
+	const places = [...[0, 28, 56, 84].map((x) => ({ x, y: 0 })), ...[0, 28, 56, 84].map((x) => ({ x, y: 28 })), ...[0, 28].map((x) => ({ x, y: 56 }))];
+
+	it('goes to the neighbour with the arrows to the sides, on past the end of a line', () => {
+		expect(nextSwatch(places, 1, 'ArrowRight')).toBe(2);
+		expect(nextSwatch(places, 1, 'ArrowLeft')).toBe(0);
+		expect(nextSwatch(places, 3, 'ArrowRight')).toBe(4);
+		expect(nextSwatch(places, 4, 'ArrowLeft')).toBe(3);
+	});
+
+	it('stays at the two ends', () => {
+		expect(nextSwatch(places, 0, 'ArrowLeft')).toBe(0);
+		expect(nextSwatch(places, 9, 'ArrowRight')).toBe(9);
+	});
+
+	it('turns the arrows to the sides around where the text runs from right to left', () => {
+		expect(nextSwatch(places, 1, 'ArrowRight', true)).toBe(0);
+		expect(nextSwatch(places, 1, 'ArrowLeft', true)).toBe(2);
+	});
+
+	it('goes to the swatch above or below, and to the nearest where there is none straight above or below', () => {
+		expect(nextSwatch(places, 1, 'ArrowDown')).toBe(5);
+		expect(nextSwatch(places, 5, 'ArrowUp')).toBe(1);
+		expect(nextSwatch(places, 5, 'ArrowDown')).toBe(9);
+		expect(nextSwatch(places, 7, 'ArrowDown')).toBe(9);
+		expect(nextSwatch(places, 9, 'ArrowUp')).toBe(5);
+	});
+
+	it('stays on the first and the last line', () => {
+		expect(nextSwatch(places, 2, 'ArrowUp')).toBe(2);
+		expect(nextSwatch(places, 8, 'ArrowDown')).toBe(8);
+		expect(nextSwatch([{ x: 0, y: 0 }], 0, 'ArrowDown')).toBe(0);
+	});
+
+	it('goes to the first and the last with Home and End', () => {
+		expect(nextSwatch(places, 5, 'Home')).toBe(0);
+		expect(nextSwatch(places, 5, 'End')).toBe(9);
+	});
+
+	it('moves nothing for another key, or from a place which is not there', () => {
+		expect(nextSwatch(places, 5, 'Enter')).toBeNull();
+		expect(nextSwatch(places, 5, 'a')).toBeNull();
+		expect(nextSwatch(places, 12, 'ArrowRight')).toBeNull();
+		expect(nextSwatch([], 0, 'Home')).toBeNull();
 	});
 });

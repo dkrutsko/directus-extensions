@@ -27,14 +27,15 @@ Choose one:
 
 ![Four fields in a form](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/fields-light.png)
 
-The field shows the color and its hex text. A click on the color opens the picker beside the field, or in the middle of the window: see the option "Placement". The text can also be typed: a hex color with three or six digits (four or eight where the field takes an opacity), with or without the `#`, is taken as soon as it is whole. The cross empties the field.
+The field shows the color and its hex text. A click on the color opens the picker beside the field, or in the middle of the window: see the option "Placement". The text can also be typed, as any color CSS has a form for, such as `rgb(31 111 235)`, `hsl(216 84% 52%)` or `tomato`, which is stored as the hex color it comes to. A hex color with three or six digits (four or eight where the field takes an opacity), with or without the `#`, is taken as soon as it is whole. The cross empties the field.
 
 ### The picker
 
 - **The plane and the slider.** The letter in front of a number puts that component on the slider: H, S and B for hue, saturation and brightness, R, G and B for red, green and blue. The plane then shows the other two of the same three. Click or drag in either; with the keyboard, the arrow keys move the mark by one step and with Shift by ten, Page Up and Page Down by ten, Home and End go to the ends.
 - **The numbers.** Drag a number sideways to change it, ten times finer with Shift, or click it and type. While a number is typed, the arrow keys step it (with Shift by ten), Enter keeps it and Escape puts back what was there. The wheel steps the number under the pointer. The line under a number shows where it is in its range. How a drag changes a number is the option **Input Method**, below.
-- **The hex color.** Type or paste a color, with or without the `#`. The button in front of it copies the color, with its `#`.
-- **New and old.** The upper color is the one being picked, the lower one the color the field has. A click on the old color goes back to it. A click on the new color makes it the one to compare with, for a second round.
+- **The hex color.** Type a hex color, or paste a color in any form CSS has for one: a hex color with or without the `#`, `rgb(…)`, `hsl(…)` or a name. The button in front of it copies the color, with its `#`.
+- **New and old.** The upper color is the one being picked, the lower one the color the field has. A click on the old color goes back to it. A click on the new color makes it the one to compare with, for a second round. Where the field takes an opacity, each is shown twice: solid, and beside that as clear as it is, over a pattern of checks.
+- **The presets and the recent colors** are at the foot of the picker: the default colors, the presets of the field and, where the field asks for them, a thin line and the colors which were picked last. One click picks one, and a double click picks it and closes the picker, as Select does. With the keyboard they are one stop of the Tab key, and the arrow keys, Home and End move among them.
 - **The eyedropper** picks a color from anywhere on the screen. It is the browser's own, and the button is only there in a browser which has one (Chrome and Edge on a computer, at the time of writing).
 - **Select** puts the color into the field; **Cancel**, the cross in the corner and Escape leave the field as it was. Nothing changes in the form before Select, and the item is saved as always, with the form.
 
@@ -52,9 +53,11 @@ The field shows the color and its hex text. A click on the color opens the picke
 | Slider | `mode` | `hue` | The component the slider holds when the picker opens: `hue`, `saturation`, `brightness`, `red`, `green` or `blue`. The letters change it at any time, and the picker of a field opens again on the last one used until the page is left. |
 | Input Method | `input` | `drag` | How the pointer changes a number: `drag`, `relative` or `position`. See below. |
 | Placement | `placement` | `auto` | Where the picker opens: `auto`, `top`, `bottom`, `start`, `end` or `center`. See below. |
-| Preset Colors | `presets` | the nine colors of the stock Color interface | Colors offered at the foot of the picker, beside its buttons, each with a name. One click picks one. Fourteen fit in a line, and more wrap into further lines. The list starts with the default ones, which can be changed or removed. An empty list offers none. |
+| Recent Colors | `recent` | `0` | How many of the colors picked last are offered after the presets, from 0 to 28. With 0 there are none. See below. |
+| Default Colors | `defaults` | on | Offers the nine colors of the stock Color interface at the foot of the picker, before the presets of the field. |
+| Preset Colors | `presets` | none | Colors of the field, each with a name, offered at the foot of the picker after the default ones. Fourteen swatches fit in a line beside the buttons, and more wrap into further lines. |
 
-`opacity` and `presets` are the keys of the stock Color interface, in the same form. The presets start as the nine colors which that interface offers a field without any, under the same names. Here they are in the list of the options, so each can be replaced or removed, and a field whose list was emptied offers none. Under the stock interface such a field offers the nine again.
+`opacity` and `presets` are the keys of the stock Color interface, in the same form, so a field keeps them when its interface changes from one to the other. The default colors are the nine which that interface offers a field without presets, under the same names. Here they are an option of their own: a field has them until **Default Colors** is turned off, together with its own presets. A default color which is also a preset of the field is offered once, under the name the field gives it. The stock interface offers its nine only to a field without presets, so a field which comes from there with presets of its own offers more here than it did, until the option is turned off.
 
 The input methods:
 
@@ -70,7 +73,78 @@ The placements:
 - **"Top", "Bottom", "Start", "End":** on that side of the field. Start and End follow the direction of the text. Where that side has no room, the picker takes the opposite side, and then one of the other two.
 - **"Center":** in the middle of the window, wherever the field is.
 
-Beside its field the picker keeps a small gap, starts where the field starts and stays inside the window. It is as wide as a field which takes the whole width of a form. It never lies over its field: where no side has room for it, as in a small window, it opens in the middle. It follows the field when the window changes its size.
+Beside its field the picker keeps a small gap, starts where the field starts and stays inside the window. The rest of the page is dimmed as under any dialog, but the field stays clear, so it shows which field the picker belongs to. It is as wide as a field which takes the whole width of a form. It never lies over its field: where no side has room for it, as in a small window, it opens in the middle. It follows the field when the window changes its size.
+
+The recent colors:
+
+- A color is remembered when Select puts it into a field which offers recent colors. The newest is first.
+- They are kept in the storage of the browser, under the key `directus-extension-color-picker.recent`, so they are the same for every field which offers them, in every collection, in that browser, and for nobody else. Nothing is sent to the server.
+- A field shows as many as its option says, as it would store them: without their opacity where the field takes none, and without the ones it has as presets anyway. Fourteen swatches fit in a line, so 28 are two lines of them. Forty are remembered.
+- A field whose option is 0, which is every field until the option is set, shows none, and what is picked in it is not remembered.
+
+### Translations
+
+The texts of the field, the picker and the options form are English. The ones Directus has a text of its own for, such as "Cancel", "Opacity", "Preset Colors" and the names of red, green and blue, follow the language of the user without anybody translating them.
+
+To translate the others, or to word any of them differently, add translation strings in **Settings > Translations**: the key from the table below, the language, and the text. A translation of the project comes before the app's own text, and that before the English one. A user reads a translation once it exists for the language of that user; other languages keep what they had.
+
+- `{name}` and `{color}` are places for a value: the name of a component, or a hex color. Keep them in the translation, wherever they belong in its sentence.
+- The letters in front of the numbers (R, G, B, A, H, S, B) are the same in every language.
+- The name and the description of the interface in the list of interfaces are not translated.
+
+| Key | Text in English | The app's own text |
+|---|---|---|
+| `color-picker.open` | Open the color picker |  |
+| `color-picker.placeholder` | Choose a color... | `interfaces.select-color.placeholder` |
+| `color-picker.clear` | Clear value | `clear_value` |
+| `color-picker.title` | Pick a color |  |
+| `color-picker.cancel` | Cancel | `cancel` |
+| `color-picker.select` | Select |  |
+| `color-picker.new` | New |  |
+| `color-picker.old` | Old |  |
+| `color-picker.compare` | Compare with this color |  |
+| `color-picker.new_label` | New color: compare with this color |  |
+| `color-picker.back` | Back to this color |  |
+| `color-picker.old_label` | Old color: back to this color |  |
+| `color-picker.old_none` | Old color: none |  |
+| `color-picker.sample` | Pick a color from the screen |  |
+| `color-picker.red` | Red | `colors.red` |
+| `color-picker.green` | Green | `colors.green` |
+| `color-picker.blue` | Blue | `colors.blue` |
+| `color-picker.opacity` | Opacity | `interfaces.select-color.opacity` |
+| `color-picker.hue` | Hue |  |
+| `color-picker.saturation` | Saturation |  |
+| `color-picker.brightness` | Brightness |  |
+| `color-picker.plane_hue` | Saturation and brightness |  |
+| `color-picker.plane_saturation` | Hue and brightness |  |
+| `color-picker.plane_brightness` | Hue and saturation |  |
+| `color-picker.plane_red` | Blue and green |  |
+| `color-picker.plane_green` | Blue and red |  |
+| `color-picker.plane_blue` | Red and green |  |
+| `color-picker.on_slider` | {name} on the slider |  |
+| `color-picker.solid` | Make the color solid |  |
+| `color-picker.copy` | Copy the hex color |  |
+| `color-picker.copied` | Copied | `copy_raw_value_success` |
+| `color-picker.hex` | Hex color |  |
+| `color-picker.presets` | Preset Colors | `interfaces.select-color.preset_colors` |
+| `color-picker.presets_recent` | Preset and recent colors |  |
+| `color-picker.recent` | Recent: {color} |  |
+| `color-picker.recent_label` | Recent color {color} |  |
+| `color-picker.opacity_note` | Adds an opacity to the picker. A color which is not solid is stored as `#RRGGBBAA`. |  |
+| `color-picker.slider` | Slider |  |
+| `color-picker.slider_note` | What the slider holds when the picker opens. The plane shows the other two. |  |
+| `color-picker.input` | Input Method |  |
+| `color-picker.input_note` | How a number is dragged. Relative: the pointer is held in place. Position: its field is a slider. |  |
+| `color-picker.drag` | Drag |  |
+| `color-picker.relative` | Relative |  |
+| `color-picker.position` | Position |  |
+| `color-picker.placement` | Placement |  |
+| `color-picker.placement_note` | Where the picker opens. Automatic: beside the field, where there is room. Start and End follow the text direction. Without room on any side it opens in the middle. |  |
+| `color-picker.recent_colors` | Recent Colors |  |
+| `color-picker.recent_colors_note` | How many of the colors picked last are offered after the presets. 0: none. They are kept in the browser. |  |
+| `color-picker.default_colors` | Default Colors |  |
+| `color-picker.default_colors_note` | Offers the nine colors of the stock Color interface, before the presets of the field. |  |
+| `color-picker.presets_note` | Colors of the field, offered under the picker after the default ones. |  |
 
 ### What is stored
 

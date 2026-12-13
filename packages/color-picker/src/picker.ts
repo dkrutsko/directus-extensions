@@ -233,3 +233,45 @@ export function hexDigits(text: string, opacity: boolean): string {
 export function isWholeHex(digits: string, opacity: boolean): boolean {
 	return digits.length === 3 || digits.length === 6 || (opacity && (digits.length === 4 || digits.length === 8));
 }
+
+/**
+ * Which swatch of a set gets the focus when a key is pressed on one of them, as its place in `places`, which are
+ * the places of the swatches on the page. The arrows to the sides go to the neighbour in reading order, and on
+ * past the end of a line; the arrows up and down go to the nearest swatch of the line above or below; Home and
+ * End go to the first and the last. `null` for a key which moves nothing, and at the ends the focus stays.
+ */
+export function nextSwatch(places: readonly { x: number; y: number }[], from: number, key: string, rtl = false): number | null {
+	const last = places.length - 1;
+	const here = places[from];
+	if (!here) return null;
+
+	switch (key) {
+		case 'Home':
+			return 0;
+		case 'End':
+			return last;
+		case 'ArrowRight':
+		case 'ArrowLeft':
+			return clamp(from + ((key === 'ArrowRight') === rtl ? -1 : 1), 0, last);
+		case 'ArrowUp':
+		case 'ArrowDown': {
+			const down = key === 'ArrowDown';
+
+			// The line next to this one: of the lines beyond it, the nearest.
+			const lines = places.map((place) => place.y).filter((y) => (down ? y > here.y + 1 : y < here.y - 1));
+			if (lines.length === 0) return from;
+
+			const line = down ? Math.min(...lines) : Math.max(...lines);
+			let best = from;
+
+			places.forEach((place, index) => {
+				if (Math.abs(place.y - line) > 1) return;
+				if (best === from || Math.abs(place.x - here.x) < Math.abs(places[best]!.x - here.x)) best = index;
+			});
+
+			return best;
+		}
+		default:
+			return null;
+	}
+}

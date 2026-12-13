@@ -109,3 +109,28 @@ export function place(input: { anchor: Rect | null; box: Size; viewport: Size; p
 
 	return { x: Math.round(side === 'right' ? far + GAP : anchor.x - GAP - box.width), y: intoY(anchor.y), side };
 }
+
+/** By how much the part of the page which stays clear is larger than the field, on every side. */
+export const HALO = 4;
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * The outline of the dimming around a field as an SVG path: the whole window, and inside it the field with round
+ * corners. Used as a clip path with the even-odd rule, the second outline is a hole, so the field which the
+ * picker belongs to stays as clear as it was. No corner is rounded by more than half of the shorter side.
+ */
+export function holePath(viewport: Size, hole: Rect, radius: number): string {
+	const whole = `M0 0H${round(viewport.width)}V${round(viewport.height)}H0Z`;
+	if (![hole.x, hole.y, hole.width, hole.height].every(Number.isFinite) || hole.width <= 0 || hole.height <= 0) return whole;
+
+	const r = round(Math.max(0, Math.min(Number.isFinite(radius) ? radius : 0, hole.width / 2, hole.height / 2)));
+	const [left, top, right, bottom] = [round(hole.x), round(hole.y), round(hole.x + hole.width), round(hole.y + hole.height)];
+	const arc = (x: number, y: number) => (r > 0 ? `A${r} ${r} 0 0 1 ${round(x)} ${round(y)}` : '');
+
+	return (
+		whole +
+		`M${round(left + r)} ${top}H${round(right - r)}${arc(right, top + r)}V${round(bottom - r)}${arc(right - r, bottom)}` +
+		`H${round(left + r)}${arc(left, bottom - r)}V${round(top + r)}${arc(left + r, top)}Z`
+	);
+}

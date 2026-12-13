@@ -1,9 +1,11 @@
 import { defineInterface } from '@directus/extensions-sdk';
+import { useTexts } from './i18n';
 import InterfaceComponent from './interface.vue';
-import { DEFAULT_PRESETS } from './options';
 import { DEFAULT_PLACEMENT } from './place';
+import { MODES } from './picker';
 import preview from './preview';
-import { DEFAULT_INPUT } from './scrub';
+import { RECENT_MOST } from './recent';
+import { DEFAULT_INPUT, INPUTS } from './scrub';
 
 /**
  * Color Picker
@@ -12,7 +14,8 @@ import { DEFAULT_INPUT } from './scrub';
  * a picker with a colour plane and a slider, where the slider holds one of hue, saturation, brightness, red, green
  * or blue and the plane the other two, with every component as a number, the new colour above the old one, and an
  * eyedropper where the browser has one. How the pointer changes a number is an option, and so is where the picker
- * opens: beside the field or in the middle of the window.
+ * opens: beside the field or in the middle of the window. Under the picker are the default colours, the presets
+ * of the field and, where the field asks for them, the colours which were picked last, which the browser keeps.
  *
  * It stores what the stock Color interface stores, `#RRGGBB` or `#RRGGBBAA`, and `opacity` and `presets` are that
  * interface's keys in that interface's form (app/src/interfaces/select-color/index.ts in Directus 11.17.4), so a
@@ -20,6 +23,10 @@ import { DEFAULT_INPUT } from './scrub';
  *
  * The id and the option keys are stored in the schema of every project which uses the interface: never rename
  * them.
+ *
+ * The texts of the options form are in the user's language where the project or the app has them (texts.ts). The
+ * name and the description of the interface itself are read by the app when the extension loads, before there
+ * is a language to ask for, and stay English.
  */
 export default defineInterface({
 	id: 'color-picker',
@@ -30,130 +37,150 @@ export default defineInterface({
 	types: ['string'],
 	group: 'selection',
 	recommendedDisplays: ['color'],
-	options: ({ field }) => [
-		{
-			field: 'opacity',
-			name: '$t:interfaces.select-color.opacity',
-			type: 'boolean',
-			meta: {
-				width: 'half',
-				interface: 'boolean',
-				note: 'Adds an opacity to the picker. A color which is not solid is stored as `#RRGGBBAA`.',
-			},
-			schema: {
-				default_value: false,
-			},
-		},
-		{
-			field: 'mode',
-			name: 'Slider',
-			type: 'string',
-			meta: {
-				width: 'half',
-				interface: 'select-dropdown',
-				note: 'What the slider holds when the picker opens. The plane shows the other two.',
-				options: {
-					choices: [
-						{ text: 'Hue', value: 'hue' },
-						{ text: 'Saturation', value: 'saturation' },
-						{ text: 'Brightness', value: 'brightness' },
-						{ text: 'Red', value: 'red' },
-						{ text: 'Green', value: 'green' },
-						{ text: 'Blue', value: 'blue' },
-					],
+	options: ({ field }) => {
+		const text = useTexts();
+
+		return [
+			{
+				field: 'opacity',
+				name: '$t:interfaces.select-color.opacity',
+				type: 'boolean',
+				meta: {
+					width: 'half',
+					interface: 'boolean',
+					note: text('opacity_note'),
+				},
+				schema: {
+					default_value: false,
 				},
 			},
-			schema: {
-				default_value: 'hue',
-			},
-		},
-		{
-			field: 'input',
-			name: 'Input Method',
-			type: 'string',
-			meta: {
-				width: 'half',
-				interface: 'select-dropdown',
-				note: 'How a number is dragged. Relative: the pointer is held in place. Position: its field is a slider.',
-				options: {
-					choices: [
-						{ text: 'Drag', value: 'drag' },
-						{ text: 'Relative', value: 'relative' },
-						{ text: 'Position', value: 'position' },
-					],
+			{
+				field: 'mode',
+				name: text('slider'),
+				type: 'string',
+				meta: {
+					width: 'half',
+					interface: 'select-dropdown',
+					note: text('slider_note'),
+					options: {
+						choices: MODES.map((mode) => ({ text: text(mode), value: mode })),
+					},
+				},
+				schema: {
+					default_value: 'hue',
 				},
 			},
-			schema: {
-				default_value: DEFAULT_INPUT,
-			},
-		},
-		{
-			field: 'placement',
-			name: 'Placement',
-			type: 'string',
-			meta: {
-				width: 'half',
-				interface: 'select-dropdown',
-				note: 'Where the picker opens. Automatic: beside the field, where there is room. Start and End follow the text direction. Without room on any side it opens in the middle.',
-				options: {
-					choices: [
-						{ text: '$t:automatic', value: 'auto' },
-						{ text: '$t:top', value: 'top' },
-						{ text: '$t:bottom', value: 'bottom' },
-						{ text: '$t:start', value: 'start' },
-						{ text: '$t:end', value: 'end' },
-						{ text: '$t:center', value: 'center' },
-					],
+			{
+				field: 'input',
+				name: text('input'),
+				type: 'string',
+				meta: {
+					width: 'half',
+					interface: 'select-dropdown',
+					note: text('input_note'),
+					options: {
+						choices: INPUTS.map((input) => ({ text: text(input), value: input })),
+					},
+				},
+				schema: {
+					default_value: DEFAULT_INPUT,
 				},
 			},
-			schema: {
-				default_value: DEFAULT_PLACEMENT,
+			{
+				field: 'placement',
+				name: text('placement'),
+				type: 'string',
+				meta: {
+					width: 'half',
+					interface: 'select-dropdown',
+					note: text('placement_note'),
+					options: {
+						choices: [
+							{ text: '$t:automatic', value: 'auto' },
+							{ text: '$t:top', value: 'top' },
+							{ text: '$t:bottom', value: 'bottom' },
+							{ text: '$t:start', value: 'start' },
+							{ text: '$t:end', value: 'end' },
+							{ text: '$t:center', value: 'center' },
+						],
+					},
+				},
+				schema: {
+					default_value: DEFAULT_PLACEMENT,
+				},
 			},
-		},
-		{
-			field: 'presets',
-			name: '$t:interfaces.select-color.preset_colors',
-			type: 'json',
-			meta: {
-				width: 'full',
-				interface: 'list',
-				note: 'Colors offered under the picker. The list starts with the ones of the stock Color interface; an empty list offers none.',
-				options: {
-					addLabel: '$t:interfaces.select-color.preset_colors_add_label',
-					template: '{{ name }} - {{ color }}',
-					fields: [
-						{
-							field: 'name',
-							type: 'string',
-							name: '$t:name',
-							meta: {
-								interface: 'system-input-translated-string',
-								width: 'half',
-								required: true,
-								options: {
-									placeholder: '$t:interfaces.select-color.name_placeholder',
+			{
+				field: 'recent',
+				name: text('recent_colors'),
+				type: 'integer',
+				meta: {
+					width: 'half',
+					interface: 'input',
+					note: text('recent_colors_note'),
+					options: {
+						min: 0,
+						max: RECENT_MOST,
+					},
+				},
+				schema: {
+					default_value: 0,
+				},
+			},
+			{
+				field: 'defaults',
+				name: text('default_colors'),
+				type: 'boolean',
+				meta: {
+					width: 'half',
+					interface: 'boolean',
+					note: text('default_colors_note'),
+				},
+				schema: {
+					default_value: true,
+				},
+			},
+			{
+				field: 'presets',
+				name: '$t:interfaces.select-color.preset_colors',
+				type: 'json',
+				meta: {
+					width: 'full',
+					interface: 'list',
+					note: text('presets_note'),
+					options: {
+						addLabel: '$t:interfaces.select-color.preset_colors_add_label',
+						template: '{{ name }} - {{ color }}',
+						fields: [
+							{
+								field: 'name',
+								type: 'string',
+								name: '$t:name',
+								meta: {
+									interface: 'system-input-translated-string',
+									width: 'half',
+									required: true,
+									options: {
+										placeholder: '$t:interfaces.select-color.name_placeholder',
+									},
 								},
 							},
-						},
-						{
-							field: 'color',
-							type: 'string',
-							name: '$t:color',
-							meta: {
-								interface: 'color-picker',
-								width: 'half',
-								options: {
-									opacity: field.meta?.options?.['opacity'] === true,
+							{
+								field: 'color',
+								type: 'string',
+								name: '$t:color',
+								meta: {
+									interface: 'color-picker',
+									width: 'half',
+									options: {
+										opacity: field.meta?.options?.['opacity'] === true,
+									},
 								},
 							},
-						},
-					],
+						],
+					},
 				},
 			},
-			schema: {
-				default_value: DEFAULT_PRESETS.map((preset) => ({ ...preset })),
-			},
-		},
-	],
+		];
+	},
 	preview,
 });

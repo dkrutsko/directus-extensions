@@ -188,3 +188,18 @@ export function toCss(color: Rgb, alpha = 1): string {
 	const { r, g, b } = bytes(color);
 	return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(clamp(alpha, 0, 1) * 1000) / 1000})`;
 }
+
+/**
+ * Whether a text may be read as a colour by itself: `rgb(…)`, `hsl(…)`, a name. What stands for a colour which
+ * depends on where it is used does not count: a variable, the colour of the text around it, and the words CSS
+ * has for "whatever it would be". A field keeps such a value as it is; it is never turned into a hex colour.
+ */
+export function isPlainColorText(text: unknown): text is string {
+	if (typeof text !== 'string') return false;
+
+	const value = text.trim().toLowerCase();
+	if (value === '' || value.length > 200) return false;
+	if (/\b(?:var|env|attr|calc)\s*\(/.test(value) || /[;{}<>]|!important|url\(/.test(value)) return false;
+
+	return !/^(?:inherit|initial|unset|revert|revert-layer|currentcolor)$/.test(value);
+}

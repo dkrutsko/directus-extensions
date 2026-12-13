@@ -37,18 +37,29 @@ export default collection('demo_color_picker', {
 				options: { opacity: true },
 				value: '#BC4C0099',
 			}),
-			color('brand', 'With presets', {
-				note: 'The colors of a palette under the picker, one click each. A field starts with the ones of the stock Color interface, which its options list.',
-				options: { presets: BRAND },
+			color('brand', 'A palette of its own', {
+				note: 'The presets of the field under the picker and nothing else: the default colors are turned off. One click picks one, two pick it and close the picker.',
+				options: { defaults: false, presets: BRAND },
 				value: '#2DA44E',
+			}),
+			color('extra', 'Default colors and presets', {
+				note: 'The default colors, which every field has until they are turned off, and after them three presets of the field.',
+				options: { presets: BRAND.slice(0, 3) },
+				value: '#D4A72C',
 			}),
 			color('highlight', 'Presets and an opacity', {
 				note: 'A preset may hold an opacity of its own.',
 				options: {
 					opacity: true,
+					defaults: false,
 					presets: [...BRAND, { name: 'Shade', color: '#00000066' }, { name: 'Glow', color: '#FFFFFF99' }],
 				},
 				value: '#8250DFCC',
+			}),
+			color('recall', 'With recent colors', {
+				note: 'After the presets, the colors which were picked last in a field like this one: up to six here. Pick a few and open it again.',
+				options: { defaults: false, presets: BRAND, recent: 6 },
+				value: '#1F6FEB',
 			}),
 		]),
 
@@ -80,33 +91,38 @@ export default collection('demo_color_picker', {
 			}),
 		]),
 
-		group('placement', 'Placement', { icon: 'flip_to_front', text: 'Where the picker opens. Every other field of this form is on Automatic: beside the field, where there is room.' }, [
-			color('at_top', 'Top', {
-				note: 'Above the field. Below it when there is no room above.',
-				options: { placement: 'top' },
-				value: '#2DA44E',
-			}),
-			color('at_bottom', 'Bottom', {
-				note: 'Below the field. Above it when there is no room below.',
-				options: { placement: 'bottom' },
-				value: '#D4A72C',
-			}),
-			color('at_start', 'Start', {
-				note: 'Before the field, in the direction of the text. After it when there is no room before.',
-				options: { placement: 'start' },
-				value: '#BC4C00',
-			}),
-			color('at_end', 'End', {
-				note: 'After the field, in the direction of the text.',
-				options: { placement: 'end' },
-				value: '#8250DF',
-			}),
-			color('in_middle', 'Center', {
-				note: 'In the middle of the window, wherever the field is.',
-				options: { placement: 'center' },
-				value: '#57606A',
-			}),
-		]),
+		group(
+			'placement',
+			'Placement',
+			{ icon: 'flip_to_front', text: 'Where the picker opens. Every other field of this form is on Automatic: beside the field, where there is room.' },
+			[
+				color('at_top', 'Top', {
+					note: 'Above the field. Below it when there is no room above.',
+					options: { placement: 'top' },
+					value: '#2DA44E',
+				}),
+				color('at_bottom', 'Bottom', {
+					note: 'Below the field. Above it when there is no room below.',
+					options: { placement: 'bottom' },
+					value: '#D4A72C',
+				}),
+				color('at_start', 'Start', {
+					note: 'Before the field, in the direction of the text. After it when there is no room before.',
+					options: { placement: 'start' },
+					value: '#BC4C00',
+				}),
+				color('at_end', 'End', {
+					note: 'After the field, in the direction of the text.',
+					options: { placement: 'end' },
+					value: '#8250DF',
+				}),
+				color('in_middle', 'Center', {
+					note: 'In the middle of the window, wherever the field is.',
+					options: { placement: 'center' },
+					value: '#57606A',
+				}),
+			],
+		),
 
 		group('numbers', 'Numbers', { icon: 'pin', text: 'How the pointer changes a number in the picker. Shift makes a drag ten times finer.' }, [
 			color('by_lock', 'Relative', {
