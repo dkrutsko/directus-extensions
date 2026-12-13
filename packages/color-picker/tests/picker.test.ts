@@ -1,0 +1,318 @@
+import { describe, expect, it } from 'vitest';
+import { bytes } from '../src/color';
+import {
+	BLACK,
+	bytesOf,
+	colorAt,
+	FIELDS,
+	fromHex,
+	hexDigits,
+	hexOf,
+	isMode,
+	isWholeHex,
+	LIMITS,
+	MODES,
+	moved,
+	numbersOf,
+	pick,
+	picking,
+	positionOf,
+	rgbOf,
+	sliderColorAt,
+	withNumber,
+	type Picked,
+} from '../src/picker';
+
+const BLUE: Picked = { h: 216, s: 0.5, v: 0.8, a: 1 };
+
+const close = (value: number, to: number) => expect(value).toBeCloseTo(to, 9);
+
+describe('pick', () => {
+	it('reads a colour into hue, saturation and brightness', () => {
+		expect(pick({ r: 255, g: 0, b: 0 }, 1)).toEqual({ h: 0, s: 1, v: 1, a: 1 });
+		expect(pick({ r: 0, g: 0, b: 255 }, 0.5)).toEqual({ h: 240, s: 1, v: 1, a: 0.5 });
+	});
+
+	it('keeps the hue of the colour before for a grey', () => {
+		const grey = pick({ r: 128, g: 128, b: 128 }, 1, BLUE);
+		expect(grey.h).toBe(216);
+		expect(grey.s).toBe(0);
+		expect(bytesOf(grey)).toEqual({ r: 128, g: 128, b: 128 });
+	});
+
+	it('keeps the hue and the saturation of the colour before for black', () => {
+		const black = pick({ r: 0, g: 0, b: 0 }, 1, BLUE);
+		expect(black).toEqual({ h: 216, s: 0.5, v: 0, a: 1 });
+	});
+
+	it('keeps all of the colour before when the colour is the one it shows', () => {
+		const fine: Picked = { h: 216.4, s: 0.503, v: 0.801, a: 1 };
+		expect(pick(bytesOf(fine), 0.25, fine)).toEqual({ ...fine, a: 0.25 });
+	});
+
+	it('moves for a colour between two whole ones, even where both round to the same', () => {
+		const before = pick({ r: 100, g: 50, b: 20 }, 1);
+		const after = pick({ r: 100.4, g: 50, b: 20 }, 1, before);
+		expect(after.v).toBeGreaterThan(before.v);
+	});
+
+	it('keeps the top of the hue slider where red is at both ends', () => {
+		const top: Picked = { h: 360, s: 1, v: 1, a: 1 };
+		expect(pick({ r: 200, g: 0, b: 0 }, 1, top).h).toBe(360);
+		expect(pick({ r: 200, g: 0, b: 0 }, 1, BLUE).h).toBe(0);
+	});
+
+	it('keeps colour and opacity inside their ranges', () => {
+		expect(bytesOf(pick({ r: 400, g: -5, b: 0 }, 3))).toEqual({ r: 255, g: 0, b: 0 });
+		expect(pick({ r: 1, g: 2, b: 3 }, 3).a).toBe(1);
+		expect(pick({ r: 1, g: 2, b: 3 }, -1).a).toBe(0);
+	});
+});
+
+describe('positionOf and moved', () => {
+	it('puts each component where its mode shows it', () => {
+		expect(positionOf(BLUE, 'hue')).toEqual({ x: 0.5, y: 0.8, z: 0.6 });
+		expect(positionOf(BLUE, 'saturation')).toEqual({ x: 0.6, y: 0.8, z: 0.5 });
+		expect(positionOf(BLUE, 'brightness')).toEqual({ x: 0.6, y: 0.5, z: 0.8 });
+
+		const color: Picked = pick({ r: 51, g: 102, b: 204 }, 1);
+		const red = positionOf(color, 'red');
+		close(red.x, 204 / 255);
+		close(red.y, 102 / 255);
+		close(red.z, 51 / 255);
+
+		const green = positionOf(color, 'green');
+		close(green.x, 204 / 255);
+		close(green.y, 51 / 255);
+		close(green.z, 102 / 255);
+
+		const blue = positionOf(color, 'blue');
+		close(blue.x, 51 / 255);
+		close(blue.y, 102 / 255);
+		close(blue.z, 204 / 255);
+	});
+
+	it('moves to a place and is found there again, in every mode', () => {
+		const to = { x: 0.3, y: 0.7, z: 0.45 };
+
+		for (const mode of MODES) {
+			const position = positionOf(moved(BLUE, mode, to), mode);
+			close(position.x, to.x);
+			close(position.y, to.y);
+			close(position.z, to.z);
+		}
+	});
+
+	it('picks the colour which is painted at the place', () => {
+		for (const mode of MODES) {
+			for (const [x, y, z] of [
+				[0, 0, 0],
+				[1, 1, 1],
+				[0.25, 0.5, 0.75],
+				[0.9, 0.1, 0.4],
+			] as const) {
+				expect(bytesOf(moved(BLUE, mode, { x, y, z })), `${mode} ${x} ${y} ${z}`).toEqual(bytes(colorAt(mode, x, y, z)));
+			}
+		}
+	});
+
+	it('stays inside the plane and the slider', () => {
+		expect(moved(BLUE, 'hue', { x: -1, y: 2, z: 5 })).toEqual({ h: 360, s: 0, v: 1, a: 1 });
+		expect(bytesOf(moved(BLUE, 'blue', { x: 2, y: -1, z: 0.5 }))).toEqual({ r: 255, g: 0, b: 128 });
+	});
+
+	it('keeps the opacity', () => {
+		for (const mode of MODES) expect(moved({ ...BLUE, a: 0.3 }, mode, { x: 0.1, y: 0.2, z: 0.3 }).a).toBe(0.3);
+	});
+
+	it('keeps the cursor of the hue plane where it is along the bottom, where every colour is black', () => {
+		const black = moved(BLUE, 'hue', { x: 0.7, y: 0, z: 0.6 });
+		expect(bytesOf(black)).toEqual({ r: 0, g: 0, b: 0 });
+		expect(positionOf(black, 'hue')).toEqual({ x: 0.7, y: 0, z: 0.6 });
+	});
+
+	it('keeps the hue while a drag in a red, green or blue mode passes through grey', () => {
+		const start = pick({ r: 200, g: 100, b: 100 }, 1);
+		const grey = moved(start, 'red', { x: 100 / 255, y: 100 / 255, z: 100 / 255 });
+		expect(bytesOf(grey)).toEqual({ r: 100, g: 100, b: 100 });
+		expect(grey.h).toBe(start.h);
+	});
+});
+
+describe('colorAt', () => {
+	it('is the two components of the plane and the one of the slider', () => {
+		expect(colorAt('hue', 1, 1, 0)).toEqual({ r: 255, g: 0, b: 0 });
+		expect(colorAt('hue', 0, 1, 0.5)).toEqual({ r: 255, g: 255, b: 255 });
+		expect(colorAt('saturation', 1 / 3, 1, 1)).toEqual({ r: 0, g: 255, b: 0 });
+		expect(colorAt('brightness', 2 / 3, 1, 1)).toEqual({ r: 0, g: 0, b: 255 });
+		expect(colorAt('red', 0.2, 0.4, 1)).toEqual({ r: 255, g: 102, b: 51 });
+		expect(colorAt('green', 0.2, 0.4, 1)).toEqual({ r: 102, g: 255, b: 51 });
+		expect(colorAt('blue', 0.2, 0.4, 1)).toEqual({ r: 51, g: 102, b: 255 });
+	});
+
+	it('fills the object it is given', () => {
+		const out = { r: 9, g: 9, b: 9 };
+		for (const mode of MODES) expect(colorAt(mode, 0.5, 0.5, 0.5, out)).toBe(out);
+	});
+});
+
+describe('sliderColorAt', () => {
+	it('shows the whole rainbow at full strength on the hue slider, whatever the plane says', () => {
+		expect(sliderColorAt('hue', 0, 0, 0)).toEqual({ r: 255, g: 0, b: 0 });
+		expect(sliderColorAt('hue', 0.1, 0.1, 1 / 3)).toEqual({ r: 0, g: 255, b: 0 });
+		expect(sliderColorAt('hue', 0.9, 0.2, 1)).toEqual({ r: 255, g: 0, b: 0 });
+	});
+
+	it('never paints the saturation slider darker than a quarter', () => {
+		expect(sliderColorAt('saturation', 0, 0, 1)).toEqual({ r: 63.75, g: 0, b: 0 });
+		expect(sliderColorAt('saturation', 0, 0.1, 0)).toEqual({ r: 63.75, g: 63.75, b: 63.75 });
+		expect(sliderColorAt('saturation', 0, 0.8, 1)).toEqual({ r: 204, g: 0, b: 0 });
+	});
+
+	it('paints the colour a click picks in the other modes', () => {
+		for (const mode of ['brightness', 'red', 'green', 'blue'] as const) {
+			expect(sliderColorAt(mode, 0.3, 0.6, 0.9)).toEqual(colorAt(mode, 0.3, 0.6, 0.9));
+		}
+	});
+});
+
+describe('numbersOf and withNumber', () => {
+	it('shows the colour in whole numbers', () => {
+		expect(numbersOf({ h: 216.4, s: 0.866, v: 0.9216, a: 0.5 })).toEqual({
+			red: 31,
+			green: 112,
+			blue: 235,
+			alpha: 50,
+			hue: 216,
+			saturation: 87,
+			brightness: 92,
+		});
+	});
+
+	it('has a limit for every number', () => {
+		expect(Object.keys(LIMITS).sort()).toEqual([...FIELDS].sort());
+		expect(LIMITS).toEqual({ red: 255, green: 255, blue: 255, alpha: 100, hue: 360, saturation: 100, brightness: 100 });
+	});
+
+	it('sets one number and leaves the ones of its family', () => {
+		expect(numbersOf(withNumber(BLUE, 'hue', 90))).toMatchObject({ hue: 90, saturation: 50, brightness: 80 });
+		expect(numbersOf(withNumber(BLUE, 'saturation', 10))).toMatchObject({ hue: 216, saturation: 10, brightness: 80 });
+		expect(numbersOf(withNumber(BLUE, 'brightness', 100))).toMatchObject({ hue: 216, saturation: 50, brightness: 100 });
+		expect(withNumber(BLUE, 'alpha', 40)).toEqual({ ...BLUE, a: 0.4 });
+
+		const before = numbersOf(BLUE);
+		expect(numbersOf(withNumber(BLUE, 'red', 7))).toMatchObject({ red: 7, green: before.green, blue: before.blue });
+		expect(numbersOf(withNumber(BLUE, 'green', 7))).toMatchObject({ red: before.red, green: 7, blue: before.blue });
+		expect(numbersOf(withNumber(BLUE, 'blue', 7))).toMatchObject({ red: before.red, green: before.green, blue: 7 });
+	});
+
+	it('changes nothing for the number which already shows', () => {
+		const fine: Picked = { h: 216.4, s: 0.503, v: 0.801, a: 0.337 };
+		for (const field of FIELDS) expect(withNumber(fine, field, numbersOf(fine)[field])).toBe(fine);
+	});
+
+	it('keeps a number inside its range, and rounds it', () => {
+		expect(withNumber(BLUE, 'hue', 999).h).toBe(360);
+		expect(withNumber(BLUE, 'hue', -5).h).toBe(0);
+		expect(withNumber(BLUE, 'saturation', 150).s).toBe(1);
+		expect(withNumber(BLUE, 'alpha', 33.4).a).toBe(0.33);
+		expect(numbersOf(withNumber(BLUE, 'red', 300)).red).toBe(255);
+		expect(withNumber(BLUE, 'red', Number.NaN)).toBe(BLUE);
+	});
+
+	it('reaches every value of red, green and blue exactly', () => {
+		let picked = BLUE;
+
+		for (let value = 0; value <= 255; value += 5) {
+			picked = withNumber(picked, 'red', value);
+			picked = withNumber(picked, 'green', 255 - value);
+			picked = withNumber(picked, 'blue', (value * 7) % 256);
+			expect(bytesOf(picked)).toEqual({ r: value, g: 255 - value, b: (value * 7) % 256 });
+		}
+	});
+
+	it('keeps the hue while red, green and blue are typed through a grey', () => {
+		let picked = pick({ r: 200, g: 100, b: 100 }, 1);
+		const hue = picked.h;
+
+		picked = withNumber(picked, 'red', 100);
+		expect(picked.h).toBe(hue);
+		expect(numbersOf(picked).saturation).toBe(0);
+	});
+});
+
+describe('hexOf and fromHex', () => {
+	it('stores six digits for a field without an opacity, whatever the opacity is', () => {
+		expect(hexOf(BLUE, false)).toBe('#668FCC');
+		expect(hexOf({ ...BLUE, a: 0.2 }, false)).toBe('#668FCC');
+	});
+
+	it('stores eight digits only for a colour which is not solid', () => {
+		expect(hexOf({ ...BLUE, a: 1 }, true)).toBe('#668FCC');
+		expect(hexOf({ ...BLUE, a: 0.999 }, true)).toBe('#668FCC');
+		expect(hexOf({ ...BLUE, a: 0.5 }, true)).toBe('#668FCC80');
+		expect(hexOf({ ...BLUE, a: 0 }, true)).toBe('#668FCC00');
+	});
+
+	it('reads back what it stored', () => {
+		for (const text of ['#1F6FEB', '#000000', '#FFFFFF', '#BC4C0099', '#12345601']) {
+			expect(hexOf(fromHex(text, true)!, true)).toBe(text);
+		}
+	});
+
+	it('drops the opacity of a colour where the field takes none', () => {
+		expect(fromHex('#BC4C0099', false)?.a).toBe(1);
+		expect(fromHex('#BC4C0099', true)?.a).toBeCloseTo(0.6, 9);
+		expect(picking({ r: 1, g: 2, b: 3, a: 0.5 }, false).a).toBe(1);
+	});
+
+	it('is null for what is no hex colour', () => {
+		expect(fromHex('red', true)).toBeNull();
+		expect(fromHex(null, true)).toBeNull();
+		expect(fromHex('#12', false)).toBeNull();
+	});
+
+	it('keeps what the colour before knows', () => {
+		expect(fromHex('#808080', false, BLUE)?.h).toBe(216);
+	});
+});
+
+describe('hexDigits and isWholeHex', () => {
+	it('keeps hex digits only, in capitals, as many as the field holds', () => {
+		expect(hexDigits('#1f6feb', false)).toBe('1F6FEB');
+		expect(hexDigits('  12 zz 34 ', false)).toBe('1234');
+		expect(hexDigits('1234567890', false)).toBe('123456');
+		expect(hexDigits('1234567890', true)).toBe('12345678');
+		expect(hexDigits('', true)).toBe('');
+	});
+
+	it('takes three or six digits, and four or eight with an opacity', () => {
+		expect(['', '1', '12', '123', '1234', '12345', '123456', '1234567', '12345678'].map((digits) => isWholeHex(digits, false))).toEqual([
+			false,
+			false,
+			false,
+			true,
+			false,
+			false,
+			true,
+			false,
+			false,
+		]);
+		expect(['123', '1234', '12345', '123456', '1234567', '12345678'].map((digits) => isWholeHex(digits, true))).toEqual([true, true, false, true, false, true]);
+	});
+});
+
+describe('the modes', () => {
+	it('are six, and nothing else is one', () => {
+		expect(MODES).toEqual(['hue', 'saturation', 'brightness', 'red', 'green', 'blue']);
+		for (const mode of MODES) expect(isMode(mode)).toBe(true);
+		for (const value of ['', 'Hue', 'alpha', 'lightness', null, undefined, 0, {}]) expect(isMode(value)).toBe(false);
+	});
+
+	it('start from black, which cannot be changed by accident', () => {
+		expect(bytesOf(BLACK)).toEqual({ r: 0, g: 0, b: 0 });
+		expect(BLACK.a).toBe(1);
+		expect(Object.isFrozen(BLACK)).toBe(true);
+		expect(rgbOf(BLACK)).toEqual({ r: 0, g: 0, b: 0 });
+	});
+});

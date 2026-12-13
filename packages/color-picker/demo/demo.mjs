@@ -1,0 +1,107 @@
+// The demo of the Color Picker interface: one form (a singleton) with every option at least once. The sandbox
+// builds it from this file; how a definition works is in sandbox/README.md, "Demos".
+import { collection, field, group } from '../../../sandbox/demo/define.mjs';
+
+/** A text field on the Color Picker, half as wide as the form, with the Color display the interface suggests. */
+const color = (key, name, spec) => field(key, name, { interface: 'color-picker', display: 'color', width: 'half', ...spec });
+
+const BRAND = [
+	{ name: 'Harbor', color: '#1F6FEB' },
+	{ name: 'Moss', color: '#2DA44E' },
+	{ name: 'Amber', color: '#D4A72C' },
+	{ name: 'Clay', color: '#BC4C00' },
+	{ name: 'Plum', color: '#8250DF' },
+	{ name: 'Slate', color: '#57606A' },
+	{ name: 'Paper', color: '#F6F8FA' },
+];
+
+export default collection('demo_color_picker', {
+	name: 'Color Picker',
+	icon: 'palette',
+	note: 'The Color Picker interface with every option',
+	singleton: true,
+	about:
+		'**Color Picker** shows a color with its hex text, and opens a picker with a color plane and a slider. ' +
+		'The letter in front of a number puts that component on the slider, and the plane shows the other two. ' +
+		'Drag a number sideways to change it, or click it to type.',
+
+	fields: [
+		group('recipes', 'Recipes', { open: true, icon: 'menu_book', text: 'The set-ups most fields want.' }, [
+			color('accent', 'No options', {
+				note: 'A solid color, stored as `#RRGGBB`. The slider starts on hue.',
+				options: {},
+				value: '#1F6FEB',
+			}),
+			color('overlay', 'With an opacity', {
+				note: 'A fourth number, A, and a color which is not solid is stored as `#RRGGBBAA`.',
+				options: { opacity: true },
+				value: '#BC4C0099',
+			}),
+			color('brand', 'With presets', {
+				note: 'The colors of a palette under the picker, one click each.',
+				options: { presets: BRAND },
+				value: '#2DA44E',
+			}),
+			color('highlight', 'Presets and an opacity', {
+				note: 'A preset may hold an opacity of its own.',
+				options: {
+					opacity: true,
+					presets: [...BRAND, { name: 'Shade', color: '#00000066' }, { name: 'Glow', color: '#FFFFFF99' }],
+				},
+				value: '#8250DFCC',
+			}),
+		]),
+
+		group('slider', 'Slider', { icon: 'tune', text: 'What the slider holds when the picker opens. The letters in the picker change it at any time.' }, [
+			color('by_saturation', 'Saturation', {
+				note: 'The plane is hue by brightness.',
+				options: { mode: 'saturation' },
+				value: '#D4A72C',
+			}),
+			color('by_brightness', 'Brightness', {
+				note: 'The plane is hue by saturation.',
+				options: { mode: 'brightness' },
+				value: '#2DA44E',
+			}),
+			color('by_red', 'Red', {
+				note: 'The plane is blue by green.',
+				options: { mode: 'red' },
+				value: '#BC4C00',
+			}),
+			color('by_green', 'Green', {
+				note: 'The plane is blue by red.',
+				options: { mode: 'green' },
+				value: '#8250DF',
+			}),
+			color('by_blue', 'Blue', {
+				note: 'The plane is red by green.',
+				options: { mode: 'blue' },
+				value: '#1F6FEB',
+			}),
+		]),
+
+		group('states', 'States', { icon: 'toggle_on', text: 'What a field looks like without a color, read-only, and with a value which is no hex color.' }, [
+			color('empty', 'No color yet', {
+				note: 'The picker opens on black, and has no old color to go back to.',
+				options: {},
+				value: null,
+			}),
+			color('locked', 'Read-only', {
+				note: 'The color shows, and the picker does not open.',
+				options: {},
+				readonly: true,
+				value: '#57606A',
+			}),
+			color('themed', 'A variable of the theme', {
+				note: 'A value which was written elsewhere, such as `var(--theme--primary)`, is shown as the color it stands for. Picking one replaces it by a hex color.',
+				options: {},
+				value: 'var(--theme--primary)',
+			}),
+			color('named', 'A name of CSS', {
+				note: 'So is a name or a function of CSS, such as `rebeccapurple`.',
+				options: {},
+				value: 'rebeccapurple',
+			}),
+		]),
+	],
+});

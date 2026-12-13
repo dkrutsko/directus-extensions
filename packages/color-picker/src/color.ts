@@ -1,0 +1,166 @@
+// Colours as numbers and as text. No Vue, no DOM library and no Directus, so the unit tests run this in Node.
+
+/** Red, green and blue from 0 to 255. Fractions are allowed: `bytes` rounds them. */
+export interface Rgb {
+	r: number;
+	g: number;
+	b: number;
+}
+
+/** A colour with its opacity, from 0 (clear) to 1 (solid). */
+export interface Rgba extends Rgb {
+	a: number;
+}
+
+/**
+ * What a colour says about hue, saturation and brightness. A grey has no hue and black has no saturation: those are
+ * `null`, so the caller can keep the ones it had.
+ */
+export interface Hsv {
+	/** Degrees, from 0 up to but not including 360. */
+	h: number | null;
+	/** From 0 to 1. */
+	s: number | null;
+	/** From 0 to 1. */
+	v: number;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+	return value < min ? min : value > max ? max : value;
+}
+
+/**
+ * The colour of a hue (degrees; 360 is 0 again), a saturation and a brightness (0 to 1 each). `out` is filled and
+ * returned, so that painting a plane makes no object per pixel.
+ */
+export function hsvToRgb(h: number, s: number, v: number, out: Rgb = { r: 0, g: 0, b: 0 }): Rgb {
+	const sector = (((h % 360) + 360) % 360) / 60;
+	const index = Math.floor(sector);
+	const part = sector - index;
+
+	const top = v * 255;
+	const low = top * (1 - s);
+	const falling = top * (1 - s * part);
+	const rising = top * (1 - s * (1 - part));
+
+	switch (index) {
+		case 0:
+			out.r = top;
+			out.g = rising;
+			out.b = low;
+			break;
+		case 1:
+			out.r = falling;
+			out.g = top;
+			out.b = low;
+			break;
+		case 2:
+			out.r = low;
+			out.g = top;
+			out.b = rising;
+			break;
+		case 3:
+			out.r = low;
+			out.g = falling;
+			out.b = top;
+			break;
+		case 4:
+			out.r = rising;
+			out.g = low;
+			out.b = top;
+			break;
+		default:
+			out.r = top;
+			out.g = low;
+			out.b = falling;
+	}
+
+	return out;
+}
+
+export function rgbToHsv(r: number, g: number, b: number): Hsv {
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	const spread = max - min;
+
+	if (max <= 0) return { h: null, s: null, v: 0 };
+	if (spread <= 0) return { h: null, s: 0, v: max / 255 };
+
+	let h: number;
+	if (max === r) h = ((g - b) / spread) % 6;
+	else if (max === g) h = (b - r) / spread + 2;
+	else h = (r - g) / spread + 4;
+
+	h *= 60;
+	if (h < 0) h += 360;
+
+	return { h, s: spread / max, v: max / 255 };
+}
+
+/** The colour in whole numbers from 0 to 255. */
+export function bytes(color: Rgb): Rgb {
+	return {
+		r: clamp(Math.round(color.r), 0, 255),
+		g: clamp(Math.round(color.g), 0, 255),
+		b: clamp(Math.round(color.b), 0, 255),
+	};
+}
+
+/** How light a colour looks, from 0 to 255: green counts most and blue least. */
+export function lightness(color: Rgb): number {
+	return (color.r * 11 + color.g * 16 + color.b * 5) / 32;
+}
+
+const HEX = /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/**
+ * Reads a hex colour: three, four, six or eight digits, with or without the `#`. The fourth digit or pair is the
+ * opacity, as CSS writes it. Anything else is `null`.
+ */
+export function parseHex(text: unknown): Rgba | null {
+	if (typeof text !== 'string') return null;
+
+	const digits = HEX.exec(text.trim())?.[1];
+	if (!digits) return null;
+
+	const short = digits.length < 6;
+	const at = (index: number) => (short ? parseInt(digits[index]! + digits[index]!, 16) : parseInt(digits.slice(index * 2, index * 2 + 2), 16));
+	const hasAlpha = digits.length === 4 || digits.length === 8;
+
+	return { r: at(0), g: at(1), b: at(2), a: hasAlpha ? at(3) / 255 : 1 };
+}
+
+const pair = (value: number) => clamp(Math.round(value), 0, 255).toString(16).toUpperCase().padStart(2, '0');
+
+/** `#RRGGBB` in capitals, or `#RRGGBBAA` when an opacity (0 to 1) is given. */
+export function toHex(color: Rgb, alpha?: number): string {
+	return `#${pair(color.r)}${pair(color.g)}${pair(color.b)}${alpha === undefined ? '' : pair(alpha * 255)}`;
+}
+
+// What a browser answers when asked for a computed colour: `rgb(1, 2, 3)`, `rgba(1, 2, 3, 0.5)`, and in the newer
+// syntax `rgb(1 2 3 / 0.5)` or `rgb(1 2 3 / 50%)`.
+const NUMBER = '(-?\\d*\\.?\\d+(?:e[+-]?\\d+)?)';
+const FUNCTION = new RegExp(`^rgba?\\(\\s*${NUMBER}[\\s,]+${NUMBER}[\\s,]+${NUMBER}(?:\\s*[,/]\\s*${NUMBER}(%?))?\\s*\\)$`, 'i');
+
+/** Reads `rgb(...)` or `rgba(...)` as a browser writes a computed colour. Anything else is `null`. */
+export function parseRgbFunction(text: unknown): Rgba | null {
+	if (typeof text !== 'string' || text.length > 100) return null;
+
+	const match = FUNCTION.exec(text.trim());
+	if (!match) return null;
+
+	const alpha = match[4] === undefined ? 1 : Number(match[4]) / (match[5] ? 100 : 1);
+
+	return {
+		r: clamp(Number(match[1]), 0, 255),
+		g: clamp(Number(match[2]), 0, 255),
+		b: clamp(Number(match[3]), 0, 255),
+		a: clamp(alpha, 0, 1),
+	};
+}
+
+/** The colour as CSS takes it. Only numbers reach the text, so it is safe in a style. */
+export function toCss(color: Rgb, alpha = 1): string {
+	const { r, g, b } = bytes(color);
+	return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(clamp(alpha, 0, 1) * 1000) / 1000})`;
+}
