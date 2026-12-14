@@ -6,9 +6,10 @@
 //
 // Notes on the styles, which have no comments of their own (the build would ship them):
 // - The line is a grid of columns of one width, five of them in the full dialog and fewer in a narrow window. The
-//   ratio has a box as wide as its longest form, which a hidden text of that form sizes, and ends at the end of
-//   it, so nothing in the line moves when a ratio gains a digit. A line like the one above the buttons of the
-//   dialog parts it from the numbers.
+//   ratio has a box as wide as its widest form, which hidden texts size, and ends at the end of it, so nothing in
+//   the line moves when a ratio changes. The hidden texts are that form in each of the ten digits: tabular digits
+//   are not all as wide where the system fits every glyph to whole pixels, as Linux does, and there `11.82:1` is
+//   wider than `21.00:1`. A line like the one above the buttons of the dialog parts it from the numbers.
 // - A contrast is two letters in a pair of squares, the new colour on the other one and the other one on the new
 //   colour, then the ratio and a sign: two ticks, one tick, a large letter, a cross. The sign has the colour of
 //   the app for success, for a warning or for danger, and never says by colour alone. A square whose colour is
@@ -216,7 +217,8 @@ async function fix(at: number) {
 .cp-ratio::before {
 	block-size: 0;
 	overflow: hidden;
-	content: '21.00:1';
+	content: '00.00:1\A 11.11:1\A 22.22:1\A 33.33:1\A 44.44:1\A 55.55:1\A 66.66:1\A 77.77:1\A 88.88:1\A 99.99:1';
+	white-space: pre;
 	visibility: hidden;
 }
 
