@@ -54,16 +54,20 @@
 // - A contrast which is not enough for text is a button, with a shade under the pointer. Every contrast has the
 //   room for that shade and for the ring of the focus around its content, as padding which a margin takes back:
 //   so a button and one which is none are one box, and nothing moves when a click turns the one into the other.
+// - A swatch at the foot says again that it is round where it has the focus: the app gives every button which
+//   has the focus the radius of its ring (app/src/styles/_base.scss:45-49), with a selector which wins over the
+//   one of the swatch.
 // - `forced-color-adjust: none` keeps the swatches in their colours under a contrast theme. The letter which is
 //   on has it too: without it the browser lays a plate in the colour of the page behind the letter, which hides
 //   it on the highlight.
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue';
-import { bytes, contrast, ENOUGH, faintOn, isPlainColorText, levelOf, over, parseHex, toCss, toHslCss, type Level, type Rgb } from './color';
+import { ENOUGH, faintOn, isPlainColorText, parseHex, toCss, toHslCss, type Level, type Rgb } from './color';
 import { cssColor } from './css';
 import { useTexts } from './i18n';
 import type { Preset } from './options';
 import Plane from './plane.vue';
 import {
+	AXES,
 	bytesOf,
 	fromHex,
 	hexDigits,
@@ -76,7 +80,8 @@ import {
 	numbersOf,
 	picking,
 	positionOf,
-	reachable,
+	SUFFIXES,
+	versusOf,
 	withNumber,
 	type Field,
 	type Mode,
@@ -120,40 +125,27 @@ interface Row {
 	field: Field;
 	/** The letter on the button in front of the number. It is the same in every language, as RGB and HSB are. */
 	letter: string;
-	suffix: string;
 	sensitivity: number;
 	/** The mode which the button turns on. Opacity has none: its button makes the colour solid. */
 	mode: Mode | null;
 }
 
 const RGB: Row[] = [
-	{ field: 'red', letter: 'R', suffix: '', sensitivity: 0.3, mode: 'red' },
-	{ field: 'green', letter: 'G', suffix: '', sensitivity: 0.3, mode: 'green' },
-	{ field: 'blue', letter: 'B', suffix: '', sensitivity: 0.3, mode: 'blue' },
+	{ field: 'red', letter: 'R', sensitivity: 0.3, mode: 'red' },
+	{ field: 'green', letter: 'G', sensitivity: 0.3, mode: 'green' },
+	{ field: 'blue', letter: 'B', sensitivity: 0.3, mode: 'blue' },
 ];
 
-const ALPHA: Row = { field: 'alpha', letter: 'A', suffix: '%', sensitivity: 0.1, mode: null };
+const ALPHA: Row = { field: 'alpha', letter: 'A', sensitivity: 0.1, mode: null };
 
 const HSB: Row[] = [
-	{ field: 'hue', letter: 'H', suffix: '°', sensitivity: 0.4, mode: 'hue' },
-	{ field: 'saturation', letter: 'S', suffix: '%', sensitivity: 0.1, mode: 'saturation' },
-	{ field: 'brightness', letter: 'B', suffix: '%', sensitivity: 0.1, mode: 'brightness' },
+	{ field: 'hue', letter: 'H', sensitivity: 0.4, mode: 'hue' },
+	{ field: 'saturation', letter: 'S', sensitivity: 0.1, mode: 'saturation' },
+	{ field: 'brightness', letter: 'B', sensitivity: 0.1, mode: 'brightness' },
 ];
-
-// What the plane shows in each mode, from left to right and from bottom to top.
-const AXES: Record<Mode, { x: Field; y: Field; z: Field }> = {
-	hue: { x: 'saturation', y: 'brightness', z: 'hue' },
-	saturation: { x: 'hue', y: 'brightness', z: 'saturation' },
-	brightness: { x: 'hue', y: 'saturation', z: 'brightness' },
-	red: { x: 'blue', y: 'green', z: 'red' },
-	green: { x: 'blue', y: 'red', z: 'green' },
-	blue: { x: 'red', y: 'green', z: 'blue' },
-};
 
 /** What a component is called, in the user's language. */
 const nameOf = (field: Field) => text(field === 'alpha' ? 'opacity' : field);
-
-const SUFFIXES: Record<Field, string> = { red: '', green: '', blue: '', alpha: '%', hue: '°', saturation: '%', brightness: '%' };
 
 const mode = ref<Mode>(props.startMode);
 
@@ -211,19 +203,14 @@ const measuring = computed<Picked>(() => (props.opacity ? props.modelValue : { .
  * the other one behind it, so that is what is measured and shown. One which is not enough for text is a button
  * (`fix`), where a colour of the same hue and opacity can be enough.
  */
-const versus = computed(() => {
-	const picked = { ...bytesOf(props.modelValue), a: measuring.value.a };
-
-	return props.contrast.flatMap(({ name, color }) => {
+const versus = computed(() =>
+	props.contrast.flatMap(({ name, color }) => {
 		const other = parseHex(color);
 		if (!other) return [];
 
-		const shown = bytes(over(picked, other));
-		const measured = contrast(shown, other);
+		const { shown, ratio: measured, level, fix } = versusOf(measuring.value, other);
 		const ratio = `${measured.toFixed(2)}:1`;
-		const level = levelOf(measured);
 		const short = level === 'low' || level === 'large' ? level : null;
-		const fix = short !== null && reachable(measuring.value, other, ENOUGH);
 
 		return [
 			{
@@ -241,8 +228,8 @@ const versus = computed(() => {
 				shownFaint: !props.ground || faintOn({ ...shown, a: 1 }, props.ground),
 			},
 		];
-	});
-});
+	}),
+);
 
 const line = ref<HTMLElement | null>(null);
 
@@ -307,6 +294,16 @@ let hexBefore: Picked | null = null;
 
 const hex = computed(() => hexOf(props.modelValue, props.opacity).slice(1));
 const hexShown = computed(() => hexText.value ?? hex.value);
+
+// What is typed stays in the box until something else changes the colour: a number, the plane, a preset. The box
+// then shows what the colour has become.
+watch(hex, (now) => {
+	const typed = hexText.value;
+	if (typed === null) return;
+
+	const spelt = isWholeHex(typed, props.opacity) ? fromHex(typed, props.opacity, props.modelValue) : null;
+	if (!spelt || hexOf(spelt, props.opacity).slice(1) !== now) hexText.value = now;
+});
 
 function onHexFocus(event: FocusEvent) {
 	hexBefore = props.modelValue;
@@ -663,7 +660,7 @@ function choose(color: string) {
 							:model-value="numbers[row.field]"
 							:max="LIMITS[row.field]"
 							:label="nameOf(row.field)"
-							:suffix="row.suffix"
+							:suffix="SUFFIXES[row.field]"
 							:sensitivity="row.sensitivity"
 							:input="input"
 							:data-field="row.field"
@@ -760,6 +757,7 @@ function choose(color: string) {
 			<div
 				v-if="dotCount > 0"
 				ref="dots"
+				v-memo="[swatches, recents, dotNow, ground, text('presets'), text('presets_recent'), text('recent'), text('recent_label')]"
 				class="cp-presets"
 				role="toolbar"
 				:aria-label="recents.length ? text('presets_recent') : text('presets')"
@@ -920,7 +918,7 @@ function choose(color: string) {
 }
 
 .cp-swatch:focus-visible {
-	outline: 2px solid var(--theme--primary);
+	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: -2px;
 }
 
@@ -955,10 +953,8 @@ function choose(color: string) {
 	font: inherit;
 	font-weight: 600;
 	cursor: pointer;
-	transition:
-		background-color 125ms ease-out,
-		border-color 125ms ease-out,
-		color 125ms ease-out;
+	transition: var(--fast, 125ms) var(--transition, ease);
+	transition-property: background-color, border-color, color;
 }
 
 .cp-button:hover {
@@ -966,7 +962,7 @@ function choose(color: string) {
 }
 
 .cp-button:focus-visible {
-	outline: 2px solid var(--theme--primary);
+	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: 2px;
 }
 
@@ -1020,7 +1016,7 @@ function choose(color: string) {
 }
 
 .cp-versus:focus-visible {
-	outline: 2px solid var(--theme--primary);
+	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: 2px;
 }
 
@@ -1230,7 +1226,7 @@ function choose(color: string) {
 	background: var(--cp-check);
 	cursor: pointer;
 	forced-color-adjust: none;
-	transition: transform 125ms ease-out;
+	transition: transform var(--fast, 125ms) var(--transition, ease);
 }
 
 .cp-dot.cp-faint {
@@ -1247,8 +1243,16 @@ function choose(color: string) {
 }
 
 .cp-dot:focus-visible {
-	outline: 2px solid var(--theme--primary);
+	border-radius: 50%;
+	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cp-button,
+	.cp-dot {
+		transition: none;
+	}
 }
 
 @media (forced-colors: active) {

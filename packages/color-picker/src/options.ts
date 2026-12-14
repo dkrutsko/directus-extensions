@@ -1,6 +1,6 @@
 // The options of a field as the component uses them. No Vue, no DOM library and no Directus, so the unit tests run
 // this in Node.
-import { parseHex, toHex, type Rgb } from './color';
+import { parseHex, stored, toHex, type Rgb } from './color';
 import { isMode, type Mode } from './picker';
 import { DEFAULT_PLACEMENT, isPlacement, type Placement } from './place';
 import { RECENT_MOST } from './recent';
@@ -87,7 +87,7 @@ function readPresets(raw: unknown, opacity: boolean): Preset[] {
 		const parsed = parseHex(color);
 		if (!parsed) continue;
 
-		const hex = toHex(parsed, opacity && parsed.a < 1 ? parsed.a : undefined);
+		const hex = stored(parsed, opacity);
 
 		colors.push({ name: nameOf(name) || hex, color: hex });
 	}

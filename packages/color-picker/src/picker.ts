@@ -1,6 +1,6 @@
 // The state of the picker: the colour being picked, where it sits on the plane and the slider, and what each
 // control does to it. No Vue, no DOM library and no Directus, so the unit tests run this in Node.
-import { bytes, clamp, contrast, hsvToRgb, over, parseHex, rgbToHsv, toHex, type Rgb, type Rgba } from './color';
+import { bytes, clamp, contrast, ENOUGH, hsvToRgb, levelOf, over, parseHex, rgbToHsv, stored, type Level, type Rgb, type Rgba } from './color';
 
 /**
  * The component which the slider holds. The plane shows the other two of its family: with `hue` on the slider the
@@ -64,9 +64,33 @@ export function pick(color: Rgb, alpha: number, previous: Picked = BLACK): Picke
 	};
 }
 
-/** The contrast of a picked colour with another one as the picker shows it: one which is not solid lies over the other. */
+/** A picked colour as it shows on another one: one which is not solid lets the other through. */
+function shownOn(picked: Picked, other: Rgb): Rgb {
+	return bytes(over({ ...bytesOf(picked), a: picked.a }, other));
+}
+
+/** The contrast of a picked colour with another one as the picker shows it. */
 function contrastWith(picked: Picked, other: Rgb): number {
-	return contrast(bytes(over({ ...bytesOf(picked), a: picked.a }, other)), other);
+	return contrast(shownOn(picked, other), other);
+}
+
+/** One contrast of the picker: the colour as it shows on the other one, the ratio, what it is enough for, and whether `legible` has a colour which is enough for text where this one is not. */
+export interface Versus {
+	shown: Rgb;
+	ratio: number;
+	level: Level;
+	fix: boolean;
+}
+
+/**
+ * The contrast of a picked colour with another one, as the picker shows and measures it. It is the one measure
+ * of the line and of `legible`, so what a click on a contrast picks is enough in the line too.
+ */
+export function versusOf(picked: Picked, other: Rgb): Versus {
+	const shown = shownOn(picked, other);
+	const ratio = contrast(shown, other);
+
+	return { shown, ratio, level: levelOf(ratio), fix: ratio < ENOUGH && reachable(picked, other, ENOUGH) };
 }
 
 /**
@@ -197,12 +221,37 @@ export function moved(picked: Picked, mode: Mode, to: Position): Picked {
 	}
 }
 
+/** The opacity as the byte a hex colour holds. */
+const alphaByte = (picked: Picked) => Math.round(clamp(picked.a, 0, 1) * 255);
+
 /** The numbers of the picker, in the order the panel shows them. */
 export const FIELDS = ['red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'brightness'] as const;
 export type Field = (typeof FIELDS)[number];
 
 /** The largest value of each number; the smallest is 0. */
 export const LIMITS: Record<Field, number> = { red: 255, green: 255, blue: 255, alpha: 100, hue: 360, saturation: 100, brightness: 100 };
+
+/** What stands after each number. */
+export const SUFFIXES: Record<Field, string> = { red: '', green: '', blue: '', alpha: '%', hue: '°', saturation: '%', brightness: '%' };
+
+/** The numbers which the plane and the slider show in each mode: `x` from left to right, `y` and `z` upwards. */
+export const AXES: Record<Mode, { x: Field; y: Field; z: Field }> = {
+	hue: { x: 'saturation', y: 'brightness', z: 'hue' },
+	saturation: { x: 'hue', y: 'brightness', z: 'saturation' },
+	brightness: { x: 'hue', y: 'saturation', z: 'brightness' },
+	red: { x: 'blue', y: 'green', z: 'red' },
+	green: { x: 'blue', y: 'red', z: 'green' },
+	blue: { x: 'red', y: 'green', z: 'blue' },
+};
+
+/**
+ * The opacity as the whole number its field shows. Only a solid colour shows 100 and only a clear one 0, as the
+ * byte of a hex colour has them: one a hair from solid shows 99, so that 100 can be typed to make it solid.
+ */
+function alphaOf(picked: Picked): number {
+	const byte = alphaByte(picked);
+	return byte >= 255 ? 100 : byte <= 0 ? 0 : clamp(Math.round(picked.a * 100), 1, 99);
+}
 
 /** The picked colour as the whole numbers the fields show. */
 export function numbersOf(picked: Picked): Record<Field, number> {
@@ -212,7 +261,7 @@ export function numbersOf(picked: Picked): Record<Field, number> {
 		red: r,
 		green: g,
 		blue: b,
-		alpha: Math.round(picked.a * 100),
+		alpha: alphaOf(picked),
 		hue: Math.round(picked.h),
 		saturation: Math.round(picked.s * 100),
 		brightness: Math.round(picked.v * 100),
@@ -246,15 +295,12 @@ export function withNumber(picked: Picked, field: Field, value: number): Picked 
 	return pick(color, picked.a, picked);
 }
 
-/** The opacity as the byte a hex colour holds. */
-const alphaByte = (picked: Picked) => Math.round(picked.a * 255);
-
 /**
  * What the field stores for a picked colour: `#RRGGBB`, or `#RRGGBBAA` when the field takes an opacity and the
  * colour is not solid. That is the form the stock Color interface stores.
  */
 export function hexOf(picked: Picked, opacity: boolean): string {
-	return toHex(bytesOf(picked), opacity && alphaByte(picked) < 255 ? picked.a : undefined);
+	return stored({ ...bytesOf(picked), a: picked.a }, opacity);
 }
 
 /** The picked colour for a colour read from text. Without `opacity` it is solid whatever the text says. */

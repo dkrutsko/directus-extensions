@@ -1,7 +1,7 @@
 // The colours which were picked last, which the picker offers again after the presets. They are kept in the
 // browser's storage, so they are the same for every field of the Data Studio in that browser, and nowhere else.
 // No Vue, no DOM library and no Directus: the storage is handed in, so the unit tests run this in Node.
-import { parseHex, toHex } from './color';
+import { parseHex, stored } from './color';
 
 /** The one key of the browser's storage which the extension writes. */
 export const RECENT_KEY = 'directus-extension-color-picker.recent';
@@ -21,7 +21,7 @@ export interface Store {
 /** A colour as it is remembered: `#RRGGBB`, or `#RRGGBBAA` when it is not solid. `null` for what is no hex colour. */
 function normal(value: unknown): string | null {
 	const color = parseHex(value);
-	return color ? toHex(color, color.a < 1 ? color.a : undefined) : null;
+	return color ? stored(color, true) : null;
 }
 
 /** What is in the storage, which may be anything: the hex colours of a list, each once, newest first. */
@@ -82,7 +82,7 @@ export function saveRecent(store: Store | null | undefined, value: unknown): voi
 export function recentFor(list: readonly string[], presets: readonly string[], opacity: boolean, most: number): string[] {
 	const fit = (value: string) => {
 		const color = parseHex(value);
-		return color ? toHex(color, opacity && color.a < 1 ? color.a : undefined) : null;
+		return color ? stored(color, opacity) : null;
 	};
 
 	const taken = new Set(presets.map(fit));

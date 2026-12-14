@@ -43,6 +43,10 @@ const VALUES = {
 	ground: '#102030',
 	locked: '#57606A',
 	themed: 'var(--theme--primary)',
+	mixed: 'var(--theme--primary-accent)',
+	junk: 'not a color',
+	named: 'rebeccapurple',
+	nearly: '#336699FE',
 	empty: null,
 	stock: '#2DA44E80',
 };
@@ -132,6 +136,12 @@ test.beforeAll(async ({ api }) => {
 			field('versus_pick'),
 			field('locked', { readonly: true }),
 			field('themed'),
+			// Values which are no hex colour: a variable of the theme which is a mix of two colours, a text which is no
+			// colour at all, and a name. And a colour one step of its opacity from solid.
+			field('mixed'),
+			field('junk'),
+			field('named'),
+			field('nearly', { options: { opacity: true } }),
 			field('empty'),
 			// A field as the stock Color interface leaves it: its options are ours too, and it has no option for the
 			// default colours.
@@ -1367,6 +1377,165 @@ test('the box of the new and the old color keeps its size and gets no border whi
 	expect(await box.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
 });
 
+test('a number which was typed gives way to what another control makes of the color', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	const scrub = (name: string) => card(page).locator(`.cp-scrub[data-field="${name}"]`);
+	const type = async (name: string, digits: string) => {
+		await scrub(name).click();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.type(digits);
+	};
+
+	// A red is typed and its box keeps the focus while the saturation is dragged, which changes the red.
+	await type('red', '120');
+	await expect(hex(page)).toHaveValue('786FEB');
+
+	await press(page, scrub('saturation'), [0.5, 0.5], [-0.3, 0.5]);
+	await expect(number(page, 'red')).toBeFocused();
+	await expect(hex(page)).not.toHaveValue('786FEB');
+
+	// The box shows the red the colour has now, and leaving it does not write the old one back.
+	const shown = await hex(page).inputValue();
+	expect(parseInt(shown.slice(0, 2), 16)).toBeGreaterThan(120);
+	await expect(number(page, 'red')).toHaveValue(String(parseInt(shown.slice(0, 2), 16)));
+
+	await card(page).locator('.cp-select').click();
+	await expect(boxOf(page, 'plain')).toHaveValue(`#${shown}`);
+
+	// A number which was typed and left is not what the wheel goes on from, once a preset has changed it.
+	await open(page, 'plain');
+	await type('red', '120');
+	await hex(page).click();
+	await card(page).locator('.cp-preset[data-color="#6644FF"]').click();
+	await expect(number(page, 'red')).toHaveValue('102');
+
+	await scrub('red').hover();
+	await page.mouse.wheel(0, -100);
+	await expect(number(page, 'red')).toHaveValue('103');
+	await expect(hex(page)).toHaveValue('6744FF');
+
+	// The box of the hex colour follows too while it has the focus.
+	await hex(page).click();
+	await scrub('red').hover();
+	await page.waitForTimeout(100);
+	await page.mouse.wheel(0, -100);
+	await expect(hex(page)).toBeFocused();
+	await expect(hex(page)).toHaveValue('6844FF');
+
+	// Escape in a number puts back what was there when its typing began, not a value from before another control.
+	await type('green', '200');
+	await press(page, scrub('brightness'), [0.5, 0.5], [-0.3, 0.5]);
+	const green = await number(page, 'green').inputValue();
+	expect(Number(green)).toBeLessThan(200);
+	await page.keyboard.press('Escape');
+	await expect(number(page, 'green')).toHaveValue(green);
+	await expect(card(page)).toBeVisible();
+});
+
+test('the opacity shows 100 only for a solid color, so one a step from solid is made solid by typing it', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'nearly');
+
+	await expect(number(page, 'alpha')).toHaveValue('99%');
+	await expect(hex(page)).toHaveValue('336699FE');
+
+	await card(page).locator('.cp-scrub[data-field="alpha"]').click();
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.type('100');
+	await expect(hex(page)).toHaveValue('336699');
+});
+
+test('a stored value which is no hex color stays as it is until a color is picked', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+
+	// A text which is no colour: it is shown, with no colour beside it, and the picker opens on black with no old one.
+	await expect(boxOf(page, 'junk')).toHaveValue('not a color');
+	await expect(fieldOf(page, 'junk').locator('.color-picker')).toHaveClass(/cp-empty/);
+	await open(page, 'junk');
+	await expect(hex(page)).toHaveValue('000000');
+	await expect(card(page).locator('.cp-old')).toBeDisabled();
+	await card(page).locator('.cp-cancel').click();
+	await expect(boxOf(page, 'junk')).toHaveValue('not a color');
+
+	// A name: its colour is shown, the name stays, and what is picked is stored as a hex colour.
+	await expect(boxOf(page, 'named')).toHaveValue('rebeccapurple');
+	await expect.poll(() => background(fieldOf(page, 'named').locator('.cp-open-color'))).toBe('rgb(102, 51, 153)');
+	await open(page, 'named');
+	await expect(hex(page)).toHaveValue('663399');
+	await card(page).locator('.cp-select').click();
+	await expect(boxOf(page, 'named')).toHaveValue('#663399');
+});
+
+test('a color which the browser answers as a mix is read: a variable of the theme which is one, and one which is typed', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+
+	// The accent of the app's primary colour is a mix of two colours.
+	const mixed = await page.evaluate(() => {
+		const probe = document.body.appendChild(document.createElement('span'));
+		probe.style.color = 'var(--theme--primary-accent)';
+		const answer = getComputedStyle(probe).color;
+		probe.remove();
+		return answer;
+	});
+
+	expect(mixed).toMatch(/^color\(srgb /);
+	await expect(fieldOf(page, 'mixed').locator('.color-picker')).not.toHaveClass(/cp-empty/);
+	await expect.poll(() => background(fieldOf(page, 'mixed').locator('.cp-open-color'))).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+
+	await open(page, 'mixed');
+	await expect(hex(page)).not.toHaveValue('000000');
+	await expect(card(page).locator('.cp-old')).toBeEnabled();
+	await card(page).locator('.cp-cancel').click();
+	await expect(boxOf(page, 'mixed')).toHaveValue('var(--theme--primary-accent)');
+
+	// A mix which is typed is stored as the hex colour it comes to; one of a colour of the system is not taken.
+	await boxOf(page, 'empty').fill('color-mix(in srgb, red, blue)');
+	await boxOf(page, 'empty').press('Tab');
+	await expect(boxOf(page, 'empty')).toHaveValue('#800080');
+
+	await boxOf(page, 'empty').fill('color-mix(in srgb, Canvas, blue)');
+	await boxOf(page, 'empty').press('Tab');
+	await expect(boxOf(page, 'empty')).toHaveValue('#800080');
+});
+
+test('a copy which the browser refuses says nothing and breaks nothing', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	const button = letter(page, 'hex');
+
+	// Refused, as it is without the permission.
+	await page.evaluate(() =>
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('refused')) } }),
+	);
+	await button.click();
+	await page.waitForTimeout(300);
+	await expect(button).not.toHaveClass(/cp-done/);
+	await expect(button.locator('.v-icon i')).toHaveAttribute('data-icon', 'content_copy');
+
+	// Not there at all, as on a page without https.
+	await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+	await button.click();
+	await page.waitForTimeout(300);
+	await expect(button).not.toHaveClass(/cp-done/);
+
+	// The picker goes on as before.
+	await hex(page).fill('112233');
+	await expect(number(page, 'red')).toHaveValue('17');
+});
+
+test('Enter with Ctrl or Cmd selects the color, as the button does', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	await hex(page).fill('112233');
+	await page.keyboard.press('ControlOrMeta+Enter');
+	await expect(card(page)).toHaveCount(0);
+	await expect(boxOf(page, 'plain')).toHaveValue('#112233');
+});
+
 test('a read-only field shows its color and opens nothing', async ({ page }) => {
 	await openItem(page, COLLECTION, still);
 
@@ -2273,5 +2442,89 @@ test("a text is the project's translation, else the app's own text in the langua
 		await context.close();
 	} finally {
 		await clean();
+	}
+});
+
+test('for a user who reads from right to left the picker opens on the other side, and the arrow keys follow the swatches', async ({ browser, api }) => {
+	const WHO = { email: 'right-to-left@example.com', password: 'sandbox-right-to-left' };
+
+	const clean = async () => {
+		for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${WHO.email}&fields=id`)) await api.delete(`/users/${user.id}`);
+	};
+
+	await clean();
+
+	// A window wide enough for the picker to stand beside a field which is half as wide as the form.
+	const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1800, height: 1000 } });
+
+	try {
+		const { role } = await api.get<{ role: string }>('/users/me?fields=role');
+		await api.post('/users', { ...WHO, role, language: 'ar-SA' });
+
+		await context.addCookies([{ name: 'license-banner-dismissed', value: 'true', url: BASE_URL }]);
+		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
+
+		const arabic = await context.newPage();
+		const errors: string[] = [];
+		arabic.on('pageerror', (error) => errors.push(String(error)));
+		arabic.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+
+		await openItem(arabic, COLLECTION, still);
+		await expect(arabic.locator('html')).toHaveAttribute('dir', 'rtl');
+
+		// The end of a line is its left: the picker of a field which wants it there stands to the left of the field.
+		await open(arabic, 'at_end');
+		await expect(card(arabic)).toHaveAttribute('data-side', 'left');
+
+		const [box, beside] = [(await fieldOf(arabic, 'at_end').locator('.color-picker').boundingBox())!, (await card(arabic).boundingBox())!];
+		expect(beside.x + beside.width).toBeLessThanOrEqual(box.x);
+		await card(arabic).locator('.cp-cancel').click();
+		await expect(card(arabic)).toHaveCount(0);
+
+		// The swatches run from right to left, and so do the arrow keys.
+		await open(arabic, 'crowd');
+
+		const dots = card(arabic).locator('.cp-dot');
+		const [first, second] = [(await dots.nth(0).boundingBox())!, (await dots.nth(1).boundingBox())!];
+		expect(second.x).toBeLessThan(first.x);
+
+		await dots.nth(0).focus();
+		await arabic.keyboard.press('ArrowLeft');
+		await expect(dots.nth(1)).toBeFocused();
+		await arabic.keyboard.press('ArrowRight');
+		await expect(dots.nth(0)).toBeFocused();
+
+		// The numbers and the hex colour read from left to right in every language.
+		expect(await hex(arabic).evaluate((element) => getComputedStyle(element).direction)).toBe('ltr');
+		await expect(number(arabic, 'red')).toHaveValue('51');
+
+		expect(errors).toEqual([]);
+	} finally {
+		await context.close();
+		await clean();
+	}
+});
+
+test('the comparison of a revision shows the old and the new color, and neither can be changed', async ({ page, api }) => {
+	const id = (await api.post(`/items/${COLLECTION}`, { ...VALUES, plain: '#112233' })).id;
+	await api.patch(`/items/${COLLECTION}/${id}`, { plain: '#445566' });
+
+	await openItem(page, COLLECTION, id);
+	await page.getByText('Revisions', { exact: true }).first().click();
+	await page.locator('.revision-item').last().click();
+
+	// Both sides of the comparison draw the field, with its colour, and take no change.
+	const sides = page.locator('#dialog-outlet .field[data-field="plain"] .color-picker');
+	await expect(sides).toHaveCount(2);
+	await expect.poll(() => sides.evaluateAll((list) => list.map((side) => side.querySelector('input')!.value).sort())).toEqual(['#112233', '#445566']);
+
+	for (const side of await sides.all()) {
+		await expect(side.locator('input')).toBeDisabled();
+		await expect(side.locator('.cp-open')).toBeDisabled();
+		await expect(side.locator('.cp-clear-value')).toHaveCount(0);
+		await expect.poll(() => background(side.locator('.cp-open-color'))).toMatch(/^rgb\((17, 34, 51|68, 85, 102)\)$/);
+
+		await side.locator('.cp-palette').click({ force: true });
+		await expect(card(page)).toHaveCount(0);
 	}
 });

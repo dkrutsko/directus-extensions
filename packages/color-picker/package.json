@@ -1,6 +1,6 @@
 {
   "name": "directus-extension-color-picker",
-  "description": "A color picker with a color plane and a slider for hue, saturation, brightness, red, green or blue, every value as a number, opacity, an eyedropper and the new color above the old one",
+  "description": "Color Picker interface for Directus string fields: a color plane and a slider for hue, saturation, brightness, red, green or blue, every value as a number, an opacity, presets, the contrast with other colors and an eyedropper",
   "version": "1.0.0",
   "license": "MIT",
   "author": {
@@ -48,7 +48,7 @@
     "validate": "directus-extension validate",
     "check": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
-    "prepublishOnly": "npm run check && npm test && npm run build && npm run validate"
+    "prepublishOnly": "npm run check && npm run build && npm test && npm run validate"
   },
   "engines": {
     "node": ">= 22.0.0"

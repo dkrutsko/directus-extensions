@@ -93,7 +93,10 @@ describe('the styles of the components', () => {
 		expect('1px solid red').toMatch(NAMED);
 		expect('2px solid var(--theme--primary)').not.toMatch(NAMED);
 		expect('outline-color: Highlight').toMatch(SYSTEM);
-		expect(valuesOf('.a {\n\tcolor: red;\n\ttransition:\n\t\tcolor 150ms ease-out,\n\t\tinset 150ms ease-out;\n}')).toEqual(['red', 'color 150ms ease-out, inset 150ms ease-out']);
+		expect(valuesOf('.a {\n\tcolor: red;\n\ttransition:\n\t\tcolor 150ms ease-out,\n\t\tinset 150ms ease-out;\n}')).toEqual([
+			'red',
+			'color 150ms ease-out, inset 150ms ease-out',
+		]);
 		expect(cut('.a { color: red; } @media (forced-colors: active) { .a { color: Canvas; } } .b { color: blue; }')).toEqual({
 			forced: '@media (forced-colors: active) { .a { color: Canvas; } }',
 			rest: '.a { color: red; }  .b { color: blue; }',

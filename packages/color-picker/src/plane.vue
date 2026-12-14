@@ -49,8 +49,13 @@ function paint() {
 	context.putImageData(new ImageData(pixels, props.slider ? 1 : SIZE, SIZE), 0, 0);
 }
 
-// The plane changes with the slider and the slider with the plane; neither changes with its own mark.
-const painted = computed(() => (props.slider ? `${props.mode} ${props.position.x} ${props.position.y}` : `${props.mode} ${props.position.z}`));
+// The plane changes with the slider and the slider with the plane; neither changes with its own mark. A place is
+// taken to a millionth: red, green and blue come back from hue, saturation and brightness a hair off, and such a
+// hair is no move of the other control.
+const fine = (value: number) => Math.round(value * 1e6);
+const painted = computed(() =>
+	props.slider ? `${props.mode} ${fine(props.position.x)} ${fine(props.position.y)}` : `${props.mode} ${fine(props.position.z)}`,
+);
 
 onMounted(paint);
 watch(painted, paint);
@@ -103,7 +108,12 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onPointerMove(event: PointerEvent) {
-	if (event.pointerId === pointer) follow(event);
+	if (event.pointerId !== pointer) return;
+
+	// A mouse which moves with no button down was let go where the page did not hear of it.
+	if (event.pointerType === 'mouse' && event.buttons === 0) return onPointerUp(event);
+
+	follow(event);
 }
 
 function onPointerUp(event: PointerEvent) {
@@ -218,7 +228,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .cp-plane:focus-visible {
-	outline: 2px solid var(--theme--primary);
+	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: 2px;
 }
 

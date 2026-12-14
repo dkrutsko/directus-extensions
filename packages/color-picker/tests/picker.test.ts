@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { bytes, contrast, over, parseHex, type Rgb } from '../src/color';
 import {
+	AXES,
 	BLACK,
 	bytesOf,
 	colorAt,
@@ -20,6 +21,8 @@ import {
 	positionOf,
 	reachable,
 	rgbOf,
+	SUFFIXES,
+	versusOf,
 	sliderColorAt,
 	nextSwatch,
 	withNumber,
@@ -31,41 +34,41 @@ const BLUE: Picked = { h: 216, s: 0.5, v: 0.8, a: 1 };
 const close = (value: number, to: number) => expect(value).toBeCloseTo(to, 9);
 
 describe('pick', () => {
-	it('reads a colour into hue, saturation and brightness', () => {
+	test('reads a colour into hue, saturation and brightness', () => {
 		expect(pick({ r: 255, g: 0, b: 0 }, 1)).toEqual({ h: 0, s: 1, v: 1, a: 1 });
 		expect(pick({ r: 0, g: 0, b: 255 }, 0.5)).toEqual({ h: 240, s: 1, v: 1, a: 0.5 });
 	});
 
-	it('keeps the hue of the colour before for a grey', () => {
+	test('keeps the hue of the colour before for a grey', () => {
 		const grey = pick({ r: 128, g: 128, b: 128 }, 1, BLUE);
 		expect(grey.h).toBe(216);
 		expect(grey.s).toBe(0);
 		expect(bytesOf(grey)).toEqual({ r: 128, g: 128, b: 128 });
 	});
 
-	it('keeps the hue and the saturation of the colour before for black', () => {
+	test('keeps the hue and the saturation of the colour before for black', () => {
 		const black = pick({ r: 0, g: 0, b: 0 }, 1, BLUE);
 		expect(black).toEqual({ h: 216, s: 0.5, v: 0, a: 1 });
 	});
 
-	it('keeps all of the colour before when the colour is the one it shows', () => {
+	test('keeps all of the colour before when the colour is the one it shows', () => {
 		const fine: Picked = { h: 216.4, s: 0.503, v: 0.801, a: 1 };
 		expect(pick(bytesOf(fine), 0.25, fine)).toEqual({ ...fine, a: 0.25 });
 	});
 
-	it('moves for a colour between two whole ones, even where both round to the same', () => {
+	test('moves for a colour between two whole ones, even where both round to the same', () => {
 		const before = pick({ r: 100, g: 50, b: 20 }, 1);
 		const after = pick({ r: 100.4, g: 50, b: 20 }, 1, before);
 		expect(after.v).toBeGreaterThan(before.v);
 	});
 
-	it('keeps the top of the hue slider where red is at both ends', () => {
+	test('keeps the top of the hue slider where red is at both ends', () => {
 		const top: Picked = { h: 360, s: 1, v: 1, a: 1 };
 		expect(pick({ r: 200, g: 0, b: 0 }, 1, top).h).toBe(360);
 		expect(pick({ r: 200, g: 0, b: 0 }, 1, BLUE).h).toBe(0);
 	});
 
-	it('keeps colour and opacity inside their ranges', () => {
+	test('keeps colour and opacity inside their ranges', () => {
 		expect(bytesOf(pick({ r: 400, g: -5, b: 0 }, 3))).toEqual({ r: 255, g: 0, b: 0 });
 		expect(pick({ r: 1, g: 2, b: 3 }, 3).a).toBe(1);
 		expect(pick({ r: 1, g: 2, b: 3 }, -1).a).toBe(0);
@@ -73,7 +76,7 @@ describe('pick', () => {
 });
 
 describe('positionOf and moved', () => {
-	it('puts each component where its mode shows it', () => {
+	test('puts each component where its mode shows it', () => {
 		expect(positionOf(BLUE, 'hue')).toEqual({ x: 0.5, y: 0.8, z: 0.6 });
 		expect(positionOf(BLUE, 'saturation')).toEqual({ x: 0.6, y: 0.8, z: 0.5 });
 		expect(positionOf(BLUE, 'brightness')).toEqual({ x: 0.6, y: 0.5, z: 0.8 });
@@ -95,7 +98,7 @@ describe('positionOf and moved', () => {
 		close(blue.z, 204 / 255);
 	});
 
-	it('moves to a place and is found there again, in every mode', () => {
+	test('moves to a place and is found there again, in every mode', () => {
 		const to = { x: 0.3, y: 0.7, z: 0.45 };
 
 		for (const mode of MODES) {
@@ -106,7 +109,7 @@ describe('positionOf and moved', () => {
 		}
 	});
 
-	it('picks the colour which is painted at the place', () => {
+	test('picks the colour which is painted at the place', () => {
 		for (const mode of MODES) {
 			for (const [x, y, z] of [
 				[0, 0, 0],
@@ -119,22 +122,22 @@ describe('positionOf and moved', () => {
 		}
 	});
 
-	it('stays inside the plane and the slider', () => {
+	test('stays inside the plane and the slider', () => {
 		expect(moved(BLUE, 'hue', { x: -1, y: 2, z: 5 })).toEqual({ h: 360, s: 0, v: 1, a: 1 });
 		expect(bytesOf(moved(BLUE, 'blue', { x: 2, y: -1, z: 0.5 }))).toEqual({ r: 255, g: 0, b: 128 });
 	});
 
-	it('keeps the opacity', () => {
+	test('keeps the opacity', () => {
 		for (const mode of MODES) expect(moved({ ...BLUE, a: 0.3 }, mode, { x: 0.1, y: 0.2, z: 0.3 }).a).toBe(0.3);
 	});
 
-	it('keeps the cursor of the hue plane where it is along the bottom, where every colour is black', () => {
+	test('keeps the cursor of the hue plane where it is along the bottom, where every colour is black', () => {
 		const black = moved(BLUE, 'hue', { x: 0.7, y: 0, z: 0.6 });
 		expect(bytesOf(black)).toEqual({ r: 0, g: 0, b: 0 });
 		expect(positionOf(black, 'hue')).toEqual({ x: 0.7, y: 0, z: 0.6 });
 	});
 
-	it('keeps the hue while a drag in a red, green or blue mode passes through grey', () => {
+	test('keeps the hue while a drag in a red, green or blue mode passes through grey', () => {
 		const start = pick({ r: 200, g: 100, b: 100 }, 1);
 		const grey = moved(start, 'red', { x: 100 / 255, y: 100 / 255, z: 100 / 255 });
 		expect(bytesOf(grey)).toEqual({ r: 100, g: 100, b: 100 });
@@ -143,7 +146,7 @@ describe('positionOf and moved', () => {
 });
 
 describe('colorAt', () => {
-	it('is the two components of the plane and the one of the slider', () => {
+	test('is the two components of the plane and the one of the slider', () => {
 		expect(colorAt('hue', 1, 1, 0)).toEqual({ r: 255, g: 0, b: 0 });
 		expect(colorAt('hue', 0, 1, 0.5)).toEqual({ r: 255, g: 255, b: 255 });
 		expect(colorAt('saturation', 1 / 3, 1, 1)).toEqual({ r: 0, g: 255, b: 0 });
@@ -153,26 +156,26 @@ describe('colorAt', () => {
 		expect(colorAt('blue', 0.2, 0.4, 1)).toEqual({ r: 51, g: 102, b: 255 });
 	});
 
-	it('fills the object it is given', () => {
+	test('fills the object it is given', () => {
 		const out = { r: 9, g: 9, b: 9 };
 		for (const mode of MODES) expect(colorAt(mode, 0.5, 0.5, 0.5, out)).toBe(out);
 	});
 });
 
 describe('sliderColorAt', () => {
-	it('shows the whole rainbow at full strength on the hue slider, whatever the plane says', () => {
+	test('shows the whole rainbow at full strength on the hue slider, whatever the plane says', () => {
 		expect(sliderColorAt('hue', 0, 0, 0)).toEqual({ r: 255, g: 0, b: 0 });
 		expect(sliderColorAt('hue', 0.1, 0.1, 1 / 3)).toEqual({ r: 0, g: 255, b: 0 });
 		expect(sliderColorAt('hue', 0.9, 0.2, 1)).toEqual({ r: 255, g: 0, b: 0 });
 	});
 
-	it('never paints the saturation slider darker than a quarter', () => {
+	test('never paints the saturation slider darker than a quarter', () => {
 		expect(sliderColorAt('saturation', 0, 0, 1)).toEqual({ r: 63.75, g: 0, b: 0 });
 		expect(sliderColorAt('saturation', 0, 0.1, 0)).toEqual({ r: 63.75, g: 63.75, b: 63.75 });
 		expect(sliderColorAt('saturation', 0, 0.8, 1)).toEqual({ r: 204, g: 0, b: 0 });
 	});
 
-	it('paints the colour a click picks in the other modes', () => {
+	test('paints the colour a click picks in the other modes', () => {
 		for (const mode of ['brightness', 'red', 'green', 'blue'] as const) {
 			expect(sliderColorAt(mode, 0.3, 0.6, 0.9)).toEqual(colorAt(mode, 0.3, 0.6, 0.9));
 		}
@@ -180,7 +183,7 @@ describe('sliderColorAt', () => {
 });
 
 describe('numbersOf and withNumber', () => {
-	it('shows the colour in whole numbers', () => {
+	test('shows the colour in whole numbers', () => {
 		expect(numbersOf({ h: 216.4, s: 0.866, v: 0.9216, a: 0.5 })).toEqual({
 			red: 31,
 			green: 112,
@@ -192,12 +195,12 @@ describe('numbersOf and withNumber', () => {
 		});
 	});
 
-	it('has a limit for every number', () => {
+	test('has a limit for every number', () => {
 		expect(Object.keys(LIMITS).sort()).toEqual([...FIELDS].sort());
 		expect(LIMITS).toEqual({ red: 255, green: 255, blue: 255, alpha: 100, hue: 360, saturation: 100, brightness: 100 });
 	});
 
-	it('sets one number and leaves the ones of its family', () => {
+	test('sets one number and leaves the ones of its family', () => {
 		expect(numbersOf(withNumber(BLUE, 'hue', 90))).toMatchObject({ hue: 90, saturation: 50, brightness: 80 });
 		expect(numbersOf(withNumber(BLUE, 'saturation', 10))).toMatchObject({ hue: 216, saturation: 10, brightness: 80 });
 		expect(numbersOf(withNumber(BLUE, 'brightness', 100))).toMatchObject({ hue: 216, saturation: 50, brightness: 100 });
@@ -209,12 +212,12 @@ describe('numbersOf and withNumber', () => {
 		expect(numbersOf(withNumber(BLUE, 'blue', 7))).toMatchObject({ red: before.red, green: before.green, blue: 7 });
 	});
 
-	it('changes nothing for the number which already shows', () => {
+	test('changes nothing for the number which already shows', () => {
 		const fine: Picked = { h: 216.4, s: 0.503, v: 0.801, a: 0.337 };
 		for (const field of FIELDS) expect(withNumber(fine, field, numbersOf(fine)[field])).toBe(fine);
 	});
 
-	it('keeps a number inside its range, and rounds it', () => {
+	test('keeps a number inside its range, and rounds it', () => {
 		expect(withNumber(BLUE, 'hue', 999).h).toBe(360);
 		expect(withNumber(BLUE, 'hue', -5).h).toBe(0);
 		expect(withNumber(BLUE, 'saturation', 150).s).toBe(1);
@@ -223,7 +226,7 @@ describe('numbersOf and withNumber', () => {
 		expect(withNumber(BLUE, 'red', Number.NaN)).toBe(BLUE);
 	});
 
-	it('reaches every value of red, green and blue exactly', () => {
+	test('reaches every value of red, green and blue exactly', () => {
 		let picked = BLUE;
 
 		for (let value = 0; value <= 255; value += 5) {
@@ -234,7 +237,7 @@ describe('numbersOf and withNumber', () => {
 		}
 	});
 
-	it('keeps the hue while red, green and blue are typed through a grey', () => {
+	test('keeps the hue while red, green and blue are typed through a grey', () => {
 		let picked = pick({ r: 200, g: 100, b: 100 }, 1);
 		const hue = picked.h;
 
@@ -245,43 +248,43 @@ describe('numbersOf and withNumber', () => {
 });
 
 describe('hexOf and fromHex', () => {
-	it('stores six digits for a field without an opacity, whatever the opacity is', () => {
+	test('stores six digits for a field without an opacity, whatever the opacity is', () => {
 		expect(hexOf(BLUE, false)).toBe('#668FCC');
 		expect(hexOf({ ...BLUE, a: 0.2 }, false)).toBe('#668FCC');
 	});
 
-	it('stores eight digits only for a colour which is not solid', () => {
+	test('stores eight digits only for a colour which is not solid', () => {
 		expect(hexOf({ ...BLUE, a: 1 }, true)).toBe('#668FCC');
 		expect(hexOf({ ...BLUE, a: 0.999 }, true)).toBe('#668FCC');
 		expect(hexOf({ ...BLUE, a: 0.5 }, true)).toBe('#668FCC80');
 		expect(hexOf({ ...BLUE, a: 0 }, true)).toBe('#668FCC00');
 	});
 
-	it('reads back what it stored', () => {
+	test('reads back what it stored', () => {
 		for (const text of ['#1F6FEB', '#000000', '#FFFFFF', '#BC4C0099', '#12345601']) {
 			expect(hexOf(fromHex(text, true)!, true)).toBe(text);
 		}
 	});
 
-	it('drops the opacity of a colour where the field takes none', () => {
+	test('drops the opacity of a colour where the field takes none', () => {
 		expect(fromHex('#BC4C0099', false)?.a).toBe(1);
 		expect(fromHex('#BC4C0099', true)?.a).toBeCloseTo(0.6, 9);
 		expect(picking({ r: 1, g: 2, b: 3, a: 0.5 }, false).a).toBe(1);
 	});
 
-	it('is null for what is no hex colour', () => {
+	test('is null for what is no hex colour', () => {
 		expect(fromHex('red', true)).toBeNull();
 		expect(fromHex(null, true)).toBeNull();
 		expect(fromHex('#12', false)).toBeNull();
 	});
 
-	it('keeps what the colour before knows', () => {
+	test('keeps what the colour before knows', () => {
 		expect(fromHex('#808080', false, BLUE)?.h).toBe(216);
 	});
 });
 
 describe('hexDigits and isWholeHex', () => {
-	it('keeps hex digits only, in capitals, as many as the field holds', () => {
+	test('keeps hex digits only, in capitals, as many as the field holds', () => {
 		expect(hexDigits('#1f6feb', false)).toBe('1F6FEB');
 		expect(hexDigits('  12 zz 34 ', false)).toBe('1234');
 		expect(hexDigits('1234567890', false)).toBe('123456');
@@ -289,7 +292,7 @@ describe('hexDigits and isWholeHex', () => {
 		expect(hexDigits('', true)).toBe('');
 	});
 
-	it('takes three or six digits, and four or eight with an opacity', () => {
+	test('takes three or six digits, and four or eight with an opacity', () => {
 		expect(['', '1', '12', '123', '1234', '12345', '123456', '1234567', '12345678'].map((digits) => isWholeHex(digits, false))).toEqual([
 			false,
 			false,
@@ -312,14 +315,84 @@ describe('hexDigits and isWholeHex', () => {
 	});
 });
 
+describe('the opacity as a number', () => {
+	test('is 100 only for a solid colour and 0 only for a clear one, as the hex colour has them', () => {
+		const alpha = (a: number) => numbersOf({ h: 0, s: 0, v: 0, a }).alpha;
+
+		expect(alpha(1)).toBe(100);
+		expect(alpha(254 / 255)).toBe(99);
+		expect(alpha(0.999)).toBe(100);
+		expect(alpha(0.5)).toBe(50);
+		expect(alpha(1 / 255)).toBe(1);
+		expect(alpha(0.001)).toBe(0);
+		expect(alpha(0)).toBe(0);
+	});
+
+	test('so a colour a hair from solid is made solid by its number', () => {
+		const nearly = fromHex('#336699FE', true)!;
+
+		expect(numbersOf(nearly).alpha).toBe(99);
+		expect(hexOf(withNumber(nearly, 'alpha', 100), true)).toBe('#336699');
+		expect(hexOf(withNumber(fromHex('#33669901', true)!, 'alpha', 0), true)).toBe('#33669900');
+	});
+});
+
+describe('the numbers of the plane and the slider', () => {
+	test('are the ones a place stands for in every mode', () => {
+		const picked = picking({ r: 51, g: 102, b: 153, a: 1 }, false);
+		const numbers = numbersOf(picked);
+
+		for (const mode of MODES) {
+			const place = positionOf(picked, mode);
+			const { x, y, z } = AXES[mode];
+
+			expect(Math.round(place.x * LIMITS[x]), `${mode} x`).toBe(numbers[x]);
+			expect(Math.round(place.y * LIMITS[y]), `${mode} y`).toBe(numbers[y]);
+			expect(Math.round(place.z * LIMITS[z]), `${mode} z`).toBe(numbers[z]);
+			expect(z, mode).toBe(mode);
+		}
+	});
+
+	test('have a sign after them where they are a share or an angle', () => {
+		expect(Object.keys(SUFFIXES).sort()).toEqual([...FIELDS].sort());
+		expect(SUFFIXES).toMatchObject({ red: '', alpha: '%', hue: '°', saturation: '%', brightness: '%' });
+	});
+});
+
+describe('versusOf', () => {
+	const hex = (text: string) => parseHex(text)!;
+	const on = (text: string) => picking(hex(text), true);
+
+	test('says the ratio, what it is enough for, and whether a click can make it enough', () => {
+		expect(versusOf(on('#336699'), hex('#FFFFFF'))).toEqual({ shown: { r: 51, g: 102, b: 153 }, ratio: 5.99, level: 'aa', fix: false });
+		expect(versusOf(on('#336699'), hex('#000000'))).toMatchObject({ ratio: 3.5, level: 'large', fix: true });
+		expect(versusOf(on('#FFFFFF'), hex('#FFFFFF'))).toMatchObject({ ratio: 1, level: 'low', fix: true });
+		expect(versusOf(on('#000000'), hex('#FFFFFF'))).toMatchObject({ ratio: 21, level: 'aaa', fix: false });
+	});
+
+	test('measures a colour which is not solid as it shows on the other one, and has no fix where none is enough', () => {
+		const veil = { ...on('#BC4C00'), a: 0.6 };
+
+		expect(versusOf(veil, hex('#FFFFFF'))).toMatchObject({ shown: { r: 215, g: 148, b: 102 }, ratio: 2.52, fix: true });
+		expect(versusOf({ ...veil, a: 0.1 }, hex('#FFFFFF'))).toMatchObject({ level: 'low', fix: false });
+	});
+
+	test('agrees with what a click picks', () => {
+		const other = hex('#000000');
+		const found = legible(on('#336699'), other, 4.5)!;
+
+		expect(versusOf(found, other)).toMatchObject({ ratio: 4.53, level: 'aa', fix: false });
+	});
+});
+
 describe('the modes', () => {
-	it('are six, and nothing else is one', () => {
+	test('are six, and nothing else is one', () => {
 		expect(MODES).toEqual(['hue', 'saturation', 'brightness', 'red', 'green', 'blue']);
 		for (const mode of MODES) expect(isMode(mode)).toBe(true);
 		for (const value of ['', 'Hue', 'alpha', 'lightness', null, undefined, 0, {}]) expect(isMode(value)).toBe(false);
 	});
 
-	it('start from black, which cannot be changed by accident', () => {
+	test('start from black, which cannot be changed by accident', () => {
 		expect(bytesOf(BLACK)).toEqual({ r: 0, g: 0, b: 0 });
 		expect(BLACK.a).toBe(1);
 		expect(Object.isFrozen(BLACK)).toBe(true);
@@ -331,24 +404,24 @@ describe('nextSwatch', () => {
 	// Two lines of four and one of two, as the page lays them out.
 	const places = [...[0, 28, 56, 84].map((x) => ({ x, y: 0 })), ...[0, 28, 56, 84].map((x) => ({ x, y: 28 })), ...[0, 28].map((x) => ({ x, y: 56 }))];
 
-	it('goes to the neighbour with the arrows to the sides, on past the end of a line', () => {
+	test('goes to the neighbour with the arrows to the sides, on past the end of a line', () => {
 		expect(nextSwatch(places, 1, 'ArrowRight')).toBe(2);
 		expect(nextSwatch(places, 1, 'ArrowLeft')).toBe(0);
 		expect(nextSwatch(places, 3, 'ArrowRight')).toBe(4);
 		expect(nextSwatch(places, 4, 'ArrowLeft')).toBe(3);
 	});
 
-	it('stays at the two ends', () => {
+	test('stays at the two ends', () => {
 		expect(nextSwatch(places, 0, 'ArrowLeft')).toBe(0);
 		expect(nextSwatch(places, 9, 'ArrowRight')).toBe(9);
 	});
 
-	it('turns the arrows to the sides around where the text runs from right to left', () => {
+	test('turns the arrows to the sides around where the text runs from right to left', () => {
 		expect(nextSwatch(places, 1, 'ArrowRight', true)).toBe(0);
 		expect(nextSwatch(places, 1, 'ArrowLeft', true)).toBe(2);
 	});
 
-	it('goes to the swatch above or below, and to the nearest where there is none straight above or below', () => {
+	test('goes to the swatch above or below, and to the nearest where there is none straight above or below', () => {
 		expect(nextSwatch(places, 1, 'ArrowDown')).toBe(5);
 		expect(nextSwatch(places, 5, 'ArrowUp')).toBe(1);
 		expect(nextSwatch(places, 5, 'ArrowDown')).toBe(9);
@@ -356,18 +429,18 @@ describe('nextSwatch', () => {
 		expect(nextSwatch(places, 9, 'ArrowUp')).toBe(5);
 	});
 
-	it('stays on the first and the last line', () => {
+	test('stays on the first and the last line', () => {
 		expect(nextSwatch(places, 2, 'ArrowUp')).toBe(2);
 		expect(nextSwatch(places, 8, 'ArrowDown')).toBe(8);
 		expect(nextSwatch([{ x: 0, y: 0 }], 0, 'ArrowDown')).toBe(0);
 	});
 
-	it('goes to the first and the last with Home and End', () => {
+	test('goes to the first and the last with Home and End', () => {
 		expect(nextSwatch(places, 5, 'Home')).toBe(0);
 		expect(nextSwatch(places, 5, 'End')).toBe(9);
 	});
 
-	it('moves nothing for another key, or from a place which is not there', () => {
+	test('moves nothing for another key, or from a place which is not there', () => {
 		expect(nextSwatch(places, 5, 'Enter')).toBeNull();
 		expect(nextSwatch(places, 5, 'a')).toBeNull();
 		expect(nextSwatch(places, 12, 'ArrowRight')).toBeNull();
@@ -382,12 +455,12 @@ describe('legible', () => {
 	/** The contrast as the picker measures it: a colour which is not solid over the other one. */
 	const measured = (picked: Picked, other: Rgb) => contrast(bytes(over({ ...bytesOf(picked), a: picked.a }, other)), other);
 
-	it('leaves a colour which is enough as it is', () => {
+	test('leaves a colour which is enough as it is', () => {
 		expect(legible(on('#000000'), hex('#FFFFFF'), 4.5)).toBeNull();
 		expect(legible(on('#767676'), hex('#FFFFFF'), 4.5)).toBeNull();
 	});
 
-	it('darkens a colour which is too pale for a pale one, by no more than it takes, and keeps its hue and saturation', () => {
+	test('darkens a colour which is too pale for a pale one, by no more than it takes, and keeps its hue and saturation', () => {
 		const pale = on('#8AB4F8');
 		const white = hex('#FFFFFF');
 		const found = legible(pale, white, 4.5)!;
@@ -400,7 +473,7 @@ describe('legible', () => {
 		expect(measured({ ...found, v: found.v + 1 / 256 }, white)).toBeLessThan(4.5);
 	});
 
-	it('lightens a colour which is too dark for a dark one: more brightness first, and then less saturation', () => {
+	test('lightens a colour which is too dark for a dark one: more brightness first, and then less saturation', () => {
 		const black = hex('#000000');
 
 		// Brightness alone gets there.
@@ -422,7 +495,7 @@ describe('legible', () => {
 		expect(measured({ ...paler, s: paler.s + 1 / 256 }, black)).toBeLessThan(4.5);
 	});
 
-	it('goes the way which changes the colour less, where both ways get there', () => {
+	test('goes the way which changes the colour less, where both ways get there', () => {
 		// A grey which both black and white read on, barely.
 		const grey = hex('#757575');
 
@@ -433,7 +506,7 @@ describe('legible', () => {
 		expect(legible(on('#303030'), grey, 4.5)!.v).toBeLessThan(0.1);
 	});
 
-	it('gets there for every solid colour, on any colour, and keeps the hue', () => {
+	test('gets there for every solid colour, on any colour, and keeps the hue', () => {
 		for (let step = 0; step <= 255; step += 5) {
 			const other = { r: step, g: (step * 7) % 256, b: 255 - step };
 
@@ -449,7 +522,7 @@ describe('legible', () => {
 		}
 	});
 
-	it('measures a colour which is not solid over the other one, keeps its opacity, and finds none where none is enough', () => {
+	test('measures a colour which is not solid over the other one, keeps its opacity, and finds none where none is enough', () => {
 		const white = hex('#FFFFFF');
 		const veil = { ...on('#8AB4F8'), a: 0.9 };
 		const found = legible(veil, white, 4.5)!;

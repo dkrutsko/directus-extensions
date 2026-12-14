@@ -161,24 +161,39 @@ export function toHex(color: Rgb, alpha?: number): string {
 	return `#${pair(color.r)}${pair(color.g)}${pair(color.b)}${alpha === undefined ? '' : pair(alpha * 255)}`;
 }
 
+/**
+ * A colour as a field stores it: `#RRGGBB`, or `#RRGGBBAA` where the field takes an opacity and the colour is not
+ * solid. One whose opacity comes to the byte of a solid colour is solid.
+ */
+export function stored(color: Rgba, opacity: boolean): string {
+	return toHex(color, opacity && Math.round(clamp(color.a, 0, 1) * 255) < 255 ? color.a : undefined);
+}
+
 // What a browser answers when asked for a computed colour: `rgb(1, 2, 3)`, `rgba(1, 2, 3, 0.5)`, and in the newer
-// syntax `rgb(1 2 3 / 0.5)` or `rgb(1 2 3 / 50%)`.
+// syntax `rgb(1 2 3 / 0.5)` or `rgb(1 2 3 / 50%)`. A colour which was mixed, `color-mix(in srgb, …)`, is answered
+// as `color(srgb 0.5 0 0.5)` or `color(srgb 0.5 0 0.5 / 0.5)`, with red, green and blue from 0 to 1.
 const NUMBER = '(-?\\d*\\.?\\d+(?:e[+-]?\\d+)?)';
 const FUNCTION = new RegExp(`^rgba?\\(\\s*${NUMBER}[\\s,]+${NUMBER}[\\s,]+${NUMBER}(?:\\s*[,/]\\s*${NUMBER}(%?))?\\s*\\)$`, 'i');
+const MIXED = new RegExp(`^color\\(\\s*srgb\\s+${NUMBER}\\s+${NUMBER}\\s+${NUMBER}(?:\\s*/\\s*${NUMBER}(%?))?\\s*\\)$`, 'i');
 
-/** Reads `rgb(...)` or `rgba(...)` as a browser writes a computed colour. Anything else is `null`. */
+/**
+ * Reads `rgb(...)`, `rgba(...)` or `color(srgb ...)` as a browser writes a computed colour. Anything else is
+ * `null`: a colour in another space, such as `oklch(...)` or `color(display-p3 ...)`, is answered as it was written.
+ */
 export function parseRgbFunction(text: unknown): Rgba | null {
 	if (typeof text !== 'string' || text.length > 100) return null;
 
-	const match = FUNCTION.exec(text.trim());
+	const bytes = FUNCTION.exec(text.trim());
+	const match = bytes ?? MIXED.exec(text.trim());
 	if (!match) return null;
 
+	const scale = bytes ? 1 : 255;
 	const alpha = match[4] === undefined ? 1 : Number(match[4]) / (match[5] ? 100 : 1);
 
 	return {
-		r: clamp(Number(match[1]), 0, 255),
-		g: clamp(Number(match[2]), 0, 255),
-		b: clamp(Number(match[3]), 0, 255),
+		r: clamp(Number(match[1]) * scale, 0, 255),
+		g: clamp(Number(match[2]) * scale, 0, 255),
+		b: clamp(Number(match[3]) * scale, 0, 255),
 		a: clamp(alpha, 0, 1),
 	};
 }
@@ -245,17 +260,24 @@ export function levelOf(ratio: number): Level {
 	return ratio >= 7 ? 'aaa' : ratio >= ENOUGH ? 'aa' : ratio >= 3 ? 'large' : 'low';
 }
 
+/** The colours CSS names after the system, which are what the theme of the browser or of the device makes them. */
+const SYSTEM =
+	/\b(?:accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext)\b/;
+
 /**
- * Whether a text may be read as a colour by itself: `rgb(…)`, `hsl(…)`, a name. What stands for a colour which
- * depends on where it is used does not count: a variable, the colour of the text around it, and the words CSS
- * has for "whatever it would be". A field keeps such a value as it is; it is never turned into a hex colour.
+ * Whether a text may be read as a colour by itself: `rgb(…)`, `hsl(…)`, a name, a mix of such. What stands for a
+ * colour which depends on where it is used does not count: a variable, the colour of the text around it, also
+ * inside a mix, a colour made from another one, one of the light and the dark theme, a colour of the system,
+ * and the words CSS has for "whatever it would be". A field keeps such a value as it is; it is never turned into
+ * a hex colour.
  */
 export function isPlainColorText(text: unknown): text is string {
 	if (typeof text !== 'string') return false;
 
 	const value = text.trim().toLowerCase();
 	if (value === '' || value.length > 200) return false;
-	if (/\b(?:var|env|attr|calc)\s*\(/.test(value) || /[;{}<>]|!important|url\(/.test(value)) return false;
+	if (/\b(?:var|env|attr|calc|light-dark)\s*\(/.test(value) || /[;{}<>]|!important|url\(/.test(value)) return false;
+	if (/\bcurrentcolor\b|\(\s*from\s/.test(value) || SYSTEM.test(value)) return false;
 
-	return !/^(?:inherit|initial|unset|revert|revert-layer|currentcolor)$/.test(value);
+	return !/^(?:inherit|initial|unset|revert|revert-layer)$/.test(value);
 }

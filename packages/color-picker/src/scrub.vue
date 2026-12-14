@@ -13,7 +13,7 @@
 // - The input fills the box and is the only thing in it which takes the focus. While it is not being typed into
 //   it takes no pointer events, so a press lands on the box, which decides between a drag and a click.
 // - `touch-action: none` lets a finger drag the value instead of scrolling the dialog.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { DEFAULT_INPUT, digitsOf, dragged, filled, nudged, placed, SLACK, stepped, typed, type Input } from './scrub';
 
 const props = withDefaults(
@@ -63,9 +63,24 @@ function set(value: number) {
 	if (value !== props.modelValue) emit('update:modelValue', value);
 }
 
-/** Steps the value, and shows the new one where a number is being typed. */
+// What is typed is the value until something else changes the value: a drag of another number, a preset, the
+// plane. The box then shows what the value has become, and that is what Escape puts back. Left as it was, the old
+// text would be written back over the new value when the box is left.
+watch(
+	() => props.modelValue,
+	(value) => {
+		if (!editing.value || typed(text.value, MIN, props.max) === value) return;
+
+		text.value = String(value);
+		before = value;
+	},
+);
+
+/** Steps the value, and shows the new one where a number is being typed: from what is typed there, else from the value. */
 function step(steps: number) {
-	const next = stepped(typed(text.value, MIN, props.max) ?? props.modelValue, steps, MIN, props.max);
+	const from = editing.value ? typed(text.value, MIN, props.max) : null;
+	const next = stepped(from ?? props.modelValue, steps, MIN, props.max);
+
 	if (editing.value) text.value = String(next);
 	set(next);
 }
@@ -93,6 +108,7 @@ function onBlur() {
 	const value = typed(text.value, MIN, props.max);
 	if (value !== null) set(value);
 	editing.value = false;
+	text.value = '';
 }
 
 function onInput(event: Event) {
@@ -176,6 +192,9 @@ function lock(element: HTMLElement) {
 function onPointerMove(event: PointerEvent) {
 	const element = box.value;
 	if (!press || !element || event.pointerId !== press.pointer) return;
+
+	// A mouse which moves with no button down was let go where the page did not hear of it.
+	if (event.pointerType === 'mouse' && event.buttons === 0) return void finish(false);
 
 	if (!dragging.value) {
 		if (Math.abs(event.clientX - press.x) < SLACK) return;

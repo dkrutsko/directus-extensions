@@ -28,7 +28,7 @@
 //   which is hard to tell from the box (`cp-faint`).
 import { useStores } from '@directus/extensions-sdk';
 import { computed, inject, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue';
-import { faintOn, isPlainColorText, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
+import { faintOn, isPlainColorText, parseHex, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
 import { cssColor } from './css';
 import { useAppText, useTexts } from './i18n';
 import { contrastFor, readOptions, type Preset } from './options';
@@ -87,8 +87,11 @@ const named = (colors: Preset[]) =>
 
 const presets = computed(() => named(settings.value.presets));
 
-/** The colour of a text as the browser reads it where the field is: a stored value, or what is typed. */
-const colorOf = (value: unknown): Rgba | null => cssColor(value, root.value);
+/**
+ * The colour of a text as the browser reads it where the field is: a stored value, or what is typed. A hex colour
+ * is read without the page, so a field which holds one is drawn once, and not again when it is in the page.
+ */
+const colorOf = (value: unknown): Rgba | null => parseHex(value) ?? cssColor(value, root.value);
 
 // The values of the form the field is in, with what was changed in it and not yet saved: the app provides them to
 // every interface of a form (app/src/components/v-form/v-form.vue:172 in Directus 11.17.4). A field which was
@@ -127,8 +130,10 @@ const swatch = computed(() => (current.value ? toCss(current.value, current.valu
 
 /** Whether the colour in the box needs its border: there is none, or it is hard to tell from the box. */
 const faint = computed(() => {
+	if (!current.value) return true;
+
 	const box = colorOf('var(--theme--form--field--input--background)');
-	return !current.value || !box || faintOn(current.value, box);
+	return !box || faintOn(current.value, box);
 });
 
 // The text of the box: the stored value, or what is being typed until the box is left.
@@ -240,6 +245,10 @@ function unfollow() {
 }
 
 watch(active, (now) => now || unfollow());
+
+// A field which stops taking changes while its picker is open, as when somebody else begins to edit it, closes
+// the picker: nothing which is picked in it could be stored.
+watch(inert, (now) => now && cancel());
 watch(() => settings.value.placement, settle);
 onBeforeUnmount(unfollow);
 
@@ -283,6 +292,7 @@ function cancel() {
 
 function select() {
 	if (!active.value) return;
+	if (inert.value) return cancel();
 
 	const picked = hexOf(draft.value, settings.value.opacity);
 
@@ -309,7 +319,7 @@ function clear() {
 			:placeholder="text('placeholder')"
 			autocomplete="off"
 			spellcheck="false"
-			maxlength="200"
+			:max-length="200"
 			@update:model-value="onType"
 			@blur="typing = null"
 		>
@@ -400,7 +410,7 @@ function clear() {
 }
 
 .cp-open:focus-visible {
-	outline: 2px solid var(--theme--primary);
+	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: 2px;
 }
 
@@ -411,6 +421,8 @@ function clear() {
 .cp-open-color {
 	display: block;
 	block-size: 100%;
+	-webkit-print-color-adjust: exact;
+	print-color-adjust: exact;
 }
 
 .cp-icons {

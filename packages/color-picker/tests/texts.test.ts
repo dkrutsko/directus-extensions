@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { fill, PREFIX, TEXT_NAMES, TEXTS, textsFor, type Lookup } from '../src/texts';
 
 /** A stand-in for the app's `$t`: what it has under a key, with the values in their places, else the key itself. */
@@ -9,18 +9,18 @@ function app(messages: Record<string, string>): Lookup {
 }
 
 describe('fill', () => {
-	it('puts the values into their places', () => {
+	test('puts the values into their places', () => {
 		expect(fill('{name} on the slider', { name: 'Hue' })).toBe('Hue on the slider');
 		expect(fill('{a} and {b}, and {a} again', { a: 'one', b: 'two' })).toBe('one and two, and one again');
 	});
 
-	it('leaves a place without a value, and what is no place, as they are', () => {
+	test('leaves a place without a value, and what is no place, as they are', () => {
 		expect(fill('Recent: {color}', {})).toBe('Recent: {color}');
 		expect(fill('{Color} {} { color } {color', { color: 'x' })).toBe('{Color} {} { color } {color');
 		expect(fill('no place', { color: 'x' })).toBe('no place');
 	});
 
-	it('does not read a value as a text with places of its own', () => {
+	test('does not read a value as a text with places of its own', () => {
 		expect(fill('{name} and {color}', { name: '{color}', color: 'red' })).toBe('{color} and red');
 		expect(fill('{name}', { name: '$& $1' })).toBe('$& $1');
 		expect(fill('{constructor} {toString}', {})).toBe('{constructor} {toString}');
@@ -28,7 +28,7 @@ describe('fill', () => {
 });
 
 describe('textsFor', () => {
-	it('is English without the app', () => {
+	test('is English without the app', () => {
 		const texts = textsFor(null);
 
 		expect(texts.title).toBe('Pick a color');
@@ -36,12 +36,12 @@ describe('textsFor', () => {
 		for (const name of TEXT_NAMES) expect(texts[name]).toBe(TEXTS[name].text);
 	});
 
-	it('is English where neither the project nor the app has the text', () => {
+	test('is English where neither the project nor the app has the text', () => {
 		const texts = textsFor(app({}));
 		for (const name of TEXT_NAMES) expect(texts[name]).toBe(TEXTS[name].text);
 	});
 
-	it("takes the app's own text where the app has one which says the same", () => {
+	test("takes the app's own text where the app has one which says the same", () => {
 		const texts = textsFor(app({ cancel: 'Abbrechen', 'colors.red': 'Rot', 'interfaces.select-color.opacity': 'Deckkraft', title: 'not ours' }));
 
 		expect(texts.cancel).toBe('Abbrechen');
@@ -51,7 +51,7 @@ describe('textsFor', () => {
 		expect(texts.green).toBe('Green');
 	});
 
-	it("takes the project's translation before the app's text and before English", () => {
+	test("takes the project's translation before the app's text and before English", () => {
 		const texts = textsFor(app({ cancel: 'Abbrechen', [`${PREFIX}cancel`]: 'Verwerfen', [`${PREFIX}title`]: 'Farbe wählen' }));
 
 		expect(texts.cancel).toBe('Verwerfen');
@@ -59,7 +59,7 @@ describe('textsFor', () => {
 		expect(texts.select).toBe('Select');
 	});
 
-	it('keeps the places of a translation, wherever the translation has them', () => {
+	test('keeps the places of a translation, wherever the translation has them', () => {
 		const texts = textsFor(app({ [`${PREFIX}on_slider`]: 'Regler: {name}', [`${PREFIX}recent`]: '{color} (zuletzt)' }));
 
 		expect(fill(texts.on_slider, { name: 'Farbton' })).toBe('Regler: Farbton');
@@ -67,7 +67,7 @@ describe('textsFor', () => {
 		expect(fill(texts.recent_label, { color: '#112233' })).toBe('Recent color #112233');
 	});
 
-	it('takes nothing which is no text: the key itself, an empty text, another type, or a lookup which throws', () => {
+	test('takes nothing which is no text: the key itself, an empty text, another type, or a lookup which throws', () => {
 		const answers: unknown[] = ['', '   ', null, undefined, 12, {}, ['x']];
 
 		for (const answer of answers) expect(textsFor(() => answer).title).toBe('Pick a color');
@@ -85,7 +85,7 @@ describe('textsFor', () => {
 
 describe('the names of the texts', () => {
 	// The keys are in the translations of every project which translates the interface.
-	it('are the ones which were published', () => {
+	test('are the ones which were published', () => {
 		expect([...TEXT_NAMES].sort()).toEqual(
 			[
 				'back',
@@ -156,7 +156,7 @@ describe('the names of the texts', () => {
 		);
 	});
 
-	it('are lower-case words, and their texts have no place but `{name}`, `{color}` and `{ratio}`', () => {
+	test('are lower-case words, and their texts have no place but `{name}`, `{color}` and `{ratio}`', () => {
 		for (const name of TEXT_NAMES) {
 			expect(name).toMatch(/^[a-z]+(?:_[a-z]+)*$/);
 
@@ -166,7 +166,7 @@ describe('the names of the texts', () => {
 		}
 	});
 
-	it('are all in the table of the README, each with its English text', () => {
+	test('are all in the table of the README, each with its English text', () => {
 		const readme = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
 
 		for (const name of TEXT_NAMES) {
