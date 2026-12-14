@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- First release published by the manual Publish workflow through npm trusted publishing, which validates the trusted publisher configuration. No functional changes.
+
 ## 1.0.0
 
 - Initial release. The **Color Picker** interface (`color-picker`) for `string` fields which hold a color: a color plane and a slider which holds one of hue, saturation, brightness, red, green or blue, with the new color above the old one.

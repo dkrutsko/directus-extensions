@@ -1,7 +1,7 @@
 {
   "name": "directus-extension-color-picker",
   "description": "Color Picker interface for Directus string fields: a color plane and a slider for hue, saturation, brightness, red, green or blue, every value as a number, an opacity, presets, the contrast with other colors and an eyedropper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "author": {
     "name": "David Krutsko",
