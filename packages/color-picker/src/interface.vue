@@ -314,7 +314,6 @@ function clear() {
 <template>
 	<div ref="root" class="color-picker" :class="{ 'cp-empty': !current }">
 		<v-input
-			class="cp-input"
 			:model-value="shown"
 			:disabled="disabled"
 			:non-editable="nonEditable"

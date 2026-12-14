@@ -210,6 +210,29 @@ async function press(page: Page, control: Locator, from: [number, number], to?: 
 /** The background of an element as the browser computes it. */
 const background = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).backgroundColor);
 
+// What the Directus app logs on its own, with or without extensions: the same as the fixture of every test passes over.
+const NOISE = /favicon|ResizeObserver loop|auth\/refresh/;
+
+/**
+ * Listens to a page which a test opened itself, for another user than the `page` of the fixture has. What it
+ * returns fails when that page logged an error or threw, as the fixture does for its own page.
+ */
+function watched(page: Page) {
+	const errors: string[] = [];
+
+	page.on('console', (message) => {
+		if (message.type() === 'error') errors.push(`console: ${message.text()} ${message.location().url ?? ''}`);
+	});
+
+	page.on('pageerror', (error) => errors.push(`page: ${String(error)}`));
+
+	return () =>
+		expect(
+			errors.filter((error) => !NOISE.test(error)),
+			'errors logged or thrown by the page',
+		).toEqual([]);
+}
+
 /** How far the colour which the plane painted under its mark is from a colour, summed over red, green and blue. */
 const offBy = (control: Locator, color: [number, number, number]) =>
 	control.evaluate((element, [r, g, b]) => {
@@ -1350,6 +1373,27 @@ test('a swatch has a border only where its color is hard to tell from what is be
 	const ground = await card(page).evaluate((element) => getComputedStyle(element).backgroundColor);
 	const [r, g, b] = ground.match(/\d+/g)!.map(Number) as [number, number, number];
 
+	// The swatches: of the nine default colours, the ones with no part 32 or more from the card have the border,
+	// and the others none. Whatever the theme, one of the nine is near its card and most are not.
+	const near = (color: string) => [1, 3, 5].every((at, part) => Math.abs(parseInt(color.slice(at, at + 2), 16) - [r, g, b][part]!) < 32);
+	const swatches = () =>
+		card(page)
+			.locator('.cp-preset')
+			.evaluateAll((list) =>
+				list.map((dot) => ({
+					color: dot.getAttribute('data-color')!,
+					faint: dot.classList.contains('cp-faint'),
+					border: getComputedStyle(dot).borderTopWidth !== '0px',
+				})),
+			);
+
+	await expect.poll(async () => (await swatches()).filter((dot) => dot.faint).length).toBeLessThan(9);
+
+	const dots = await swatches();
+	expect(dots).toHaveLength(9);
+	expect(dots.filter((dot) => dot.faint).length).toBeGreaterThan(0);
+	for (const dot of dots) expect({ faint: dot.faint, border: dot.border }, dot.color).toEqual({ faint: near(dot.color), border: near(dot.color) });
+
 	await hex(page).fill([r, g, b].map((part) => part.toString(16).padStart(2, '0')).join(''));
 	await expect(card(page).locator('.cp-new')).toHaveClass(/cp-faint/);
 
@@ -1605,6 +1649,117 @@ test('a stored value which is no hex color stays as it is until a color is picke
 	await expect(hex(page)).toHaveValue('663399');
 	await card(page).locator('.cp-select').click();
 	await expect(boxOf(page, 'named')).toHaveValue('#663399');
+});
+
+test('a value which is only the color of the text around it shows no color, and the picker opens on black', async ({ page, api }) => {
+	// What CSS answers with the colour of the text around an element: the words for it, a variable which is not
+	// defined, and a mix with that colour. And `initial`, which is always the same black.
+	const ODD = {
+		plain: 'inherit',
+		bare: 'var(--no-such-variable)',
+		by_red: 'currentcolor',
+		crowd: 'initial',
+		middle: 'color-mix(in srgb, currentcolor, red)',
+		recall: 'unset',
+	};
+
+	const id = (await api.post(`/items/${COLLECTION}`, { ...VALUES, ...ODD, at_top: 'var(--no-such-variable, tomato)' })).id;
+	await openItem(page, COLLECTION, id);
+
+	// A variable with a colour to fall back on is that colour: the fields have been drawn and asked the browser.
+	await expect.poll(() => background(fieldOf(page, 'at_top').locator('.cp-open-color'))).toBe('rgb(255, 99, 71)');
+
+	for (const [name, value] of Object.entries(ODD)) {
+		await expect(boxOf(page, name), value).toHaveValue(value);
+		await expect(fieldOf(page, name).locator('.color-picker'), value).toHaveClass(/cp-empty/);
+		await expect(fieldOf(page, name).locator('.cp-open'), value).toHaveClass(/cp-faint/);
+		expect(await background(fieldOf(page, name).locator('.cp-open-color')), value).toBe('rgba(0, 0, 0, 0)');
+	}
+
+	await open(page, 'plain');
+	await expect(hex(page)).toHaveValue('000000');
+	await expect(card(page).locator('.cp-old')).toBeDisabled();
+	await card(page).locator('.cp-cancel').click();
+	await expect(boxOf(page, 'plain')).toHaveValue('inherit');
+});
+
+test('the ring of the focus is drawn on the plane, the slider and a swatch, which keep their corners', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	const primary = await page.evaluate(() => {
+		const probe = document.createElement('span');
+		probe.style.color = 'var(--theme--primary)';
+		document.querySelector('#dialog-outlet .cp-card')!.appendChild(probe);
+		const color = getComputedStyle(probe).color;
+		probe.remove();
+		return color;
+	});
+
+	const drawn = (control: Locator) =>
+		control.evaluate((element) => {
+			const style = getComputedStyle(element);
+
+			return {
+				seen: element.matches(':focus-visible'),
+				ring: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
+				offset: style.outlineOffset,
+				corner: style.borderTopLeftRadius,
+			};
+		});
+
+	// The keys bring the focus, which is what the ring is for. The app gives a `div` which has the focus a dotted
+	// line inside it and square corners: the plane and the slider have the ring of a button, outside them, and
+	// the corners they have without the focus.
+	await expect(plane(page)).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(slider(page)).toBeFocused();
+
+	const corner = (await drawn(plane(page))).corner;
+	expect(corner).not.toBe('0px');
+	expect(await drawn(slider(page))).toEqual({ seen: true, ring: `solid 2px ${primary}`, offset: '2px', corner });
+
+	await page.keyboard.press('Shift+Tab');
+	await expect(plane(page)).toBeFocused();
+	expect((await drawn(slider(page))).corner).toBe(corner);
+	expect(await drawn(plane(page))).toEqual({ seen: true, ring: `solid 2px ${primary}`, offset: '2px', corner });
+
+	// A swatch is a button, whose ring is the app's, and it stays round under it.
+	const dot = card(page).locator('.cp-preset').first();
+	await dot.focus();
+	expect(await drawn(dot)).toMatchObject({ seen: true, ring: `solid 2px ${primary}`, corner: '50%' });
+});
+
+test('under a contrast theme the number which is typed into has its border in the highlight color of the system', async ({ page }) => {
+	await page.emulateMedia({ forcedColors: 'active' });
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	const highlight = await page.evaluate(() => {
+		const probe = document.createElement('span');
+		probe.style.color = 'Highlight';
+		document.querySelector('#dialog-outlet .cp-card')!.appendChild(probe);
+		const color = getComputedStyle(probe).color;
+		probe.remove();
+		return color;
+	});
+
+	const border = (name: string) =>
+		card(page)
+			.locator(`.cp-scrub[data-field="${name}"]`)
+			.evaluate((element) => getComputedStyle(element).borderTopColor);
+
+	expect(await border('red')).not.toBe(highlight);
+
+	await card(page).locator('.cp-scrub[data-field="red"]').click();
+	await expect(number(page, 'red')).toBeFocused();
+	expect(await border('red')).toBe(highlight);
+	expect(await border('green')).not.toBe(highlight);
+
+	// The box of the hex colour says it in the same way.
+	await hex(page).focus();
+	expect(await hex(page).evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(highlight);
+	expect(await border('red')).not.toBe(highlight);
 });
 
 test('a color which the browser answers as a mix is read: a variable of the theme which is one, and one which is typed', async ({ page }) => {
@@ -2473,6 +2628,8 @@ test("a text is the project's translation, else the app's own text in the langua
 
 	await clean();
 
+	const context = await browser.newContext({ baseURL: BASE_URL });
+
 	try {
 		// Somebody who reads the app in German, so no other test reads these translations.
 		const { role } = await api.get<{ role: string }>('/users/me?fields=role');
@@ -2482,13 +2639,11 @@ test("a text is the project's translation, else the app's own text in the langua
 			Object.entries(OWN).map(([key, value]) => ({ key, value, language: LANGUAGE })),
 		);
 
-		const context = await browser.newContext({ baseURL: BASE_URL });
 		await context.addCookies([{ name: 'license-banner-dismissed', value: 'true', url: BASE_URL }]);
 		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
 
 		const german = await context.newPage();
-		const errors: string[] = [];
-		german.on('pageerror', (error) => errors.push(String(error)));
+		const quiet = watched(german);
 
 		// A colour picked here is one of the recent ones of this browser.
 		await german.addInitScript(() => localStorage.setItem('directus-extension-color-picker:recent', '["#445566"]'));
@@ -2577,9 +2732,9 @@ test("a text is the project's translation, else the app's own text in the langua
 		for (const name of ['Farbton', 'Saturation', 'Brightness', 'Rot', 'Grün', 'Blau']) await expect(menu.getByText(name, { exact: true })).toBeVisible();
 		await german.keyboard.press('Escape');
 
-		expect(errors).toEqual([]);
-		await context.close();
+		quiet();
 	} finally {
+		await context.close();
 		await clean();
 	}
 });
@@ -2604,9 +2759,7 @@ test('for a user who reads from right to left the picker opens on the other side
 		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
 
 		const arabic = await context.newPage();
-		const errors: string[] = [];
-		arabic.on('pageerror', (error) => errors.push(String(error)));
-		arabic.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+		const quiet = watched(arabic);
 
 		await openItem(arabic, COLLECTION, still);
 		await expect(arabic.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -2637,7 +2790,7 @@ test('for a user who reads from right to left the picker opens on the other side
 		expect(await hex(arabic).evaluate((element) => getComputedStyle(element).direction)).toBe('ltr');
 		await expect(number(arabic, 'red')).toHaveValue('51');
 
-		expect(errors).toEqual([]);
+		quiet();
 	} finally {
 		await context.close();
 		await clean();

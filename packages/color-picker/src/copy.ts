@@ -11,8 +11,30 @@ export interface Format {
 	text: string;
 }
 
+/** What `useCopyMenu` hands the picker: the state of the button and the menu, and what they are bound to. */
+export interface CopyMenu {
+	/** A colour was copied a moment ago. */
+	copied: Ref<boolean>;
+	/** The menu is open: bound to the menu, which sets it. */
+	menu: Ref<boolean>;
+	/** How far the menu is moved along the button, in pixels. */
+	menuShift: Ref<number>;
+	/** The row of the menu under a pointer which is still held, or -1. */
+	hot: Ref<number>;
+	/** Function refs for the menu and for the list in it. */
+	keepMenu: (instance: unknown) => void;
+	keepList: (instance: unknown) => void;
+	copy: (value: string) => Promise<void>;
+	onCopyClick: () => void;
+	onCopyDown: (event: PointerEvent) => void;
+	endHold: () => void;
+	openFormats: (event: Event, focus: boolean) => Promise<void>;
+	onCopyKey: (event: KeyboardEvent) => void;
+	onFormatKey: (event: KeyboardEvent) => void;
+}
+
 /** What the button and the menu need, for the forms of the colour as it is now. Call it while a component is set up. */
-export function useCopyMenu(formats: Readonly<Ref<Format[]>>) {
+export function useCopyMenu(formats: Readonly<Ref<Format[]>>): CopyMenu {
 	const copied = ref(false);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -35,13 +57,14 @@ export function useCopyMenu(formats: Readonly<Ref<Format[]>>) {
 	const HOLD = 500;
 
 	// The menu opens and closes by its own calls (app/src/components/v-menu.vue:133 in Directus 11.17.4), which also
-	// keep the Tab key in it and give the focus back; `menu` only follows what it says.
+	// keep the Tab key in it and give the focus back; `menu` only follows what it says. They are what the app
+	// exposes today and no promise: a menu without them does not open, and nothing fails.
 	//
 	// The button is drawn inside a loop, where a template ref would be a list, so the two are kept by functions,
 	// which the template hands to `ref`.
 	interface Menu {
-		activate: () => void;
-		deactivate: () => void;
+		activate?: () => void;
+		deactivate?: () => void;
 	}
 
 	const menu = ref(false);
@@ -66,7 +89,7 @@ export function useCopyMenu(formats: Readonly<Ref<Format[]>>) {
 		const turned = getComputedStyle(document.documentElement).direction === 'rtl';
 
 		menuShift.value = row && !turned ? row.offsetWidth - button.offsetWidth : 0;
-		formatMenu?.activate();
+		formatMenu?.activate?.();
 	}
 
 	function onCopyDown(event: PointerEvent) {
@@ -105,7 +128,7 @@ export function useCopyMenu(formats: Readonly<Ref<Format[]>>) {
 		if (!format) return;
 
 		void copy(format.text);
-		formatMenu?.deactivate();
+		formatMenu?.deactivate?.();
 	}
 
 	function onHeldCancel() {
@@ -129,7 +152,7 @@ export function useCopyMenu(formats: Readonly<Ref<Format[]>>) {
 		endHold();
 
 		if (held) held = false;
-		else if (menu.value) formatMenu?.deactivate();
+		else if (menu.value) formatMenu?.deactivate?.();
 		else void copy(formats.value[0]!.text);
 	}
 

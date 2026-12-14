@@ -79,7 +79,7 @@ export default collection('demo_color_picker', {
 				value: '#F6F8FA',
 			}),
 			color('ink', 'With the contrast to another field', {
-				note: 'How well the color reads on the background beside it, as that field has it now, saved or not, and on the first color of this form, which has no color to fall back on here. Change the background and open this one again.',
+				note: 'How well the color reads on three colors: the background, which is the field before this one, as that field has it now, saved or not; the first color of this form, which has no color to fall back on here; and white. Change the background and open this one again.',
 				options: {
 					contrast: [
 						{ name: 'Background', color: '#FFFFFF', field: 'surface' },
@@ -135,12 +135,12 @@ export default collection('demo_color_picker', {
 					value: '#D4A72C',
 				}),
 				color('at_start', 'Start', {
-					note: 'Before the field, in the direction of the text. After it when there is no room before.',
+					note: 'Before the field, in the direction of the text, and after it when there is no room before. Below it in a window which has room on neither side, as most have.',
 					options: { placement: 'start' },
 					value: '#BC4C00',
 				}),
 				color('at_end', 'End', {
-					note: 'After the field, in the direction of the text.',
+					note: 'After the field, in the direction of the text, and before it when there is no room after. Below it in a window which has room on neither side, as most have.',
 					options: { placement: 'end' },
 					value: '#8250DF',
 				}),
@@ -152,18 +152,23 @@ export default collection('demo_color_picker', {
 			],
 		),
 
-		group('numbers', 'Numbers', { icon: 'pin', text: 'How the pointer changes a number in the picker. Shift makes a drag ten times finer.' }, [
-			color('by_lock', 'Relative', {
-				note: 'The pointer is held in place while a number is dragged, so the drag has no edge of the screen to run into.',
-				options: { input: 'relative' },
-				value: '#1F6FEB',
-			}),
-			color('by_place', 'Position', {
-				note: 'A number is where the pointer is along its field, as on a slider.',
-				options: { input: 'position' },
-				value: '#2DA44E',
-			}),
-		]),
+		group(
+			'numbers',
+			'Numbers',
+			{ icon: 'pin', text: 'How the pointer changes a number in the picker. Shift makes a drag ten times finer, but not with Position.' },
+			[
+				color('by_lock', 'Relative', {
+					note: 'The pointer is held in place while a number is dragged, so the drag has no edge of the screen to run into.',
+					options: { input: 'relative' },
+					value: '#1F6FEB',
+				}),
+				color('by_place', 'Position', {
+					note: 'A number is where the pointer is along its field, as on a slider.',
+					options: { input: 'position' },
+					value: '#2DA44E',
+				}),
+			],
+		),
 
 		group('states', 'States', { icon: 'toggle_on', text: 'What a field looks like without a color, read-only, and with a value which is no hex color.' }, [
 			color('empty', 'No color yet', {

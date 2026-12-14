@@ -6,6 +6,7 @@ import {
 	faintOn,
 	hsvToRgb,
 	isPlainColorText,
+	isWideWord,
 	levelOf,
 	lightness,
 	luminance,
@@ -368,6 +369,16 @@ describe('levelOf', () => {
 		expect(levelOf(3)).toBe('large');
 		expect(levelOf(2.99)).toBe('low');
 		expect(levelOf(1)).toBe('low');
+	});
+});
+
+describe('isWideWord', () => {
+	test('knows the words CSS has for "whatever it would be", in any case and with room around them', () => {
+		for (const text of ['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'INHERIT', ' Initial ']) expect(isWideWord(text), text).toBe(true);
+	});
+
+	test('takes nothing else for one', () => {
+		for (const text of ['', 'red', 'currentcolor', 'inherited', 'var(--inherit)', 'inherit inherit']) expect(isWideWord(text), text).toBe(false);
 	});
 });
 

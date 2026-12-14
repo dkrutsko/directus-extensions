@@ -70,6 +70,10 @@ describe('withRecent', () => {
 });
 
 describe('the storage', () => {
+	test('has the key which browsers already hold the list under', () => {
+		expect(RECENT_KEY).toBe('directus-extension-color-picker:recent');
+	});
+
 	test('remembers colours under one key, newest first', () => {
 		const store = memory();
 

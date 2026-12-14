@@ -272,6 +272,11 @@ export function levelOf(ratio: number): Level {
 const SYSTEM =
 	/\b(?:accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvas|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext)\b/;
 
+/** Whether a text is one of the words CSS has for "whatever it would be", which name no colour. */
+export function isWideWord(text: string): boolean {
+	return /^(?:inherit|initial|unset|revert|revert-layer)$/i.test(text.trim());
+}
+
 /**
  * Whether a text may be read as a colour by itself: `rgb(…)`, `hsl(…)`, a name, a mix of such. What stands for a
  * colour which depends on where it is used does not count: a variable, the colour of the text around it, also
@@ -287,5 +292,5 @@ export function isPlainColorText(text: unknown): text is string {
 	if (/\b(?:var|env|attr|calc|light-dark)\s*\(/.test(value) || /[;{}<>]|!important|url\(/.test(value)) return false;
 	if (/\bcurrentcolor\b|\(\s*from\s/.test(value) || SYSTEM.test(value)) return false;
 
-	return !/^(?:inherit|initial|unset|revert|revert-layer)$/.test(value);
+	return !isWideWord(value);
 }

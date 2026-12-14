@@ -13,6 +13,8 @@
 // - The input fills the box and is the only thing in it which takes the focus. While it is not being typed into
 //   it takes no pointer events, so a press lands on the box, which decides between a drag and a click.
 // - `touch-action: none` lets a finger drag the value instead of scrolling the dialog.
+// - Under a contrast theme the box which is typed into or dragged has its border in the system's highlight
+//   colour, as the box of the hex colour has: the colour of the theme for it is gone there.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { DEFAULT_INPUT, digitsOf, dragged, filled, nudged, placed, SLACK, stepped, typed, type Input } from './scrub';
 
@@ -384,6 +386,11 @@ onBeforeUnmount(() => {
 }
 
 @media (forced-colors: active) {
+	.cp-scrub.cp-dragging,
+	.cp-scrub.cp-editing {
+		border-color: Highlight;
+	}
+
 	.cp-scrub-fill {
 		background-color: Highlight;
 		forced-color-adjust: none;

@@ -379,12 +379,17 @@ describe('versusOf', () => {
 	});
 
 	test('measures the opacity a field stores, which is a byte: what is enough is still enough when it is read back', () => {
-		// 68 of a hundred is between two bytes; the hex colour holds the lower one.
-		const typed = withNumber({ ...on('#FCFFF9'), a: 1 }, 'alpha', 68);
+		// 73 of a hundred is between two bytes; the hex colour holds the lower one, `BA`.
+		const typed = withNumber({ ...on('#FFFF00'), a: 1 }, 'alpha', 73);
 		const back = fromHex(hexOf(typed, true), true)!;
 		const other = hex('#631FCA');
 
+		expect(hexOf(typed, true)).toBe('#FFFF00BA');
 		expect(typed.a).not.toBe(back.a);
+
+		// Measured with the 73 it would be 4.53 and enough. What the field stores is not, and that is what is said.
+		expect(contrast(bytes(over({ ...bytesOf(typed), a: typed.a }, other)), other)).toBe(4.53);
+		expect(versusOf(typed, other)).toMatchObject({ ratio: 4.49, level: 'large', fix: true });
 		expect(versusOf(typed, other)).toEqual(versusOf(back, other));
 
 		// And so for every opacity which can be typed, on a colour which a click has made enough.
@@ -480,8 +485,8 @@ describe('legible', () => {
 	const hex = (text: string) => parseHex(text)!;
 	const on = (text: string) => picking(hex(text), true);
 
-	/** The contrast as the picker measures it: a colour which is not solid over the other one. */
-	const measured = (picked: Picked, other: Rgb) => contrast(bytes(over({ ...bytesOf(picked), a: picked.a }, other)), other);
+	/** The contrast as the picker measures it: a colour which is not solid over the other one, as clear as a field stores it. */
+	const measured = (picked: Picked, other: Rgb) => versusOf(picked, other).ratio;
 
 	test('leaves a colour which is enough as it is', () => {
 		expect(legible(on('#000000'), hex('#FFFFFF'), 4.5)).toBeNull();

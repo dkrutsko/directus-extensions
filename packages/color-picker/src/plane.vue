@@ -12,9 +12,11 @@
 // - `forced-color-adjust: none` keeps the picture and its marks in their own colours under a contrast theme: a
 //   colour picker which shows no colours picks nothing.
 // - `touch-action: none` lets a finger drag the mark instead of scrolling the dialog.
-// - The plane and the slider are no buttons but boxes with a role, and the app draws its ring of the focus on
-//   everything but a `div` (app/src/styles/_base.scss:45-49). So the two draw it themselves, from the app's
-//   variables for its width and its colour.
+// - The plane and the slider are no buttons but boxes with a role. The app draws its ring of the focus on
+//   everything but a `div` (app/src/styles/_base.scss:45-49 in Directus 11.17.4); a `div` gets a dotted line
+//   inside it and square corners, which is meant for what scrolls (app/src/styles/_base.scss:51-60). So the two
+//   draw the ring themselves, from the app's variables for its width and its colour, and say again that their
+//   corners are round.
 import { computed, onMounted, ref, watch } from 'vue';
 import { clamp, lightness, toCss } from './color';
 import { paintPlane, paintSlider, SIZE } from './paint';
@@ -233,6 +235,7 @@ function onKeydown(event: KeyboardEvent) {
 .cp-plane:focus-visible {
 	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
 	outline-offset: 2px;
+	border-radius: var(--theme--border-radius);
 }
 
 .cp-plane-square {

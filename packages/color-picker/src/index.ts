@@ -2,11 +2,36 @@ import { defineInterface } from '@directus/extensions-sdk';
 import { useTexts } from './i18n';
 import InterfaceComponent from './interface.vue';
 import { MOST_CONTRAST } from './options';
-import { DEFAULT_PLACEMENT } from './place';
+import { DEFAULT_PLACEMENT, PLACEMENTS, type Placement } from './place';
 import { DEFAULT_MODE, MODES } from './picker';
 import preview from './preview';
 import { RECENT_MOST } from './recent';
 import { DEFAULT_INPUT, INPUTS } from './scrub';
+
+/** The names of the placements, which are texts of the app. A placement without one fails the type check. */
+const PLACEMENT_TEXTS: Record<Placement, string> = {
+	auto: '$t:automatic',
+	top: '$t:top',
+	bottom: '$t:bottom',
+	start: '$t:start',
+	end: '$t:end',
+	center: '$t:center',
+};
+
+/** The name of a colour in a list of colours, as the stock Color interface asks for the name of a preset. */
+const NAME = {
+	field: 'name',
+	type: 'string' as const,
+	name: '$t:name',
+	meta: {
+		interface: 'system-input-translated-string',
+		width: 'half' as const,
+		required: true,
+		options: {
+			placeholder: '$t:interfaces.select-color.name_placeholder',
+		},
+	},
+};
 
 /**
  * Color Picker
@@ -16,8 +41,9 @@ import { DEFAULT_INPUT, INPUTS } from './scrub';
  * or blue and the plane the other two, with every component as a number, the new colour above the old one, and an
  * eyedropper where the browser has one. How the pointer changes a number is an option, and so is where the picker
  * opens: beside the field or in the middle of the window. Where the field names colours to compare with, fixed
- * ones or the colours of other fields of the item, the picker shows the contrast of the new colour with each. Under the picker are the default colours, the presets of the
- * field and, where the field asks for them, the colours which were picked last, which the browser keeps.
+ * ones or the colours of other fields of the item, the picker shows the contrast of the new colour with each.
+ * Under the picker are the default colours, the presets of the field and, where the field asks for them, the
+ * colours which were picked last, which the browser keeps.
  *
  * It stores what the stock Color interface stores, `#RRGGBB` or `#RRGGBBAA`, and `opacity` and `presets` are that
  * interface's keys in that interface's form (app/src/interfaces/select-color/index.ts in Directus 11.17.4), so a
@@ -97,14 +123,7 @@ export default defineInterface({
 					interface: 'select-dropdown',
 					note: text('placement_note'),
 					options: {
-						choices: [
-							{ text: '$t:automatic', value: 'auto' },
-							{ text: '$t:top', value: 'top' },
-							{ text: '$t:bottom', value: 'bottom' },
-							{ text: '$t:start', value: 'start' },
-							{ text: '$t:end', value: 'end' },
-							{ text: '$t:center', value: 'center' },
-						],
+						choices: PLACEMENTS.map((placement) => ({ text: PLACEMENT_TEXTS[placement], value: placement })),
 					},
 				},
 				schema: {
@@ -156,19 +175,7 @@ export default defineInterface({
 						template: '{{ name }}',
 						limit: MOST_CONTRAST,
 						fields: [
-							{
-								field: 'name',
-								type: 'string',
-								name: '$t:name',
-								meta: {
-									interface: 'system-input-translated-string',
-									width: 'half',
-									required: true,
-									options: {
-										placeholder: '$t:interfaces.select-color.name_placeholder',
-									},
-								},
-							},
+							NAME,
 							{
 								field: 'color',
 								type: 'string',
@@ -215,19 +222,7 @@ export default defineInterface({
 						addLabel: '$t:interfaces.select-color.preset_colors_add_label',
 						template: '{{ name }} - {{ color }}',
 						fields: [
-							{
-								field: 'name',
-								type: 'string',
-								name: '$t:name',
-								meta: {
-									interface: 'system-input-translated-string',
-									width: 'half',
-									required: true,
-									options: {
-										placeholder: '$t:interfaces.select-color.name_placeholder',
-									},
-								},
-							},
+							NAME,
 							{
 								field: 'color',
 								type: 'string',
