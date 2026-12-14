@@ -53,7 +53,7 @@ The field shows the color and its hex text. A click on the color opens the picke
 | Option | Key | Default | What it does |
 |---|---|---|---|
 | Opacity | `opacity` | off | Adds a fourth number, A, from 0 to 100 percent. The letter A makes the color solid again. |
-| Slider | `mode` | `hue` | The component the slider holds when the picker opens: `hue`, `saturation`, `brightness`, `red`, `green` or `blue`. The letters change it at any time, and the picker of a field opens again on the last one used until the page is left. |
+| Slider | `slider` | `hue` | The component the slider holds when the picker opens: `hue`, `saturation`, `brightness`, `red`, `green` or `blue`. The letters change it at any time, and the picker of a field opens again on the last one used until the page is left. |
 | Input Method | `input` | `drag` | How the pointer changes a number: `drag`, `relative` or `position`. See below. |
 | Placement | `placement` | `auto` | Where the picker opens: `auto`, `top`, `bottom`, `start`, `end` or `center`. See below. |
 | Recent Colors | `recent` | `0` | How many of the colors picked last are offered after the presets, from 0 to 28. With 0 there are none. See below. |
@@ -106,9 +106,9 @@ To translate the others, or to word any of them differently, add translation str
 | `color-picker.select` | Select |  |
 | `color-picker.new` | New |  |
 | `color-picker.old` | Old |  |
-| `color-picker.compare` | Compare with this color |  |
+| `color-picker.new_tip` | Compare with this color |  |
 | `color-picker.new_label` | New color: compare with this color |  |
-| `color-picker.back` | Back to this color |  |
+| `color-picker.old_tip` | Back to this color |  |
 | `color-picker.old_label` | Old color: back to this color |  |
 | `color-picker.old_none` | Old color: none |  |
 | `color-picker.sample` | Pick a color from the screen |  |
@@ -127,7 +127,7 @@ To translate the others, or to word any of them differently, add translation str
 | `color-picker.plane_blue` | Red and green |  |
 | `color-picker.on_slider` | {name} on the slider |  |
 | `color-picker.solid` | Make the color solid |  |
-| `color-picker.copy` | Copy the hex color |  |
+| `color-picker.copy_label` | Copy the hex color |  |
 | `color-picker.copy_tip` | Copy the hex color. Hold for other formats. |  |
 | `color-picker.copy_as` | Copy as |  |
 | `color-picker.copied` | Copied | `copy_raw_value_success` |
@@ -142,7 +142,7 @@ To translate the others, or to word any of them differently, add translation str
 | `color-picker.contrast_low_fix` | Not enough for text. Click to fix. |  |
 | `color-picker.presets` | Preset Colors | `interfaces.select-color.preset_colors` |
 | `color-picker.presets_recent` | Preset and recent colors |  |
-| `color-picker.recent` | Recent: {color} |  |
+| `color-picker.recent_tip` | Recent: {color} |  |
 | `color-picker.recent_label` | Recent color {color} |  |
 | `color-picker.opacity_note` | Adds an opacity to the picker. A color which is not solid is stored as `#RRGGBBAA`. |  |
 | `color-picker.slider` | Slider |  |
@@ -159,7 +159,7 @@ To translate the others, or to word any of them differently, add translation str
 | `color-picker.default_colors` | Default Colors |  |
 | `color-picker.default_colors_note` | Offers the nine colors of the stock Color interface, before the presets of the field. |  |
 | `color-picker.contrast_colors` | Contrast Colors |  |
-| `color-picker.contrast_note` | Up to five colors, each a fixed one or the color of another field. The picker shows how well the color reads on each, as the contrast ratio of WCAG. |  |
+| `color-picker.contrast_colors_note` | Up to five colors, each a fixed one or the color of another field. The picker shows how well the color reads on each, as the contrast ratio of WCAG. |  |
 | `color-picker.contrast_field_note` | Compares with the color this field of the item holds. While it holds none, the color of this entry is used. |  |
 | `color-picker.presets_note` | Colors of the field, offered under the picker after the default ones. |  |
 

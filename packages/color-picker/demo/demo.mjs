@@ -92,27 +92,27 @@ export default collection('demo_color_picker', {
 		group('slider', 'Slider', { icon: 'tune', text: 'What the slider holds when the picker opens. The letters in the picker change it at any time.' }, [
 			color('by_saturation', 'Saturation', {
 				note: 'The plane is hue by brightness.',
-				options: { mode: 'saturation' },
+				options: { slider: 'saturation' },
 				value: '#D4A72C',
 			}),
 			color('by_brightness', 'Brightness', {
 				note: 'The plane is hue by saturation.',
-				options: { mode: 'brightness' },
+				options: { slider: 'brightness' },
 				value: '#2DA44E',
 			}),
 			color('by_red', 'Red', {
 				note: 'The plane is blue by green.',
-				options: { mode: 'red' },
+				options: { slider: 'red' },
 				value: '#BC4C00',
 			}),
 			color('by_green', 'Green', {
 				note: 'The plane is blue by red.',
-				options: { mode: 'green' },
+				options: { slider: 'green' },
 				value: '#8250DF',
 			}),
 			color('by_blue', 'Blue', {
 				note: 'The plane is red by green.',
-				options: { mode: 'blue' },
+				options: { slider: 'blue' },
 				value: '#1F6FEB',
 			}),
 		]),

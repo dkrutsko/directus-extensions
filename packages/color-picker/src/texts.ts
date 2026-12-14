@@ -37,9 +37,9 @@ export const TEXTS = {
 	// The new colour above the old one.
 	new: { text: 'New' },
 	old: { text: 'Old' },
-	compare: { text: 'Compare with this color' },
+	new_tip: { text: 'Compare with this color' },
 	new_label: { text: 'New color: compare with this color' },
-	back: { text: 'Back to this color' },
+	old_tip: { text: 'Back to this color' },
 	old_label: { text: 'Old color: back to this color' },
 	old_none: { text: 'Old color: none' },
 	sample: { text: 'Pick a color from the screen' },
@@ -64,7 +64,7 @@ export const TEXTS = {
 	// The buttons in front of the numbers and of the hex colour.
 	on_slider: { text: '{name} on the slider' },
 	solid: { text: 'Make the color solid' },
-	copy: { text: 'Copy the hex color' },
+	copy_label: { text: 'Copy the hex color' },
 	copy_tip: { text: 'Copy the hex color. Hold for other formats.' },
 	copy_as: { text: 'Copy as' },
 	copied: { text: 'Copied', app: 'copy_raw_value_success' },
@@ -85,11 +85,12 @@ export const TEXTS = {
 	// The swatches at the foot of the picker.
 	presets: { text: 'Preset Colors', app: 'interfaces.select-color.preset_colors' },
 	presets_recent: { text: 'Preset and recent colors' },
-	recent: { text: 'Recent: {color}' },
+	recent_tip: { text: 'Recent: {color}' },
 	recent_label: { text: 'Recent color {color}' },
 
-	// The options form in Data Model. The names of "Opacity" and "Preset Colors", the choices of "Placement" and
-	// the name of the field of a contrast colour are the app's own.
+	// The options form in Data Model. The note of an option is named after the option. "Opacity" and "Preset
+	// Colors" are named by the texts of the picker above; the choices of "Placement" and the names of the parts of
+	// a colour in a list are the app's own.
 	opacity_note: { text: 'Adds an opacity to the picker. A color which is not solid is stored as `#RRGGBBAA`.' },
 	slider: { text: 'Slider' },
 	slider_note: { text: 'What the slider holds when the picker opens. The plane shows the other two.' },
@@ -107,7 +108,7 @@ export const TEXTS = {
 	default_colors: { text: 'Default Colors' },
 	default_colors_note: { text: 'Offers the nine colors of the stock Color interface, before the presets of the field.' },
 	contrast_colors: { text: 'Contrast Colors' },
-	contrast_note: {
+	contrast_colors_note: {
 		text: 'Up to five colors, each a fixed one or the color of another field. The picker shows how well the color reads on each, as the contrast ratio of WCAG.',
 	},
 	contrast_field_note: { text: 'Compares with the color this field of the item holds. While it holds none, the color of this entry is used.' },

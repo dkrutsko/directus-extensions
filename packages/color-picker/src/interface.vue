@@ -50,7 +50,7 @@ const props = withDefaults(
 		opacity?: boolean;
 		presets?: unknown;
 		defaults?: unknown;
-		mode?: unknown;
+		slider?: unknown;
 		input?: unknown;
 		placement?: unknown;
 		recent?: unknown;
@@ -72,7 +72,7 @@ const settings = computed(() =>
 		opacity: props.opacity,
 		presets: props.presets,
 		defaults: props.defaults,
-		mode: props.mode,
+		slider: props.slider,
 		input: props.input,
 		placement: props.placement,
 		recent: props.recent,
@@ -359,7 +359,7 @@ function clear() {
 							:opacity="settings.opacity"
 							:presets="presets"
 							:recent="recent"
-							:start-mode="lastMode ?? settings.mode"
+							:start-mode="lastMode ?? settings.slider"
 							:ground="ground"
 							:input="settings.input"
 							:contrast="contrast"

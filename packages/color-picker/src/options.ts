@@ -1,7 +1,7 @@
 // The options of a field as the component uses them. No Vue, no DOM library and no Directus, so the unit tests run
 // this in Node.
 import { parseHex, stored, toHex, type Rgb } from './color';
-import { isMode, type Mode } from './picker';
+import { DEFAULT_MODE, isMode, type Mode } from './picker';
 import { DEFAULT_PLACEMENT, isPlacement, type Placement } from './place';
 import { RECENT_MOST } from './recent';
 import { DEFAULT_INPUT, isInput, type Input } from './scrub';
@@ -26,7 +26,7 @@ export interface Options {
 	/** Whether the field takes an opacity. */
 	opacity: boolean;
 	/** The component the slider starts on. */
-	mode: Mode;
+	slider: Mode;
 	/** How the pointer changes a number. */
 	input: Input;
 	/** Where the dialog of the picker opens. */
@@ -151,7 +151,7 @@ export function contrastFor(contrast: readonly Compared[], own: string | null, c
  */
 export function readOptions(raw: {
 	opacity?: unknown;
-	mode?: unknown;
+	slider?: unknown;
 	input?: unknown;
 	placement?: unknown;
 	recent?: unknown;
@@ -168,7 +168,7 @@ export function readOptions(raw: {
 
 	return {
 		opacity,
-		mode: isMode(raw.mode) ? raw.mode : 'hue',
+		slider: isMode(raw.slider) ? raw.slider : DEFAULT_MODE,
 		input: isInput(raw.input) ? raw.input : DEFAULT_INPUT,
 		placement: isPlacement(raw.placement) ? raw.placement : DEFAULT_PLACEMENT,
 		// A whole number up to the most there is. Anything else, which the options form does not store, is none.

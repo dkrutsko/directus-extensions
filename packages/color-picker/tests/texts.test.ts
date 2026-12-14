@@ -60,10 +60,10 @@ describe('textsFor', () => {
 	});
 
 	test('keeps the places of a translation, wherever the translation has them', () => {
-		const texts = textsFor(app({ [`${PREFIX}on_slider`]: 'Regler: {name}', [`${PREFIX}recent`]: '{color} (zuletzt)' }));
+		const texts = textsFor(app({ [`${PREFIX}on_slider`]: 'Regler: {name}', [`${PREFIX}recent_tip`]: '{color} (zuletzt)' }));
 
 		expect(fill(texts.on_slider, { name: 'Farbton' })).toBe('Regler: Farbton');
-		expect(fill(texts.recent, { color: '#112233' })).toBe('#112233 (zuletzt)');
+		expect(fill(texts.recent_tip, { color: '#112233' })).toBe('#112233 (zuletzt)');
 		expect(fill(texts.recent_label, { color: '#112233' })).toBe('Recent color #112233');
 	});
 
@@ -88,26 +88,24 @@ describe('the names of the texts', () => {
 	test('are the ones which were published', () => {
 		expect([...TEXT_NAMES].sort()).toEqual(
 			[
-				'back',
 				'blue',
 				'brightness',
 				'cancel',
 				'clear',
-				'compare',
 				'contrast',
 				'contrast_aa',
 				'contrast_aaa',
 				'contrast_colors',
+				'contrast_colors_note',
 				'contrast_field_note',
 				'contrast_large',
 				'contrast_large_fix',
 				'contrast_low',
 				'contrast_low_fix',
-				'contrast_note',
 				'contrast_with',
 				'copied',
-				'copy',
 				'copy_as',
+				'copy_label',
 				'copy_tip',
 				'default_colors',
 				'default_colors_note',
@@ -119,9 +117,11 @@ describe('the names of the texts', () => {
 				'input_note',
 				'new',
 				'new_label',
+				'new_tip',
 				'old',
 				'old_label',
 				'old_none',
+				'old_tip',
 				'on_slider',
 				'opacity',
 				'opacity_note',
@@ -139,17 +139,17 @@ describe('the names of the texts', () => {
 				'presets',
 				'presets_note',
 				'presets_recent',
-				'recent',
 				'recent_colors',
 				'recent_colors_note',
 				'recent_label',
+				'recent_tip',
 				'red',
 				'relative',
+				'sample',
 				'saturation',
 				'select',
 				'slider',
 				'slider_note',
-				'sample',
 				'solid',
 				'title',
 			].sort(),

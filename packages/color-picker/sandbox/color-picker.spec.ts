@@ -86,7 +86,7 @@ test.beforeAll(async ({ api }) => {
 			},
 			field('plain'),
 			field('clear', { options: { opacity: true, defaults: false, presets: PRESETS } }),
-			field('by_red', { options: { mode: 'red' } }),
+			field('by_red', { options: { slider: 'red' } }),
 			field('by_lock', { options: { input: 'relative' } }),
 			field('by_place', { options: { input: 'position' } }),
 			// Without the default colours, which a field has unless it turns them off, and with no presets of its own.
@@ -2164,8 +2164,8 @@ test('the options form in Data Model offers every option, with the default color
 	await drawer.getByText('Interface', { exact: true }).first().click();
 
 	await expect(drawer.locator('.field[data-field="opacity"]')).toBeVisible();
-	await expect(drawer.locator('.field[data-field="mode"]')).toContainText('Slider');
-	await expect(drawer.locator('.field[data-field="mode"]')).toContainText('What the slider holds when the picker opens');
+	await expect(drawer.locator('.field[data-field="slider"]')).toContainText('Slider');
+	await expect(drawer.locator('.field[data-field="slider"]')).toContainText('What the slider holds when the picker opens');
 	await expect(drawer.locator('.field[data-field="presets"]')).toBeVisible();
 
 	await expect(drawer.locator('.field[data-field="input"]')).toContainText('Input Method');
@@ -2173,7 +2173,7 @@ test('the options form in Data Model offers every option, with the default color
 
 	const menu = page.locator('#menu-outlet .v-menu-popper').last();
 
-	await drawer.locator('.field[data-field="mode"] .v-select').click();
+	await drawer.locator('.field[data-field="slider"] .v-select').click();
 	for (const name of ['Hue', 'Saturation', 'Brightness', 'Red', 'Green', 'Blue']) await expect(menu.getByText(name, { exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');
 
@@ -2423,9 +2423,9 @@ test("a text is the project's translation, else the app's own text in the langua
 		const drawer = german.locator('.v-drawer');
 		await drawer.getByText('Benutzeroberfläche', { exact: true }).first().click();
 
-		await expect(drawer.locator('.field[data-field="mode"]')).toContainText('Regler');
-		await expect(drawer.locator('.field[data-field="mode"]')).toContainText('Was der Regler beim Öffnen hält.');
-		await expect(drawer.locator('.field[data-field="mode"] .v-select input')).toHaveValue('Farbton');
+		await expect(drawer.locator('.field[data-field="slider"]')).toContainText('Regler');
+		await expect(drawer.locator('.field[data-field="slider"]')).toContainText('Was der Regler beim Öffnen hält.');
+		await expect(drawer.locator('.field[data-field="slider"] .v-select input')).toHaveValue('Farbton');
 		await expect(drawer.locator('.field[data-field="defaults"]')).toContainText('Standardfarben');
 		await expect(drawer.locator('.field[data-field="defaults"]')).toContainText('Offers the nine colors of the stock Color interface');
 		await expect(drawer.locator('.field[data-field="opacity"]')).toContainText('Deckkraft');
@@ -2433,7 +2433,7 @@ test("a text is the project's translation, else the app's own text in the langua
 		await expect(drawer.locator('.field[data-field="contrast"]')).toContainText('Kontrastfarben');
 		await expect(drawer.locator('.field[data-field="contrast"]')).toContainText('Up to five colors');
 
-		await drawer.locator('.field[data-field="mode"] .v-select').click();
+		await drawer.locator('.field[data-field="slider"] .v-select').click();
 		const menu = german.locator('#menu-outlet .v-menu-popper').last();
 		for (const name of ['Farbton', 'Saturation', 'Brightness', 'Rot', 'Grün', 'Blau']) await expect(menu.getByText(name, { exact: true })).toBeVisible();
 		await german.keyboard.press('Escape');

@@ -5,13 +5,13 @@ import { RECENT_MOST } from '../src/recent';
 
 describe('readOptions', () => {
 	test('has defaults for a field without options', () => {
-		const defaults = { opacity: false, mode: 'hue', input: 'drag', placement: 'auto', recent: 0, contrast: [], presets: DEFAULT_PRESETS };
+		const defaults = { opacity: false, slider: 'hue', input: 'drag', placement: 'auto', recent: 0, contrast: [], presets: DEFAULT_PRESETS };
 
 		expect(readOptions({})).toEqual(defaults);
 		expect(
 			readOptions({
 				opacity: undefined,
-				mode: undefined,
+				slider: undefined,
 				input: undefined,
 				placement: undefined,
 				recent: undefined,
@@ -19,7 +19,7 @@ describe('readOptions', () => {
 				presets: undefined,
 			}),
 		).toEqual(defaults);
-		expect(readOptions({ opacity: null, mode: null, input: null, placement: null, recent: null, defaults: null, presets: null })).toEqual(defaults);
+		expect(readOptions({ opacity: null, slider: null, input: null, placement: null, recent: null, defaults: null, presets: null })).toEqual(defaults);
 	});
 
 	test('takes one of the three input methods, and a drag for anything else', () => {
@@ -200,8 +200,8 @@ describe('readOptions', () => {
 	});
 
 	test('takes one of the six modes, and hue for anything else', () => {
-		for (const mode of ['hue', 'saturation', 'brightness', 'red', 'green', 'blue']) expect(readOptions({ mode }).mode).toBe(mode);
-		for (const mode of ['', 'Red', 'alpha', 3, {}, ['red']]) expect(readOptions({ mode }).mode).toBe('hue');
+		for (const slider of ['hue', 'saturation', 'brightness', 'red', 'green', 'blue']) expect(readOptions({ slider }).slider).toBe(slider);
+		for (const slider of ['', 'Red', 'alpha', 3, {}, ['red']]) expect(readOptions({ slider }).slider).toBe('hue');
 	});
 
 	test('reads presets in the form the stock Color interface stores', () => {

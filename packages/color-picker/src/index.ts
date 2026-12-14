@@ -3,7 +3,7 @@ import { useTexts } from './i18n';
 import InterfaceComponent from './interface.vue';
 import { MOST_CONTRAST } from './options';
 import { DEFAULT_PLACEMENT } from './place';
-import { MODES } from './picker';
+import { DEFAULT_MODE, MODES } from './picker';
 import preview from './preview';
 import { RECENT_MOST } from './recent';
 import { DEFAULT_INPUT, INPUTS } from './scrub';
@@ -45,7 +45,7 @@ export default defineInterface({
 		return [
 			{
 				field: 'opacity',
-				name: '$t:interfaces.select-color.opacity',
+				name: text('opacity'),
 				type: 'boolean',
 				meta: {
 					width: 'half',
@@ -57,7 +57,7 @@ export default defineInterface({
 				},
 			},
 			{
-				field: 'mode',
+				field: 'slider',
 				name: text('slider'),
 				type: 'string',
 				meta: {
@@ -69,7 +69,7 @@ export default defineInterface({
 					},
 				},
 				schema: {
-					default_value: 'hue',
+					default_value: DEFAULT_MODE,
 				},
 			},
 			{
@@ -148,7 +148,7 @@ export default defineInterface({
 				meta: {
 					width: 'full',
 					interface: 'list',
-					note: text('contrast_note'),
+					note: text('contrast_colors_note'),
 					options: {
 						addLabel: '$t:interfaces.select-color.preset_colors_add_label',
 						// A row is called by its name alone: an entry with a field may have no colour, and the app
@@ -205,7 +205,7 @@ export default defineInterface({
 			},
 			{
 				field: 'presets',
-				name: '$t:interfaces.select-color.preset_colors',
+				name: text('presets'),
 				type: 'json',
 				meta: {
 					width: 'full',

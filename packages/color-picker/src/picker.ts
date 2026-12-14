@@ -9,6 +9,9 @@ import { bytes, clamp, contrast, ENOUGH, hsvToRgb, levelOf, over, parseHex, rgbT
 export const MODES = ['hue', 'saturation', 'brightness', 'red', 'green', 'blue'] as const;
 export type Mode = (typeof MODES)[number];
 
+/** The component the slider holds in a field which does not say. */
+export const DEFAULT_MODE: Mode = 'hue';
+
 export function isMode(value: unknown): value is Mode {
 	return typeof value === 'string' && (MODES as readonly string[]).includes(value);
 }
