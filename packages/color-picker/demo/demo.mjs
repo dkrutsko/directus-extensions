@@ -61,6 +61,17 @@ export default collection('demo_color_picker', {
 				options: { defaults: false, presets: BRAND, recent: 6 },
 				value: '#1F6FEB',
 			}),
+			color('legible', 'With the contrast', {
+				note: 'Under the numbers, how well the color reads on white, on black and on a color of the field: the contrast ratio, and a sign for what it is enough for.',
+				options: {
+					contrast: [
+						{ name: 'White', color: '#FFFFFF' },
+						{ name: 'Black', color: '#000000' },
+						{ name: 'Paper', color: '#F6F8FA' },
+					],
+				},
+				value: '#1F6FEB',
+			}),
 		]),
 
 		group('slider', 'Slider', { icon: 'tune', text: 'What the slider holds when the picker opens. The letters in the picker change it at any time.' }, [

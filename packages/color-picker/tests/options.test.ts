@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseHex } from '../src/color';
-import { DEFAULT_PRESETS, MOST_PRESETS, readOptions } from '../src/options';
+import { DEFAULT_PRESETS, MOST_CONTRAST, MOST_PRESETS, readOptions } from '../src/options';
 import { RECENT_MOST } from '../src/recent';
 
 describe('readOptions', () => {
 	it('has defaults for a field without options', () => {
-		const defaults = { opacity: false, mode: 'hue', input: 'drag', placement: 'auto', recent: 0, presets: DEFAULT_PRESETS };
+		const defaults = { opacity: false, mode: 'hue', input: 'drag', placement: 'auto', recent: 0, contrast: [], presets: DEFAULT_PRESETS };
 
 		expect(readOptions({})).toEqual(defaults);
 		expect(readOptions({ opacity: undefined, mode: undefined, input: undefined, placement: undefined, recent: undefined, defaults: undefined, presets: undefined })).toEqual(defaults);
@@ -28,6 +28,53 @@ describe('readOptions', () => {
 		expect(Object.is(readOptions({ recent: -0 }).recent, 0)).toBe(true);
 
 		for (const recent of [true, false, undefined, null, '', '8', NaN, Infinity, -Infinity, {}, [8]]) expect(readOptions({ recent }).recent).toBe(0);
+	});
+
+	it('shows the contrast with the colours the field names, in the form of its presets, each once and as a solid colour', () => {
+		const pair = [
+			{ name: 'White', color: '#FFFFFF' },
+			{ name: 'Black', color: '#000000' },
+		];
+
+		expect(readOptions({ contrast: pair }).contrast).toEqual(pair);
+		expect(readOptions({ contrast: [{ name: '  Paper ', color: '#fff' }, { color: '000' }, { name: 7, color: ' #0b1fa8 ' }] }).contrast).toEqual([
+			{ name: 'Paper', color: '#FFFFFF' },
+			{ name: '#000000', color: '#000000' },
+			{ name: '#0B1FA8', color: '#0B1FA8' },
+		]);
+
+		// The second of a colour is left out, also where they differ only in an opacity, which none of them keeps.
+		const twice = [
+			{ name: 'Ink', color: '#0B1FA880' },
+			{ name: 'Again', color: '#0b1fa8' },
+		];
+
+		expect(readOptions({ contrast: twice }).contrast).toEqual([{ name: 'Ink', color: '#0B1FA8' }]);
+		expect(readOptions({ contrast: twice, opacity: true }).contrast).toEqual([{ name: 'Ink', color: '#0B1FA8' }]);
+	});
+
+	it('leaves out what is no colour with a name, and shows no contrast for what is no list', () => {
+		const mixed = ['#FFFFFF', null, 7, {}, [], { name: 'No color' }, { name: 'Named', color: 'white' }, { name: 'Good', color: '#000000' }];
+
+		expect(readOptions({ contrast: mixed }).contrast).toEqual([{ name: 'Good', color: '#000000' }]);
+
+		for (const contrast of [undefined, null, [], '', '#000000', true, 0, {}]) expect(readOptions({ contrast }).contrast, String(contrast)).toEqual([]);
+	});
+
+	it('shows the contrast with no more colours than a line holds, and counts a colour once', () => {
+		const many = Array.from({ length: 12 }, (_, index) => ({ name: `Blue ${index}`, color: `#0000${(Math.floor(index / 2) + 16).toString(16)}` }));
+
+		expect(MOST_CONTRAST).toBe(5);
+		expect(readOptions({ contrast: many }).contrast.map(({ color }) => color)).toEqual(['#000010', '#000011', '#000012', '#000013', '#000014']);
+	});
+
+	it('keeps a colour which a field has twice among its presets, where it is not the contrast', () => {
+		const twice = [
+			{ name: 'One', color: '#123456' },
+			{ name: 'Two', color: '#123456' },
+		];
+
+		expect(readOptions({ defaults: false, presets: twice }).presets).toEqual(twice);
 	});
 
 	it('takes one of the six placements, and automatic for anything else', () => {

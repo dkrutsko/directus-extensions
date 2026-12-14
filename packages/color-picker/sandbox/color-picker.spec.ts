@@ -34,11 +34,25 @@ const VALUES = {
 	recall_bare: '#336699',
 	recall_edge: '#336699',
 	recall_all: '#336699',
+	versus: '#336699',
+	versus_clear: '#BC4C0099',
+	versus_full: '#336699',
+	versus_form: '#336699',
 	locked: '#57606A',
 	themed: 'var(--theme--primary)',
 	empty: null,
 	stock: '#2DA44E80',
 };
+
+/** Colours to show the contrast with: one more than a field takes. */
+const VERSUS = [
+	{ name: 'White', color: '#FFFFFF' },
+	{ name: 'Black', color: '#000000' },
+	{ name: 'Ink', color: '#0B1FA8' },
+	{ name: 'Paper', color: '#F6F8FA' },
+	{ name: 'Slate', color: '#57606A' },
+	{ name: 'Moss', color: '#2DA44E' },
+];
 
 /** Presets which differ in their red. */
 const shades = (count: number) =>
@@ -87,6 +101,12 @@ test.beforeAll(async ({ api }) => {
 			// After presets which fill a line, and as many as there are after presets which end in the middle of one.
 			field('recall_edge', { options: { recent: 4, defaults: false, presets: shades(14) } }),
 			field('recall_all', { options: { recent: 28, defaults: false, presets: shades(18) } }),
+			// The contrast with white and black, with a third colour where the field takes an opacity, with as many
+			// colours as a field may name, and with what a test sets in the options form.
+			field('versus', { options: { contrast: VERSUS.slice(0, 2) } }),
+			field('versus_clear', { options: { opacity: true, contrast: VERSUS.slice(0, 3) } }),
+			field('versus_full', { options: { contrast: VERSUS } }),
+			field('versus_form'),
 			field('locked', { readonly: true }),
 			field('themed'),
 			field('empty'),
@@ -493,13 +513,21 @@ test('the presets stand in the row of the buttons, which are at its end when the
 	expect(Math.abs(middle(first) - middle(cancel))).toBeLessThanOrEqual(1);
 	expect(Math.abs(middle(select) - middle(cancel))).toBeLessThanOrEqual(1);
 	await expect(card(page).locator('.cp-foot')).not.toHaveCSS('border-top-width', '0px');
+	const line = await card(page)
+		.locator('.cp-foot')
+		.evaluate((element) => getComputedStyle(element).borderTopColor);
 
 	await card(page).locator('.cp-cancel').click();
 	await expect(card(page)).toHaveCount(0);
 
-	// Without presets the buttons stand alone, and no line is drawn above them.
+	// Without presets the buttons stand alone, under the same line.
 	await open(page, 'bare');
-	await expect(card(page).locator('.cp-foot')).toHaveCSS('border-top-width', '0px');
+	await expect(card(page).locator('.cp-foot')).not.toHaveCSS('border-top-width', '0px');
+	expect(
+		await card(page)
+			.locator('.cp-foot')
+			.evaluate((element) => getComputedStyle(element).borderTopColor),
+	).toBe(line);
 	const alone = await rect('.cp-select');
 	expect(Math.abs(alone.x - select.x)).toBeLessThanOrEqual(1);
 
@@ -1383,6 +1411,385 @@ test('a field of the stock Color interface keeps its value and its options when 
 	}
 });
 
+test('held down, the button of the hex color opens a menu to copy the color in other forms; so do the other button of the mouse and the Down key', async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	const button = letter(page, 'hex');
+	const menu = page.locator('#menu-outlet .cp-formats');
+	const rows = menu.locator('[role="menuitem"]');
+	const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+	const put = (text: string) => page.evaluate((value) => navigator.clipboard.writeText(value), text);
+
+	await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+	await expect(button).toHaveAttribute('aria-expanded', 'false');
+
+	const box = (await button.boundingBox())!;
+	const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
+
+	// Held down: the menu, with the colour in three forms. Nothing is copied, neither then nor when the button is
+	// let go, and the menu stays.
+	await put('before');
+	await page.mouse.move(...middle);
+	await page.mouse.down();
+	await expect(menu).toBeVisible();
+	await page.mouse.up();
+	await expect(menu).toBeVisible();
+	await expect(button).toHaveAttribute('aria-expanded', 'true');
+	await expect(menu).toHaveAttribute('aria-label', 'Copy as');
+	await expect(rows).toHaveText(['#1F6FEB', 'rgb(31, 111, 235)', 'hsl(216, 84%, 52%)']);
+	expect(await clipboard()).toBe('before');
+
+	// The menu is under the button and the hex box and ends where the box ends, so it stays over the card. The app
+	// places a menu on whole pixels, and the box may end on a part of one.
+	const popper = page.locator('#menu-outlet .v-menu-popper', { has: page.locator('.cp-formats') });
+	await expect
+		.poll(async () =>
+			Math.abs(
+				(await popper.boundingBox())!.x +
+					(await popper.boundingBox())!.width -
+					((await hex(page).boundingBox())!.x + (await hex(page).boundingBox())!.width),
+			),
+		)
+		.toBeLessThan(2);
+	expect((await popper.boundingBox())!.y).toBeGreaterThan(box.y + box.height);
+	expect((await popper.boundingBox())!.x).toBeGreaterThan((await card(page).boundingBox())!.x);
+
+	// A row copies what it says and closes the menu, and the button says that it is done. The picker stays.
+	await rows.nth(1).click();
+	await expect(menu).toHaveCount(0);
+	await expect.poll(clipboard).toBe('rgb(31, 111, 235)');
+	await expect(button).toHaveClass(/cp-done/);
+	await expect(button).toHaveAttribute('aria-expanded', 'false');
+	await expect(card(page)).toBeVisible();
+
+	// The press may go on from the button to a row: the row under the pointer is marked, and letting go there
+	// copies it and closes the menu.
+	await put('before');
+	await page.mouse.move(...middle);
+	await page.mouse.down();
+	await expect(menu).toBeVisible();
+	await expect.poll(async () => (await rows.nth(2).boundingBox())!.x).toBeGreaterThan(0);
+
+	const second = (await rows.nth(1).boundingBox())!;
+	const third = (await rows.nth(2).boundingBox())!;
+	await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2, { steps: 6 });
+	await expect(rows.nth(1)).toHaveClass(/active/);
+	await page.mouse.move(third.x + third.width / 2, third.y + third.height / 2, { steps: 4 });
+	await expect(rows.nth(2)).toHaveClass(/active/);
+	await expect(rows.nth(1)).not.toHaveClass(/active/);
+	expect(await clipboard()).toBe('before');
+	await page.mouse.up();
+	await expect(menu).toHaveCount(0);
+	await expect.poll(clipboard).toBe('hsl(216, 84%, 52%)');
+	await expect(button).toHaveClass(/cp-done/);
+	await expect(card(page)).toBeVisible();
+
+	// Let go beside the menu and the button, the press closes the menu and copies nothing.
+	await put('before');
+	await page.mouse.move(...middle);
+	await page.mouse.down();
+	await expect(menu).toBeVisible();
+	const title = (await card(page).locator('.cp-title span').boundingBox())!;
+	await page.mouse.move(title.x + 4, title.y + 4, { steps: 6 });
+	await page.mouse.up();
+	await expect(menu).toHaveCount(0);
+	expect(await clipboard()).toBe('before');
+	await expect(card(page)).toBeVisible();
+
+	// A press which leaves the button before the time is up opens nothing and copies nothing.
+	await put('before');
+	await page.mouse.move(...middle);
+	await page.mouse.down();
+	await page.mouse.move(middle[0], middle[1] + box.height, { steps: 4 });
+	await page.waitForTimeout(800);
+	await expect(menu).toHaveCount(0);
+	await page.mouse.up();
+	expect(await clipboard()).toBe('before');
+
+	// The other button of the mouse opens the menu and not the one of the browser. Escape closes the menu only,
+	// and so does a click on the button, which copies nothing then.
+	await button.click({ button: 'right' });
+	await expect(menu).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+	await expect(card(page)).toBeVisible();
+
+	await button.click({ button: 'right' });
+	await expect(menu).toBeVisible();
+	await button.click();
+	await expect(menu).toHaveCount(0);
+	expect(await clipboard()).toBe('before');
+
+	// The Down key opens it with the focus on its first row. The arrow keys, Home and End move among the rows, and
+	// Enter copies. The focus is back on the button then, where Enter copies the hex colour as a click does.
+	await button.focus();
+	await page.keyboard.press('ArrowDown');
+	await expect(rows.nth(0)).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(rows.nth(1)).toBeFocused();
+	await page.keyboard.press('End');
+	await expect(rows.nth(2)).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(rows.nth(0)).toBeFocused();
+	await page.keyboard.press('ArrowUp');
+	await expect(rows.nth(2)).toBeFocused();
+	await page.keyboard.press('Home');
+	await expect(rows.nth(0)).toBeFocused();
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await expect(menu).toHaveCount(0);
+	await expect.poll(clipboard).toBe('hsl(216, 84%, 52%)');
+	await expect(button).toBeFocused();
+	await expect(card(page)).toBeVisible();
+
+	await page.keyboard.press('Enter');
+	await expect.poll(clipboard).toBe('#1F6FEB');
+	await expect(menu).toHaveCount(0);
+
+	// Escape in the menu which the keyboard opened closes that, and the next one the picker.
+	await page.keyboard.press('ArrowDown');
+	await expect(rows.nth(0)).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+	await expect(card(page)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(card(page)).toHaveCount(0);
+
+	// A colour which is not solid is copied with its opacity in every form.
+	await open(page, 'clear');
+	await letter(page, 'hex').click({ button: 'right' });
+	await expect(rows).toHaveText(['#BC4C0099', 'rgba(188, 76, 0, 0.6)', 'hsla(24, 100%, 37%, 0.6)']);
+	await rows.nth(2).click();
+	await expect.poll(clipboard).toBe('hsla(24, 100%, 37%, 0.6)');
+});
+
+test('a field which names colors to compare with shows the contrast of the new color with each of them', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+
+	const line = card(page).locator('.cp-contrast');
+	const entry = (color: string) => line.locator(`.cp-versus[data-color="${color}"]`);
+	const ratio = (color: string) => entry(color).locator('.cp-ratio');
+	const sign = (color: string) => entry(color).locator('.v-icon i');
+	const colorOf = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).color);
+
+	// A field which names none has no such line.
+	await open(page, 'plain');
+	await expect(line).toHaveCount(0);
+	await card(page).locator('.cp-cancel').click();
+
+	await open(page, 'versus');
+	// The line has a name for a screen reader and none which is drawn.
+	await expect(line).toHaveAttribute('aria-label', 'Contrast');
+	await expect(line.locator('.cp-caption')).toHaveCount(0);
+	await expect(line).not.toContainText('Contrast');
+	await expect(line.locator('.cp-versus')).toHaveCount(2);
+
+	await expect(ratio('#FFFFFF')).toHaveText('5.99:1');
+	await expect(entry('#FFFFFF')).toHaveAttribute('data-level', 'aa');
+	await expect(sign('#FFFFFF')).toHaveAttribute('data-icon', 'check');
+	// Two lines for a tooltip and a screen reader: the ratio and the colour by its name, and what it is enough for.
+	await expect(entry('#FFFFFF')).toHaveAttribute('aria-label', '5.99:1 with White\nEnough for text (AA)');
+
+	await expect(ratio('#000000')).toHaveText('3.50:1');
+	await expect(entry('#000000')).toHaveAttribute('data-level', 'large');
+	await expect(sign('#000000')).toHaveAttribute('data-icon', 'format_size');
+	await expect(entry('#000000')).toHaveAttribute('aria-label', '3.50:1 with Black\nEnough for large text only');
+
+	// Two squares with letters: the new colour on the other one, and the other one on the new colour.
+	const halves = entry('#FFFFFF').locator('.cp-pair > span');
+	await expect(halves).toHaveText(['Aa', 'Aa']);
+	expect(await background(halves.nth(0))).toBe('rgb(255, 255, 255)');
+	expect(await colorOf(halves.nth(0))).toBe('rgb(51, 102, 153)');
+	expect(await background(halves.nth(1))).toBe('rgb(51, 102, 153)');
+	expect(await colorOf(halves.nth(1))).toBe('rgb(255, 255, 255)');
+
+	// A square has a border where its colour is hard to tell from the card, on its three outer sides, and the
+	// square beside it has none: here the white one, and neither of the pair with black.
+	const edges = (locator: Locator) =>
+		locator.evaluate((element) => {
+			const style = getComputedStyle(element, '::after');
+			return style.content === 'none'
+				? null
+				: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].map((width) => width !== '0px');
+		});
+
+	expect(await edges(halves.nth(0))).toEqual([true, false, true, true]);
+	expect(await edges(halves.nth(1))).toBeNull();
+	expect(await edges(entry('#000000').locator('.cp-pair > span').nth(0))).toBeNull();
+	expect(await edges(entry('#000000').locator('.cp-pair > span').nth(1))).toBeNull();
+
+	// The line stands between the numbers and the row of the presets, under a line of its own like the one above
+	// that row.
+	const [body, row, foot] = [
+		(await card(page).locator('.cp-body').boundingBox())!,
+		(await line.boundingBox())!,
+		(await card(page).locator('.cp-foot').boundingBox())!,
+	];
+	expect(row.y).toBeGreaterThanOrEqual(body.y + body.height);
+	expect(row.y + row.height).toBeLessThanOrEqual(foot.y);
+
+	const rule = (locator: Locator) =>
+		locator.evaluate((element) => {
+			const style = getComputedStyle(element);
+			return `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`;
+		});
+
+	expect(await rule(line)).not.toMatch(/^0px/);
+	expect(await rule(line)).toBe(await rule(card(page).locator('.cp-foot')));
+
+	// It follows the colour. A ratio is cut and not rounded: 4.478 is not enough for text, and does not read 4.48.
+	const greys: [string, string, string, string][] = [
+		['767676', '4.54:1', 'aa', 'check'],
+		['777777', '4.47:1', 'large', 'format_size'],
+		['595959', '7.00:1', 'aaa', 'done_all'],
+		['959595', '2.99:1', 'low', 'close'],
+		['FFFFFF', '1.00:1', 'low', 'close'],
+	];
+
+	for (const [digits, text, level, icon] of greys) {
+		await hex(page).fill(digits);
+		await expect(ratio('#FFFFFF'), digits).toHaveText(text);
+		await expect(entry('#FFFFFF'), digits).toHaveAttribute('data-level', level);
+		await expect(sign('#FFFFFF'), digits).toHaveAttribute('data-icon', icon);
+	}
+
+	await expect(ratio('#000000')).toHaveText('21.00:1');
+	await expect(entry('#000000')).toHaveAttribute('aria-label', '21.00:1 with Black\nEnough for any text (AAA)');
+	await expect(entry('#FFFFFF')).toHaveAttribute('aria-label', '1.00:1 with White\nNot enough for text');
+
+	// A preset changes it as the box of the hex colour does.
+	await card(page).locator('.cp-preset[data-color="#FFC23B"]').click();
+	await expect(ratio('#FFFFFF')).toHaveText('1.61:1');
+	await expect(ratio('#000000')).toHaveText('13.03:1');
+	await card(page).locator('.cp-cancel').click();
+
+	// A colour which is not solid is measured as it shows on the other one, and that is what the square shows.
+	await open(page, 'versus_clear');
+	await expect(line.locator('.cp-versus')).toHaveCount(3);
+	await expect(ratio('#FFFFFF')).toHaveText('2.52:1');
+	await expect(ratio('#000000')).toHaveText('2.09:1');
+	await expect(ratio('#0B1FA8')).toHaveText('1.37:1');
+	expect(await background(entry('#FFFFFF').locator('.cp-pair > span').nth(1))).toBe('rgb(215, 148, 102)');
+	expect(await background(entry('#000000').locator('.cp-pair > span').nth(1))).toBe('rgb(113, 46, 0)');
+
+	// Solid, it is measured by itself, and clear it is the other colour and nothing else.
+	await letter(page, 'alpha').click();
+	await expect(ratio('#FFFFFF')).toHaveText('5.03:1');
+	await expect(ratio('#000000')).toHaveText('4.17:1');
+	await expect(ratio('#0B1FA8')).toHaveText('2.34:1');
+
+	await hex(page).fill('BC4C0000');
+	for (const color of ['#FFFFFF', '#000000', '#0B1FA8']) await expect(ratio(color)).toHaveText('1.00:1');
+	await card(page).locator('.cp-cancel').click();
+
+	// Five colours are the most, in one line of five equal parts: the sixth of the field is left out.
+	await open(page, 'versus_full');
+
+	const tiles = line.locator('.cp-versus');
+	await expect(tiles).toHaveCount(5);
+	await expect(entry('#2DA44E')).toHaveCount(0);
+	await expect(ratio('#F6F8FA')).toHaveText('5.63:1');
+	await expect(entry('#F6F8FA')).toHaveAttribute('aria-label', '5.63:1 with Paper\nEnough for text (AA)');
+
+	/** Where the parts of every colour are, from left to right: the tile, the squares, the end of the ratio, the sign. */
+	const places = () =>
+		tiles.evaluateAll((list) =>
+			list.map((tile) => {
+				const at = (selector: string) => tile.querySelector(selector)!.getBoundingClientRect();
+				const round = (value: number) => Math.round(value * 10) / 10;
+
+				return {
+					y: round(tile.getBoundingClientRect().y),
+					x: round(tile.getBoundingClientRect().x),
+					width: round(tile.getBoundingClientRect().width),
+					pair: round(at('.cp-pair').x),
+					ratio: round(at('.cp-ratio').right),
+					box: round(at('.cp-ratio').width),
+					sign: round(at('.v-icon').x),
+					end: round(at('.v-icon').right),
+				};
+			}),
+		);
+
+	const before = await places();
+	const whole = (await line.boundingBox())!;
+
+	for (const [index, tile] of before.entries()) {
+		expect(tile.y, `tile ${index}`).toBe(before[0]!.y);
+		expect(Math.abs(tile.width - before[0]!.width), `tile ${index}`).toBeLessThan(0.5);
+		expect(tile.end, `tile ${index}`).toBeLessThanOrEqual(tile.x + tile.width + 0.5);
+		if (index > 0) expect(tile.x, `tile ${index}`).toBeGreaterThan(before[index - 1]!.end);
+	}
+
+	expect(before[0]!.x).toBeCloseTo(whole.x, 0);
+	expect(before[4]!.x + before[4]!.width).toBeCloseTo(whole.x + whole.width, 0);
+
+	// Nothing moves when a ratio gets a digit more or less: on white all of them change, and on black again.
+	for (const digits of ['FFFFFF', '000000']) {
+		await hex(page).fill(digits);
+		await expect(ratio('#000000')).toHaveText(digits === 'FFFFFF' ? '21.00:1' : '1.00:1');
+		expect(await places(), digits).toEqual(before);
+	}
+
+	// With two colours the parts are as wide, and where the first two of five are.
+	await card(page).locator('.cp-cancel').click();
+	await open(page, 'versus');
+	const two = await places();
+	expect(two).toHaveLength(2);
+	expect(two.map((tile) => tile.x - two[0]!.x)).toEqual(before.slice(0, 2).map((tile) => tile.x - before[0]!.x));
+});
+
+test('the colors to compare with are a list in the options form, like the presets, of five at most', async ({ page, api }) => {
+	const dialogs = page.locator('#dialog-outlet');
+	const contrast = dialogs.locator('.field[data-field="contrast"]');
+
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/versus_form`);
+	await dialogs.getByText('Interface', { exact: true }).first().click();
+
+	// A colour is added with a name, and with the picker or its box, as a preset is.
+	await contrast.locator('.actions button').click();
+
+	const item = dialogs.locator('.v-drawer').last();
+	await item.locator('.field[data-field="name"] input').fill('Ink');
+	await expect(item.locator('.field[data-field="color"] .color-picker')).toBeVisible();
+	await item.locator('.field[data-field="color"] .color-picker input').fill('#0b1fa8');
+	await item.locator('header button').last().click();
+
+	await expect(contrast.locator('.v-list-item')).toHaveCount(1);
+	await expect(contrast.locator('.v-list-item')).toContainText('Ink');
+
+	await dialogs.locator('.v-drawer').last().locator('header button').last().click();
+	await expect.poll(async () => (await api.get(`/fields/${COLLECTION}/versus_form`)).meta.options).toEqual({ contrast: [{ name: 'Ink', color: '#0B1FA8' }] });
+
+	await openItem(page, COLLECTION, still);
+	await open(page, 'versus_form');
+
+	const entries = card(page).locator('.cp-contrast .cp-versus');
+	await expect(entries).toHaveCount(1);
+	await expect(entries).toHaveAttribute('data-color', '#0B1FA8');
+	await expect(entries).toHaveAttribute('aria-label', '1.97:1 with Ink\nNot enough for text');
+	await expect(entries.locator('.cp-ratio')).toHaveText('1.97:1');
+	await card(page).locator('.cp-cancel').click();
+
+	// A list with five colours has no button for one more.
+	await api.patch(`/fields/${COLLECTION}/versus_form`, { meta: { options: { contrast: VERSUS.slice(0, 4) } } });
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/versus_form`);
+	await dialogs.getByText('Interface', { exact: true }).first().click();
+	await expect(contrast.locator('.v-list-item')).toHaveCount(4);
+	await expect(contrast.locator('.actions button')).toBeVisible();
+
+	await api.patch(`/fields/${COLLECTION}/versus_form`, { meta: { options: { contrast: VERSUS.slice(0, 5) } } });
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/versus_form`);
+	await dialogs.getByText('Interface', { exact: true }).first().click();
+	await expect(contrast.locator('.v-list-item')).toHaveCount(5);
+	await expect(contrast.locator('.actions button')).toHaveCount(0);
+});
+
 test('the options form in Data Model offers every option, with the default colors beside the recent ones', async ({ page }) => {
 	await page.goto(`/admin/settings/data-model/${COLLECTION}/plain`);
 
@@ -1429,6 +1836,13 @@ test('the options form in Data Model offers every option, with the default color
 
 	await expect(drawer.locator('.field[data-field="presets"]')).toContainText('Colors of the field');
 	await expect(drawer.locator('.field[data-field="presets"] .v-list-item')).toHaveCount(0);
+
+	// The colours for the contrast: a list like the presets, empty, with a button to add one.
+	const contrast = drawer.locator('.field[data-field="contrast"]');
+	await expect(contrast).toContainText('Contrast Colors');
+	await expect(contrast).toContainText('Up to five colors');
+	await expect(contrast.locator('.v-list-item')).toHaveCount(0);
+	await expect(contrast.locator('.actions button')).toHaveText('Add new color...');
 
 	await expect(drawer.locator('.field[data-field="placement"]')).toContainText('Placement');
 	await expect(drawer.locator('.field[data-field="placement"]')).toContainText('Where the picker opens');
@@ -1537,6 +1951,11 @@ test("a text is the project's translation, else the app's own text in the langua
 		'color-picker.slider': 'Regler',
 		'color-picker.slider_note': 'Was der Regler beim Öffnen hält.',
 		'color-picker.default_colors': 'Standardfarben',
+		'color-picker.contrast': 'Kontrast',
+		'color-picker.contrast_with': '{ratio} zu {color}',
+		'color-picker.contrast_aa': 'Genug für Text (AA)',
+		'color-picker.contrast_colors': 'Kontrastfarben',
+		'color-picker.copy_as': 'Kopieren als',
 	};
 
 	const clean = async () => {
@@ -1615,6 +2034,19 @@ test("a text is the project's translation, else the app's own text in the langua
 		await expect(number(german, 'alpha')).toHaveAttribute('aria-label', 'Deckkraft');
 		await card(german).locator('.cp-cancel').click();
 
+		// The contrast: the project's texts, one with its two values, and English for a level the project has none for.
+		await open(german, 'versus');
+		await expect(card(german).locator('.cp-contrast')).toHaveAttribute('aria-label', 'Kontrast');
+		await expect(card(german).locator('.cp-versus[data-color="#FFFFFF"]')).toHaveAttribute('aria-label', '5.99:1 zu White\nGenug für Text (AA)');
+		await expect(card(german).locator('.cp-versus[data-color="#000000"]')).toHaveAttribute('aria-label', '3.50:1 zu Black\nEnough for large text only');
+
+		// The menu of the copy button.
+		await letter(german, 'hex').click({ button: 'right' });
+		await expect(german.locator('#menu-outlet .cp-formats')).toHaveAttribute('aria-label', 'Kopieren als');
+		await german.keyboard.press('Escape');
+		await expect(german.locator('#menu-outlet .cp-formats')).toHaveCount(0);
+		await card(german).locator('.cp-cancel').click();
+
 		// The options form, which the app draws: the project's texts, the app's, and English.
 		await german.goto(`/admin/settings/data-model/${COLLECTION}/recall`);
 
@@ -1628,6 +2060,8 @@ test("a text is the project's translation, else the app's own text in the langua
 		await expect(drawer.locator('.field[data-field="defaults"]')).toContainText('Offers the nine colors of the stock Color interface');
 		await expect(drawer.locator('.field[data-field="opacity"]')).toContainText('Deckkraft');
 		await expect(drawer.locator('.field[data-field="input"]')).toContainText('Input Method');
+		await expect(drawer.locator('.field[data-field="contrast"]')).toContainText('Kontrastfarben');
+		await expect(drawer.locator('.field[data-field="contrast"]')).toContainText('Up to five colors');
 
 		await drawer.locator('.field[data-field="mode"] .v-select').click();
 		const menu = german.locator('#menu-outlet .v-menu-popper').last();

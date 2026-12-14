@@ -30,7 +30,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { faintOn, isPlainColorText, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
 import { cssColor } from './css';
 import { useAppText, useTexts } from './i18n';
-import { readOptions } from './options';
+import { readOptions, type Preset } from './options';
 import { HALO, holePath, place, type Placed } from './place';
 import { BLACK, fromHex, hexOf, picking, type Mode, type Picked } from './picker';
 import Picker from './picker.vue';
@@ -51,6 +51,7 @@ const props = withDefaults(
 		input?: unknown;
 		placement?: unknown;
 		recent?: unknown;
+		contrast?: unknown;
 	}>(),
 	{ disabled: false, nonEditable: false, loading: false, opacity: false },
 );
@@ -72,14 +73,19 @@ const settings = computed(() =>
 		input: props.input,
 		placement: props.placement,
 		recent: props.recent,
+		contrast: props.contrast,
 	}),
 );
 const inert = computed(() => props.disabled || props.nonEditable || props.loading);
 
 /** The presets with their names in the user's language, where a name is one of the app's translations. */
-const presets = computed(() =>
-	settings.value.presets.map((preset) => (preset.name.startsWith('$t:') ? { ...preset, name: appText(preset.name.slice(3), preset.name.slice(3)) } : preset)),
-);
+const named = (colors: Preset[]) =>
+	colors.map((preset) => (preset.name.startsWith('$t:') ? { ...preset, name: appText(preset.name.slice(3), preset.name.slice(3)) } : preset));
+
+const presets = computed(() => named(settings.value.presets));
+
+/** The colours to show the contrast with, named in the same way. */
+const contrast = computed(() => named(settings.value.contrast));
 
 /** The colour of a text as the browser reads it where the field is: a stored value, or what is typed. */
 const colorOf = (value: unknown): Rgba | null => cssColor(value, root.value);
@@ -314,6 +320,7 @@ function clear() {
 							:start-mode="lastMode ?? settings.mode"
 							:ground="ground"
 							:input="settings.input"
+							:contrast="contrast"
 							@mode="lastMode = $event"
 							@select="select"
 						>

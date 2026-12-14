@@ -33,8 +33,9 @@ The field shows the color and its hex text. A click on the color opens the picke
 
 - **The plane and the slider.** The letter in front of a number puts that component on the slider: H, S and B for hue, saturation and brightness, R, G and B for red, green and blue. The plane then shows the other two of the same three. Click or drag in either; with the keyboard, the arrow keys move the mark by one step and with Shift by ten, Page Up and Page Down by ten, Home and End go to the ends.
 - **The numbers.** Drag a number sideways to change it, ten times finer with Shift, or click it and type. While a number is typed, the arrow keys step it (with Shift by ten), Enter keeps it and Escape puts back what was there. The wheel steps the number under the pointer. The line under a number shows where it is in its range. How a drag changes a number is the option **Input Method**, below.
-- **The hex color.** Type a hex color, or paste a color in any form CSS has for one: a hex color with or without the `#`, `rgb(…)`, `hsl(…)` or a name. The button in front of it copies the color, with its `#`.
+- **The hex color.** Type a hex color, or paste a color in any form CSS has for one: a hex color with or without the `#`, `rgb(…)`, `hsl(…)` or a name. The button in front of it copies the color, with its `#`. Held down, the button opens a menu to copy the color in another form: as a hex color, as `rgb(…)` or as `hsl(…)`, each with the opacity of a color which is not solid. Keep the button held, move to a form and let go there to copy it, or let go on the button and click a form. A right click on the button and the Down key open the menu too. `hsl(…)` is written in whole numbers, which cannot say every color, so a color copied in that form may come back a step off.
 - **New and old.** The upper color is the one being picked, the lower one the color the field has. A click on the old color goes back to it. A click on the new color makes it the one to compare with, for a second round. Where the field takes an opacity, each is shown twice: solid, and beside that as clear as it is, over a pattern of checks.
+- **The contrast.** Where the field names colors to compare with (the option **Contrast Colors**), a line under the numbers shows how well the new color reads on each: two letters in the two colors, the contrast ratio of WCAG 2, and a sign for what the ratio is enough for. Two ticks: any text (7:1, level AAA). One tick: text (4.5:1, level AA). A large letter: large text only (3:1). A cross: no text. The tooltip says the same in words, with the name of the color. The line has five places of one width, so nothing in it moves while a color is picked. The ratio is cut and not rounded, so one of 4.499 reads 4.49:1 and not 4.50:1. A color which is not solid is measured as it shows on the other color.
 - **The presets and the recent colors** are at the foot of the picker: the default colors, the presets of the field and, where the field asks for them, a thin line and the colors which were picked last. One click picks one, and a double click picks it and closes the picker, as Select does. With the keyboard they are one stop of the Tab key, and the arrow keys, Home and End move among them.
 - **The eyedropper** picks a color from anywhere on the screen. It is the browser's own, and the button is only there in a browser which has one (Chrome and Edge on a computer, at the time of writing).
 - **Select** puts the color into the field; **Cancel**, the cross in the corner and Escape leave the field as it was. Nothing changes in the form before Select, and the item is saved as always, with the form.
@@ -44,6 +45,8 @@ The field shows the color and its hex text. A click on the color opens the picke
 ![Red on the slider: the plane is blue across and green upwards](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/red-light.png)
 
 ![A second color picked from the presets, with its opacity being typed](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/compare-light.png)
+
+![The contrast of the new color with white and with black, and the menu of the copy button](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/color-picker/docs/images/contrast-light.png)
 
 ### Options
 
@@ -55,6 +58,7 @@ The field shows the color and its hex text. A click on the color opens the picke
 | Placement | `placement` | `auto` | Where the picker opens: `auto`, `top`, `bottom`, `start`, `end` or `center`. See below. |
 | Recent Colors | `recent` | `0` | How many of the colors picked last are offered after the presets, from 0 to 28. With 0 there are none. See below. |
 | Default Colors | `defaults` | on | Offers the nine colors of the stock Color interface at the foot of the picker, before the presets of the field. |
+| Contrast Colors | `contrast` | none | Up to five colors, each with a name, which the picker shows the contrast of the new color with. They are added as presets are, and stored in the same form: `[{ "name": "White", "color": "#FFFFFF" }]`. With none there is no such line. |
 | Preset Colors | `presets` | none | Colors of the field, each with a name, offered at the foot of the picker after the default ones. Fourteen swatches fit in a line beside the buttons, and more wrap into further lines. |
 
 `opacity` and `presets` are the keys of the stock Color interface, in the same form, so a field keeps them when its interface changes from one to the other. The default colors are the nine which that interface offers a field without presets, under the same names. Here they are an option of their own: a field has them until **Default Colors** is turned off, together with its own presets. A default color which is also a preset of the field is offered once, under the name the field gives it. The stock interface offers its nine only to a field without presets, so a field which comes from there with presets of its own offers more here than it did, until the option is turned off.
@@ -88,7 +92,7 @@ The texts of the field, the picker and the options form are English. The ones Di
 
 To translate the others, or to word any of them differently, add translation strings in **Settings > Translations**: the key from the table below, the language, and the text. A translation of the project comes before the app's own text, and that before the English one. A user reads a translation once it exists for the language of that user; other languages keep what they had.
 
-- `{name}` and `{color}` are places for a value: the name of a component, or a hex color. Keep them in the translation, wherever they belong in its sentence.
+- `{name}`, `{color}` and `{ratio}` are places for a value: the name of a component, a hex color or the name of a color, or a contrast ratio such as `4.54:1`. Keep them in the translation, wherever they belong in its sentence.
 - The letters in front of the numbers (R, G, B, A, H, S, B) are the same in every language.
 - The name and the description of the interface in the list of interfaces are not translated.
 
@@ -124,8 +128,16 @@ To translate the others, or to word any of them differently, add translation str
 | `color-picker.on_slider` | {name} on the slider |  |
 | `color-picker.solid` | Make the color solid |  |
 | `color-picker.copy` | Copy the hex color |  |
+| `color-picker.copy_tip` | Copy the hex color. Hold for other formats. |  |
+| `color-picker.copy_as` | Copy as |  |
 | `color-picker.copied` | Copied | `copy_raw_value_success` |
 | `color-picker.hex` | Hex color |  |
+| `color-picker.contrast` | Contrast |  |
+| `color-picker.contrast_with` | {ratio} with {color} |  |
+| `color-picker.contrast_aaa` | Enough for any text (AAA) |  |
+| `color-picker.contrast_aa` | Enough for text (AA) |  |
+| `color-picker.contrast_large` | Enough for large text only |  |
+| `color-picker.contrast_low` | Not enough for text |  |
 | `color-picker.presets` | Preset Colors | `interfaces.select-color.preset_colors` |
 | `color-picker.presets_recent` | Preset and recent colors |  |
 | `color-picker.recent` | Recent: {color} |  |
@@ -144,6 +156,8 @@ To translate the others, or to word any of them differently, add translation str
 | `color-picker.recent_colors_note` | How many of the colors picked last are offered after the presets. 0: none. They are kept in the browser. |  |
 | `color-picker.default_colors` | Default Colors |  |
 | `color-picker.default_colors_note` | Offers the nine colors of the stock Color interface, before the presets of the field. |  |
+| `color-picker.contrast_colors` | Contrast Colors |  |
+| `color-picker.contrast_note` | Up to five colors. The picker shows how well the color reads on each, as the contrast ratio of WCAG. |  |
 | `color-picker.presets_note` | Colors of the field, offered under the picker after the default ones. |  |
 
 ### What is stored

@@ -1,6 +1,7 @@
 import { defineInterface } from '@directus/extensions-sdk';
 import { useTexts } from './i18n';
 import InterfaceComponent from './interface.vue';
+import { MOST_CONTRAST } from './options';
 import { DEFAULT_PLACEMENT } from './place';
 import { MODES } from './picker';
 import preview from './preview';
@@ -14,8 +15,9 @@ import { DEFAULT_INPUT, INPUTS } from './scrub';
  * a picker with a colour plane and a slider, where the slider holds one of hue, saturation, brightness, red, green
  * or blue and the plane the other two, with every component as a number, the new colour above the old one, and an
  * eyedropper where the browser has one. How the pointer changes a number is an option, and so is where the picker
- * opens: beside the field or in the middle of the window. Under the picker are the default colours, the presets
- * of the field and, where the field asks for them, the colours which were picked last, which the browser keeps.
+ * opens: beside the field or in the middle of the window. Where the field names colours to compare with, the picker
+ * shows the contrast of the new colour with each. Under the picker are the default colours, the presets of the
+ * field and, where the field asks for them, the colours which were picked last, which the browser keeps.
  *
  * It stores what the stock Color interface stores, `#RRGGBB` or `#RRGGBBAA`, and `opacity` and `presets` are that
  * interface's keys in that interface's form (app/src/interfaces/select-color/index.ts in Directus 11.17.4), so a
@@ -137,6 +139,45 @@ export default defineInterface({
 				},
 				schema: {
 					default_value: true,
+				},
+			},
+			{
+				field: 'contrast',
+				name: text('contrast_colors'),
+				type: 'json',
+				meta: {
+					width: 'full',
+					interface: 'list',
+					note: text('contrast_note'),
+					options: {
+						addLabel: '$t:interfaces.select-color.preset_colors_add_label',
+						template: '{{ name }} - {{ color }}',
+						limit: MOST_CONTRAST,
+						fields: [
+							{
+								field: 'name',
+								type: 'string',
+								name: '$t:name',
+								meta: {
+									interface: 'system-input-translated-string',
+									width: 'half',
+									required: true,
+									options: {
+										placeholder: '$t:interfaces.select-color.name_placeholder',
+									},
+								},
+							},
+							{
+								field: 'color',
+								type: 'string',
+								name: '$t:color',
+								meta: {
+									interface: 'color-picker',
+									width: 'half',
+								},
+							},
+						],
+					},
 				},
 			},
 			{

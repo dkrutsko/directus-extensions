@@ -65,8 +65,19 @@ export const TEXTS = {
 	on_slider: { text: '{name} on the slider' },
 	solid: { text: 'Make the color solid' },
 	copy: { text: 'Copy the hex color' },
+	copy_tip: { text: 'Copy the hex color. Hold for other formats.' },
+	copy_as: { text: 'Copy as' },
 	copied: { text: 'Copied', app: 'copy_raw_value_success' },
 	hex: { text: 'Hex color' },
+
+	// The contrast of the new colour with the colours of the option "Contrast Colors": the name of the line, and the
+	// two lines which say one contrast, the second of them what it is enough for.
+	contrast: { text: 'Contrast' },
+	contrast_with: { text: '{ratio} with {color}' },
+	contrast_aaa: { text: 'Enough for any text (AAA)' },
+	contrast_aa: { text: 'Enough for text (AA)' },
+	contrast_large: { text: 'Enough for large text only' },
+	contrast_low: { text: 'Not enough for text' },
 
 	// The swatches at the foot of the picker.
 	presets: { text: 'Preset Colors', app: 'interfaces.select-color.preset_colors' },
@@ -92,6 +103,8 @@ export const TEXTS = {
 	recent_colors_note: { text: 'How many of the colors picked last are offered after the presets. 0: none. They are kept in the browser.' },
 	default_colors: { text: 'Default Colors' },
 	default_colors_note: { text: 'Offers the nine colors of the stock Color interface, before the presets of the field.' },
+	contrast_colors: { text: 'Contrast Colors' },
+	contrast_note: { text: 'Up to five colors. The picker shows how well the color reads on each, as the contrast ratio of WCAG.' },
 	presets_note: { text: 'Colors of the field, offered under the picker after the default ones.' },
 } as const satisfies Record<string, Text>;
 

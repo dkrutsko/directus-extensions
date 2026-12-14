@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { bytes, clamp, faintOn, hsvToRgb, isPlainColorText, lightness, over, parseHex, parseRgbFunction, rgbToHsv, toCss, toHex } from '../src/color';
+import {
+	bytes,
+	clamp,
+	contrast,
+	faintOn,
+	hsvToRgb,
+	isPlainColorText,
+	levelOf,
+	lightness,
+	luminance,
+	over,
+	parseHex,
+	parseRgbFunction,
+	rgbToHsv,
+	toCss,
+	toHex,
+	toHslCss,
+} from '../src/color';
 
 describe('hsvToRgb', () => {
 	it('gives the six corners of the hue circle', () => {
@@ -205,6 +222,94 @@ describe('toCss', () => {
 	it('lets nothing but numbers into the text', () => {
 		expect(toCss({ r: Number.NaN, g: 1, b: 2 })).toMatch(/^rgb\((?:NaN|\d+), 1, 2\)$/);
 		expect(toCss({ r: 1, g: 2, b: 3 }, 0.5)).toMatch(/^rgba\(\d+, \d+, \d+, [\d.]+\)$/);
+	});
+});
+
+describe('toHslCss', () => {
+	const hsl = (hex: string, alpha?: number) => toHslCss(parseHex(hex)!, alpha);
+
+	it('writes the hue in degrees and the other two in per cent, in whole numbers', () => {
+		expect(hsl('#0B1FA8')).toBe('hsl(232, 88%, 35%)');
+		expect(hsl('#8250DF')).toBe('hsl(261, 69%, 59%)');
+		expect(hsl('#336699')).toBe('hsl(210, 50%, 40%)');
+		expect(hsl('#FF0000')).toBe('hsl(0, 100%, 50%)');
+	});
+
+	it('gives a grey, black and white no hue and no saturation', () => {
+		expect(hsl('#808080')).toBe('hsl(0, 0%, 50%)');
+		expect(hsl('#000000')).toBe('hsl(0, 0%, 0%)');
+		expect(hsl('#FFFFFF')).toBe('hsl(0, 0%, 100%)');
+	});
+
+	it('never writes a hue of 360', () => {
+		expect(hsl('#FF0001')).toBe('hsl(0, 100%, 50%)');
+	});
+
+	it('writes a colour which is not solid with its opacity, as `toCss` does', () => {
+		expect(hsl('#0B1FA8', 0.5)).toBe('hsla(232, 88%, 35%, 0.5)');
+		expect(hsl('#0B1FA8', 128 / 255)).toBe('hsla(232, 88%, 35%, 0.502)');
+		expect(hsl('#0B1FA8', 1)).toBe('hsl(232, 88%, 35%)');
+		expect(hsl('#0B1FA8', -1)).toBe('hsla(232, 88%, 35%, 0)');
+	});
+
+	it('writes an opacity which gives every pair of hex digits back', () => {
+		for (let value = 0; value < 255; value++) {
+			const written = Number(/, ([\d.]+)\)$/.exec(toCss({ r: 0, g: 0, b: 0 }, value / 255))![1]);
+			expect(Math.round(written * 255), String(value)).toBe(value);
+		}
+	});
+});
+
+describe('luminance', () => {
+	it('is 0 for black and 1 for white, and counts green most and blue least', () => {
+		expect(luminance({ r: 0, g: 0, b: 0 })).toBe(0);
+		expect(luminance({ r: 255, g: 255, b: 255 })).toBeCloseTo(1, 10);
+		expect(luminance({ r: 255, g: 0, b: 0 })).toBeCloseTo(0.2126, 10);
+		expect(luminance({ r: 0, g: 255, b: 0 })).toBeCloseTo(0.7152, 10);
+		expect(luminance({ r: 0, g: 0, b: 255 })).toBeCloseTo(0.0722, 10);
+	});
+
+	it('is not a straight line: the grey in the middle gives about a fifth of the light', () => {
+		expect(luminance({ r: 128, g: 128, b: 128 })).toBeCloseTo(0.2158, 3);
+	});
+});
+
+describe('contrast', () => {
+	const between = (one: string, other: string) => contrast(parseHex(one)!, parseHex(other)!);
+
+	it('is 21 between black and white and 1 between a colour and itself', () => {
+		expect(between('#000000', '#FFFFFF')).toBe(21);
+		expect(between('#0B1FA8', '#0B1FA8')).toBe(1);
+	});
+
+	it('is the same from either side', () => {
+		expect(between('#0B1FA8', '#FFFFFF')).toBe(between('#FFFFFF', '#0B1FA8'));
+	});
+
+	it('gives the ratios which are known of the greys at the thresholds', () => {
+		expect(between('#767676', '#FFFFFF')).toBe(4.54);
+		expect(between('#595959', '#FFFFFF')).toBe(7);
+		expect(between('#949494', '#FFFFFF')).toBe(3.03);
+	});
+
+	it('cuts to two decimals and does not round up', () => {
+		// 4.478…, which rounds to 4.48.
+		expect(between('#777777', '#FFFFFF')).toBe(4.47);
+		expect(between('#959595', '#FFFFFF')).toBe(2.99);
+		expect(between('#5A5A5A', '#FFFFFF')).toBe(6.89);
+	});
+});
+
+describe('levelOf', () => {
+	it('names what a ratio is enough for by the thresholds of WCAG', () => {
+		expect(levelOf(21)).toBe('aaa');
+		expect(levelOf(7)).toBe('aaa');
+		expect(levelOf(6.99)).toBe('aa');
+		expect(levelOf(4.5)).toBe('aa');
+		expect(levelOf(4.49)).toBe('large');
+		expect(levelOf(3)).toBe('large');
+		expect(levelOf(2.99)).toBe('low');
+		expect(levelOf(1)).toBe('low');
 	});
 });
 

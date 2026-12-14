@@ -2,7 +2,10 @@
 // The picker itself: the plane and its slider, the new colour above the old one, the eyedropper, and the numbers
 // in two columns (red, green, blue and opacity; hue, saturation, brightness and the hex colour). The letter in
 // front of a number puts that component on the slider, and the plane then shows the other two of its family.
-// Under all of that is one row with the presets, the colours which were picked last and, in the `actions` slot,
+// The button in front of the hex colour copies it; held down, or with the other button of the mouse or the Down
+// key, it opens a menu with the colour in other forms to copy. A pointer which is still held when the menu opens
+// may go on to a row and let go there, which copies that row; let go on the button, the menu stays to be clicked. Where the field names colours to compare with, a
+// line under the numbers shows the contrast of the new colour with each. Under all of that is one row with the presets, the colours which were picked last and, in the `actions` slot,
 // the buttons of the dialog the picker is in. One click on a swatch of that row picks its colour; two say that it
 // is the colour which is wanted (`select`), as the main button of the dialog does.
 //
@@ -11,9 +14,8 @@
 //   space, and its axes are not text. The row under it follows the language, as the buttons of a dialog do.
 // - The presets take the width the buttons leave and wrap in it. One line of them is centred on the buttons; more
 //   lines are higher than the buttons, which then stand at the end of the row. Where the buttons leave less room
-//   than nine presets take (`--cp-count`), the presets have a line of their own above the buttons. The line above
-//   the row belongs to the presets: without any, the buttons stand as they do in any dialog of the app. Its room
-//   is then padding and not a border without a colour, which a contrast theme would draw.
+//   than nine presets take (`--cp-count`), the presets have a line of their own above the buttons. A line parts
+//   the row from what is above it, whether or not the field has presets.
 // - In a window narrower than 36rem the app stacks the buttons of a dialog over its whole width, the main one
 //   first (app/src/components/v-dialog.vue:213-227 in Directus 11.17.4). The row does the same there, under the
 //   presets.
@@ -36,11 +38,24 @@
 //   shows it, as much as it shows the checks, so nothing moves and nothing appears at once while the opacity is
 //   dragged. A colour which is hard to tell from the card even when solid has the frame over it as well, on its
 //   own half of the box: the other half may hold a strong colour, which keeps its size.
+// - The menu of the copy button is the app's, which draws it outside the picker, at the end of the page. The
+//   button says that it has one with a small corner at its lower end, as a tool with more tools behind it does.
+//   The corner is a square cut in half and not a border: a contrast theme draws every border, also a clear one.
+// - The line of the contrast is a grid of columns of one width, five of them in the full dialog and fewer in a
+//   narrow window. The ratio has a box as wide as its longest form, which a hidden text of that form sizes, and
+//   ends at the end of it, so nothing in the line moves when a ratio gains a digit. A line like the one above the
+//   buttons parts it from the numbers.
+// - A contrast is two letters in a pair of squares, the new colour on the other one and the other one on the new
+//   colour, then the ratio and a sign for what it is enough for: two ticks, one tick, a large letter, a cross.
+//   The sign has the colour of the app for success, for a warning or for danger, and never says by colour alone.
+//   A square whose colour is hard to tell from the card has a border on its three outer sides, as a half of the
+//   box of the new and the old colour has: a frame around the pair would lie over the other square too, and show
+//   as a pale edge on a dark one.
 // - `forced-color-adjust: none` keeps the swatches in their colours under a contrast theme. The letter which is
 //   on has it too: without it the browser lays a plate in the colour of the page behind the letter, which hides
 //   it on the highlight.
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
-import { faintOn, isPlainColorText, parseHex, toCss, type Rgb } from './color';
+import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue';
+import { bytes, contrast, faintOn, isPlainColorText, levelOf, over, parseHex, toCss, toHslCss, type Level, type Rgb } from './color';
 import { cssColor } from './css';
 import { useTexts } from './i18n';
 import type { Preset } from './options';
@@ -81,6 +96,8 @@ const props = defineProps<{
 	ground: Rgb | null;
 	/** How the pointer changes a number. */
 	input: Input;
+	/** The colours to show the contrast with: solid ones, each with its name. */
+	contrast: Preset[];
 }>();
 
 const emit = defineEmits<{
@@ -178,6 +195,41 @@ const faint = (picked: Picked | null) => !picked || !props.ground || faintOn({ .
 
 const swatches = computed(() => props.presets.map((preset) => ({ ...preset, picked: fromHex(preset.color, props.opacity) })));
 const recents = computed(() => props.recent.map((color) => ({ color, picked: fromHex(color, props.opacity) })));
+
+const SIGNS: Record<Level, string> = { aaa: 'done_all', aa: 'check', large: 'format_size', low: 'close' };
+
+/**
+ * The contrast of the new colour with each colour of the field's option. A colour which is not solid is seen with
+ * the other one behind it, so that is what is measured and shown.
+ */
+const versus = computed(() => {
+	const picked = { ...bytesOf(props.modelValue), a: props.opacity ? props.modelValue.a : 1 };
+
+	return props.contrast.flatMap(({ name, color }) => {
+		const other = parseHex(color);
+		if (!other) return [];
+
+		const shown = bytes(over(picked, other));
+		const measured = contrast(shown, other);
+		const ratio = `${measured.toFixed(2)}:1`;
+		const level = levelOf(measured);
+
+		return [
+			{
+				color,
+				level,
+				ratio,
+				sign: SIGNS[level],
+				// Two lines: the ratio and the colour by its name, and what the ratio is enough for.
+				label: `${text('contrast_with', { ratio, color: name })}\n${text(`contrast_${level}`)}`,
+				shown: toCss(shown),
+				other: toCss(other),
+				otherFaint: !props.ground || faintOn(other, props.ground),
+				shownFaint: !props.ground || faintOn({ ...shown, a: 1 }, props.ground),
+			},
+		];
+	});
+});
 
 // The presets and the recent colours are one set for the keyboard: one of them takes the focus from the Tab key,
 // and the arrow keys move it.
@@ -296,9 +348,21 @@ async function onHexKeydown(event: KeyboardEvent) {
 const copied = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-async function copyHex() {
+/** The colour in the forms it can be copied in. The first is the one a click on the button copies. */
+const formats = computed(() => {
+	const color = bytesOf(props.modelValue);
+	const alpha = props.opacity ? props.modelValue.a : 1;
+
+	return [
+		{ name: 'hex', text: `#${hex.value}` },
+		{ name: 'rgb', text: toCss(color, alpha) },
+		{ name: 'hsl', text: toHslCss(color, alpha) },
+	];
+});
+
+async function copy(value: string) {
 	try {
-		await navigator.clipboard.writeText(`#${hex.value}`);
+		await navigator.clipboard.writeText(value);
 	} catch {
 		// The browser refused, as it does on a page without https: there is nothing to say "copied" about.
 		return;
@@ -309,7 +373,153 @@ async function copyHex() {
 	copiedTimer = setTimeout(() => (copied.value = false), 1500);
 }
 
-onBeforeUnmount(() => clearTimeout(copiedTimer));
+// The menu with the other forms. The button is held down for it, as a tool with more tools behind it is; the other
+// button of the mouse and the Down key open it too, since a button which is held is found by nobody who was not
+// told, and the keyboard cannot hold one.
+const HOLD = 500;
+
+// The menu opens and closes by its own calls (app/src/components/v-menu.vue:133 in Directus 11.17.4), which also
+// keep the Tab key in it and give the focus back; `menu` only follows what it says.
+//
+// The button is drawn inside a loop, where a template ref would be a list, so the two are kept by functions.
+interface Menu {
+	activate: () => void;
+	deactivate: () => void;
+}
+
+const menu = ref(false);
+/** How far the menu is moved along the button, so that it ends where the hex box ends and stays over the card. */
+const menuShift = ref(0);
+let formatMenu: Menu | null = null;
+let formatList: ComponentPublicInstance | null = null;
+
+const keepMenu = (instance: unknown) => void (formatMenu = instance as Menu | null);
+const keepList = (instance: unknown) => void (formatList = instance as ComponentPublicInstance | null);
+let holdTimer: ReturnType<typeof setTimeout> | undefined;
+/** The press which is going on has opened the menu: the click it ends in copies nothing. */
+let held = false;
+
+const formatRows = () => [...((formatList?.$el as HTMLElement | undefined)?.querySelectorAll<HTMLElement>('button') ?? [])];
+
+function showFormats(button: HTMLElement) {
+	clearTimeout(holdTimer);
+
+	// The app turns a menu round in a language which is written from right to left; there it starts at the button.
+	const row = button.closest<HTMLElement>('.cp-row');
+	const turned = getComputedStyle(document.documentElement).direction === 'rtl';
+
+	menuShift.value = row && !turned ? row.offsetWidth - button.offsetWidth : 0;
+	formatMenu?.activate();
+}
+
+function onCopyDown(event: PointerEvent) {
+	if (event.button !== 0) return;
+
+	const button = event.currentTarget as HTMLElement;
+
+	held = false;
+	clearTimeout(holdTimer);
+	holdTimer = setTimeout(() => {
+		held = true;
+		showFormats(button);
+		follow(true);
+	}, HOLD);
+}
+
+// The press which opened the menu goes on: the row under the pointer is marked, and the one it lets go on is
+// copied. The button was pressed, so no row hears of the pointer by itself: the page is listened to, and the row
+// is the one at the place of the pointer, which is right for a finger too, whose events stay with the button.
+// Let go on the button, the menu stays open for a click; let go anywhere else, the app closes it, as it does on
+// any click outside a menu.
+const hot = ref(-1);
+
+function rowAt(event: PointerEvent): number {
+	const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-format]');
+	return row ? formatRows().indexOf(row) : -1;
+}
+
+function onHeldMove(event: PointerEvent) {
+	hot.value = rowAt(event);
+}
+
+function onHeldUp(event: PointerEvent) {
+	const format = formats.value[rowAt(event)];
+	follow(false);
+	if (!format) return;
+
+	void copy(format.text);
+	formatMenu?.deactivate();
+}
+
+function onHeldCancel() {
+	follow(false);
+}
+
+function follow(on: boolean) {
+	const listen = on ? document.addEventListener : document.removeEventListener;
+
+	listen.call(document, 'pointermove', onHeldMove as EventListener, true);
+	listen.call(document, 'pointerup', onHeldUp as EventListener, true);
+	listen.call(document, 'pointercancel', onHeldCancel, true);
+	if (!on) hot.value = -1;
+}
+
+function endHold() {
+	clearTimeout(holdTimer);
+}
+
+function onCopyClick() {
+	endHold();
+
+	if (held) held = false;
+	else if (menu.value) formatMenu?.deactivate();
+	else void copy(formats.value[0]!.text);
+}
+
+async function openFormats(event: Event, focus: boolean) {
+	showFormats(event.currentTarget as HTMLElement);
+	if (!focus) return;
+
+	// The app draws the menu after the next turn, and takes the focus into it after one more.
+	await nextTick();
+	await nextTick();
+	formatRows()[0]?.focus({ preventScroll: true });
+}
+
+function onCopyKey(event: KeyboardEvent) {
+	if (event.key !== 'ArrowDown' || event.ctrlKey || event.metaKey) return;
+
+	event.preventDefault();
+	event.stopPropagation();
+	void openFormats(event, true);
+}
+
+/** The arrow keys, Home and End move among the rows of the menu, as in any menu. */
+function onFormatKey(event: KeyboardEvent) {
+	const rows = formatRows();
+	const at = rows.indexOf(document.activeElement as HTMLElement);
+	const last = rows.length - 1;
+	const to = { ArrowDown: at < last ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : last, Home: 0, End: last }[event.key];
+	if (to === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+
+	event.preventDefault();
+	event.stopPropagation();
+	rows[to]?.focus({ preventScroll: true });
+}
+
+// A press which opened the menu and ended somewhere else has no click to end in.
+watch(menu, (open) => {
+	if (open) return;
+
+	held = false;
+	follow(false);
+});
+
+onBeforeUnmount(() => {
+	clearTimeout(copiedTimer);
+	clearTimeout(holdTimer);
+	follow(false);
+});
 
 // The eyedropper of the browser, where it has one: it picks a colour from anywhere on the screen.
 interface EyeDropper {
@@ -427,17 +637,45 @@ function choose(color: string) {
 					</div>
 
 					<div v-if="index === 1" class="cp-row">
-						<button
-							v-tooltip="copied ? text('copied') : text('copy')"
-							type="button"
-							class="cp-button cp-letter cp-copy"
-							:class="{ 'cp-done': copied }"
-							:aria-label="text('copy')"
-							data-field="hex"
-							@click="copyHex"
-						>
-							<v-icon :name="copied ? 'check' : 'content_copy'" small />
-						</button>
+						<v-menu :ref="keepMenu" placement="bottom-end" :offset-x="menuShift" @update:model-value="menu = $event">
+							<template #activator>
+								<button
+									v-tooltip="menu ? null : copied ? text('copied') : text('copy_tip')"
+									type="button"
+									class="cp-button cp-letter cp-copy"
+									:class="{ 'cp-done': copied }"
+									:aria-label="text('copy')"
+									aria-haspopup="menu"
+									:aria-expanded="menu"
+									data-field="hex"
+									@click="onCopyClick"
+									@pointerdown="onCopyDown"
+									@pointerup="endHold"
+									@pointerleave="endHold"
+									@pointercancel="endHold"
+									@contextmenu.prevent="openFormats($event, false)"
+									@keydown="onCopyKey"
+								>
+									<v-icon :name="copied ? 'check' : 'content_copy'" small />
+								</button>
+							</template>
+
+							<v-list :ref="keepList" class="cp-formats" dir="ltr" role="menu" :aria-label="text('copy_as')" @keydown="onFormatKey">
+								<v-list-item
+									v-for="(format, at) in formats"
+									:key="format.name"
+									clickable
+									:active="at === hot"
+									role="menuitem"
+									:data-format="format.name"
+									@click="copy(format.text)"
+								>
+									<v-list-item-content>
+										<span class="cp-format">{{ format.text }}</span>
+									</v-list-item-content>
+								</v-list-item>
+							</v-list>
+						</v-menu>
 						<input
 							class="cp-hex"
 							type="text"
@@ -458,7 +696,27 @@ function choose(color: string) {
 			</div>
 		</div>
 
-		<div class="cp-foot" :class="{ 'cp-ruled': dotCount > 0 }">
+		<div v-if="versus.length" class="cp-contrast" role="group" :aria-label="text('contrast')">
+			<span
+				v-for="entry in versus"
+				:key="entry.color"
+				v-tooltip="entry.label"
+				class="cp-versus"
+				role="img"
+				:aria-label="entry.label"
+				:data-color="entry.color"
+				:data-level="entry.level"
+			>
+				<span class="cp-pair">
+					<span :class="{ 'cp-faint': entry.otherFaint }" :style="{ backgroundColor: entry.other, color: entry.shown }">Aa</span>
+					<span :class="{ 'cp-faint': entry.shownFaint }" :style="{ backgroundColor: entry.shown, color: entry.other }">Aa</span>
+				</span>
+				<span class="cp-ratio" dir="ltr">{{ entry.ratio }}</span>
+				<v-icon :name="entry.sign" small />
+			</span>
+		</div>
+
+		<div class="cp-foot">
 			<div
 				v-if="dotCount > 0"
 				ref="dots"
@@ -680,6 +938,102 @@ function choose(color: string) {
 
 .cp-copy {
 	--v-icon-color: currentcolor;
+
+	position: relative;
+}
+
+.cp-copy::after {
+	position: absolute;
+	inset-block-end: 4px;
+	inset-inline-end: 4px;
+	inline-size: 6px;
+	block-size: 6px;
+	background-color: currentcolor;
+	content: '';
+	opacity: 0.5;
+	clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.cp-format {
+	font-family: var(--theme--fonts--monospace--font-family);
+	white-space: nowrap;
+}
+
+.cp-contrast {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(121px, 1fr));
+	gap: 12px 8px;
+	padding-block-start: 20px;
+	border-block-start: var(--theme--border-width) solid var(--theme--border-color-subdued);
+}
+
+.cp-versus {
+	--v-icon-color: var(--theme--success);
+
+	display: flex;
+	gap: 5px;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.cp-versus[data-level='large'] {
+	--v-icon-color: var(--theme--warning);
+}
+
+.cp-versus[data-level='low'] {
+	--v-icon-color: var(--theme--danger);
+}
+
+.cp-pair {
+	display: flex;
+	flex: none;
+	overflow: hidden;
+	border-radius: var(--theme--border-radius);
+	font-weight: 600;
+	font-size: 11px;
+	line-height: 24px;
+	text-align: center;
+	forced-color-adjust: none;
+}
+
+.cp-pair > span {
+	position: relative;
+	inline-size: 20px;
+}
+
+.cp-pair > .cp-faint::after {
+	position: absolute;
+	inset: 0;
+	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
+	content: '';
+	pointer-events: none;
+}
+
+.cp-pair > .cp-faint:first-child::after {
+	border-inline-end: 0;
+	border-start-start-radius: var(--theme--border-radius);
+	border-end-start-radius: var(--theme--border-radius);
+}
+
+.cp-pair > .cp-faint:last-child::after {
+	border-inline-start: 0;
+	border-start-end-radius: var(--theme--border-radius);
+	border-end-end-radius: var(--theme--border-radius);
+}
+
+.cp-ratio {
+	display: grid;
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	text-align: end;
+}
+
+.cp-ratio::before {
+	block-size: 0;
+	overflow: hidden;
+	content: '21.00:1';
+	visibility: hidden;
 }
 
 .cp-button.cp-done {
@@ -752,10 +1106,6 @@ function choose(color: string) {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 16px;
-	padding-block-start: calc(20px + var(--theme--border-width));
-}
-
-.cp-foot.cp-ruled {
 	padding-block-start: 20px;
 	border-block-start: var(--theme--border-width) solid var(--theme--border-color-subdued);
 }
@@ -852,6 +1202,12 @@ function choose(color: string) {
 	.cp-button:focus-visible,
 	.cp-dot:focus-visible {
 		outline-color: Highlight;
+	}
+
+	.cp-copy::after {
+		background-color: ButtonText;
+		opacity: 1;
+		forced-color-adjust: none;
 	}
 }
 </style>

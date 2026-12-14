@@ -183,10 +183,63 @@ export function parseRgbFunction(text: unknown): Rgba | null {
 	};
 }
 
+/** An opacity as CSS takes it, to three decimals: every pair of hex digits comes back as it was. */
+const share = (alpha: number) => Math.round(clamp(alpha, 0, 1) * 1000) / 1000;
+
 /** The colour as CSS takes it. Only numbers reach the text, so it is safe in a style. */
 export function toCss(color: Rgb, alpha = 1): string {
 	const { r, g, b } = bytes(color);
-	return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(clamp(alpha, 0, 1) * 1000) / 1000})`;
+	return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${share(alpha)})`;
+}
+
+/**
+ * The colour as `hsl(…)`, or `hsla(…)` where it is not solid: the hue in degrees and the other two in per cent, all
+ * whole numbers. Whole numbers cannot say every colour, so one which is read back may be a step off.
+ */
+export function toHslCss(color: Rgb, alpha = 1): string {
+	const { r, g, b } = bytes(color);
+	const max = Math.max(r, g, b) / 255;
+	const min = Math.min(r, g, b) / 255;
+	const light = (max + min) / 2;
+	const spread = max - min;
+
+	const h = Math.round(rgbToHsv(r, g, b).h ?? 0) % 360;
+	const s = Math.round((spread <= 0 ? 0 : spread / (1 - Math.abs(2 * light - 1))) * 100);
+	const l = Math.round(light * 100);
+
+	return alpha >= 1 ? `hsl(${h}, ${s}%, ${l}%)` : `hsla(${h}, ${s}%, ${l}%, ${share(alpha)})`;
+}
+
+/** How much light a solid colour gives, from 0 (black) to 1 (white): the relative luminance of WCAG 2. */
+export function luminance(color: Rgb): number {
+	const part = (value: number) => {
+		const of = clamp(value, 0, 255) / 255;
+		return of <= 0.04045 ? of / 12.92 : ((of + 0.055) / 1.055) ** 2.4;
+	};
+
+	return 0.2126 * part(color.r) + 0.7152 * part(color.g) + 0.0722 * part(color.b);
+}
+
+/**
+ * The contrast ratio of WCAG 2 between two solid colours, from 1 (the same) to 21 (black and white). It is cut to
+ * two decimals and not rounded: what is shown never says that a threshold is met which is not.
+ */
+export function contrast(one: Rgb, other: Rgb): number {
+	const a = luminance(one);
+	const b = luminance(other);
+
+	return Math.floor(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100 + 1e-9) / 100;
+}
+
+/** What a contrast is enough for. */
+export type Level = 'aaa' | 'aa' | 'large' | 'low';
+
+/**
+ * What a contrast ratio is enough for by the thresholds of WCAG 2: 7 for any text at level AAA, 4.5 for any text at
+ * level AA, 3 for large text at level AA, and under that for no text.
+ */
+export function levelOf(ratio: number): Level {
+	return ratio >= 7 ? 'aaa' : ratio >= 4.5 ? 'aa' : ratio >= 3 ? 'large' : 'low';
 }
 
 /**

@@ -23,6 +23,8 @@ export interface Options {
 	placement: Placement;
 	/** How many of the colours which were picked last the picker offers. With 0 the field remembers none either. */
 	recent: number;
+	/** The colours the picker shows the contrast with, each solid and with a name. Without any it shows none. */
+	contrast: Preset[];
 	/** The colours offered under the picker: the default ones, where the field has them, and then its own. */
 	presets: Preset[];
 }
@@ -48,6 +50,9 @@ export const DEFAULT_PRESETS: readonly Preset[] = Object.freeze([
 /** More presets of its own than this a field does not show: the options of a field are data, and a list of thousands would be drawn. */
 export const MOST_PRESETS = 60;
 
+/** The contrast with more colours than this a field does not show: they stand in one line under the picker. */
+export const MOST_CONTRAST = 5;
+
 const NAME_LENGTH = 80;
 
 /**
@@ -59,7 +64,38 @@ const NAME_LENGTH = 80;
  * there unless `defaults` is off, so a field without options offers what it does under the stock interface. One
  * of them which the field has among its own presets is offered once, as the field's own, under the name it has
  * there.
+ *
+ * `contrast` has the form of `presets`: a list of colours with names. Each colour counts once and as a solid
+ * colour.
  */
+/**
+ * Reads a list of colours with names, in the form the stock Color interface stores its presets. What is no hex
+ * colour is left out, a colour without a name is called by its hex text, and no more than `most` are taken.
+ * `opacity` keeps the opacity of a colour, and `once` leaves out a colour the list already has.
+ */
+function readColors(raw: unknown, most: number, opacity: boolean, once: boolean): Preset[] {
+	const colors: Preset[] = [];
+	if (!Array.isArray(raw)) return colors;
+
+	for (const entry of raw as unknown[]) {
+		if (colors.length >= most) break;
+		if (typeof entry !== 'object' || entry === null) continue;
+
+		const { name, color } = entry as { name?: unknown; color?: unknown };
+		const parsed = parseHex(color);
+		if (!parsed) continue;
+
+		const hex = toHex(parsed, opacity && parsed.a < 1 ? parsed.a : undefined);
+		if (once && colors.some((other) => other.color === hex)) continue;
+
+		const label = typeof name === 'string' ? name.trim().slice(0, NAME_LENGTH) : '';
+
+		colors.push({ name: label || hex, color: hex });
+	}
+
+	return colors;
+}
+
 export function readOptions(raw: {
 	opacity?: unknown;
 	mode?: unknown;
@@ -67,26 +103,11 @@ export function readOptions(raw: {
 	placement?: unknown;
 	recent?: unknown;
 	defaults?: unknown;
+	contrast?: unknown;
 	presets?: unknown;
 }): Options {
 	const opacity = raw.opacity === true;
-	const presets: Preset[] = [];
-
-	if (Array.isArray(raw.presets)) {
-		for (const entry of raw.presets as unknown[]) {
-			if (presets.length >= MOST_PRESETS) break;
-			if (typeof entry !== 'object' || entry === null) continue;
-
-			const { name, color } = entry as { name?: unknown; color?: unknown };
-			const parsed = parseHex(color);
-			if (!parsed) continue;
-
-			const hex = toHex(parsed, opacity && parsed.a < 1 ? parsed.a : undefined);
-			const label = typeof name === 'string' ? name.trim().slice(0, NAME_LENGTH) : '';
-
-			presets.push({ name: label || hex, color: hex });
-		}
-	}
+	const presets = readColors(raw.presets, MOST_PRESETS, opacity, false);
 
 	// On unless it was turned off: a field from before the option, or from the stock interface, has them.
 	const own = new Set(presets.map((preset) => preset.color));
@@ -99,6 +120,7 @@ export function readOptions(raw: {
 		placement: isPlacement(raw.placement) ? raw.placement : DEFAULT_PLACEMENT,
 		// A whole number up to the most there is. Anything else, which the options form does not store, is none.
 		recent: typeof raw.recent === 'number' && Number.isFinite(raw.recent) ? Math.min(Math.max(Math.trunc(raw.recent), 0), RECENT_MOST) : 0,
+		contrast: readColors(raw.contrast, MOST_CONTRAST, false, true),
 		presets: [...defaults, ...presets],
 	};
 }

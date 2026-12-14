@@ -94,8 +94,18 @@ describe('the names of the texts', () => {
 				'cancel',
 				'clear',
 				'compare',
+				'contrast',
+				'contrast_aa',
+				'contrast_aaa',
+				'contrast_colors',
+				'contrast_large',
+				'contrast_low',
+				'contrast_note',
+				'contrast_with',
 				'copied',
 				'copy',
+				'copy_as',
+				'copy_tip',
 				'default_colors',
 				'default_colors_note',
 				'drag',
@@ -143,12 +153,12 @@ describe('the names of the texts', () => {
 		);
 	});
 
-	it('are lower-case words, and their texts have no place but `{name}` and `{color}`', () => {
+	it('are lower-case words, and their texts have no place but `{name}`, `{color}` and `{ratio}`', () => {
 		for (const name of TEXT_NAMES) {
 			expect(name).toMatch(/^[a-z]+(?:_[a-z]+)*$/);
 
 			const places = [...TEXTS[name].text.matchAll(/\{([^}]*)\}/g)].map((match) => match[1]);
-			const others = places.filter((place) => place !== 'name' && place !== 'color');
+			const others = places.filter((place) => place !== 'name' && place !== 'color' && place !== 'ratio');
 			expect(others, name).toEqual([]);
 		}
 	});
