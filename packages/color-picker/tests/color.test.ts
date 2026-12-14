@@ -9,6 +9,7 @@ import {
 	levelOf,
 	lightness,
 	luminance,
+	needsBorder,
 	over,
 	parseHex,
 	parseRgbFunction,
@@ -131,6 +132,22 @@ describe('over and faintOn', () => {
 		expect(faintOn({ r: 0, g: 0, b: 0, a: 0.4 }, WHITE)).toBe(false);
 		expect(faintOn({ r: 0, g: 0, b: 0, a: 0.4 }, NIGHT)).toBe(true);
 		expect(faintOn({ r: 255, g: 0, b: 0, a: 0 }, NIGHT)).toBe(true);
+	});
+});
+
+describe('needsBorder', () => {
+	const card = { r: 255, g: 255, b: 255 };
+
+	test('is for a swatch without a colour, on a ground which is not known, or hard to tell from its ground', () => {
+		expect(needsBorder(null, card)).toBe(true);
+		expect(needsBorder({ r: 0, g: 0, b: 0, a: 1 }, null)).toBe(true);
+		expect(needsBorder({ r: 255, g: 255, b: 255, a: 1 }, card)).toBe(true);
+		expect(needsBorder({ r: 0, g: 0, b: 0, a: 0.02 }, card)).toBe(true);
+	});
+
+	test('is not for a colour which stands out', () => {
+		expect(needsBorder({ r: 0, g: 0, b: 0, a: 1 }, card)).toBe(false);
+		expect(needsBorder({ r: 31, g: 111, b: 235, a: 0.5 }, card)).toBe(false);
 	});
 });
 

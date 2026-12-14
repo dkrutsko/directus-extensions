@@ -23,7 +23,8 @@ export default collection('demo_color_picker', {
 	about:
 		'**Color Picker** shows a color with its hex text, and opens a picker with a color plane and a slider. ' +
 		'The letter in front of a number puts that component on the slider, and the plane shows the other two. ' +
-		'Drag a number sideways to change it, or click it to type.',
+		'Drag a number sideways to change it, or click it to type. ' +
+		'A field can show the contrast of the color with other colors, and offer the colors which were picked last.',
 
 	fields: [
 		group('recipes', 'Recipes', { open: true, icon: 'menu_book', text: 'The set-ups most fields want.' }, [
@@ -62,7 +63,7 @@ export default collection('demo_color_picker', {
 				value: '#1F6FEB',
 			}),
 			color('legible', 'With the contrast', {
-				note: 'Under the numbers, how well the color reads on white, on black and on a color of the field: the contrast ratio, and a sign for what it is enough for.',
+				note: 'Under the numbers, how well the color reads on white, on black and on a color of the field: the contrast ratio, and a sign for what it is enough for. The third is not enough for text: click it, and the nearest color which is enough is picked.',
 				options: {
 					contrast: [
 						{ name: 'White', color: '#FFFFFF' },
@@ -78,10 +79,11 @@ export default collection('demo_color_picker', {
 				value: '#F6F8FA',
 			}),
 			color('ink', 'With the contrast to another field', {
-				note: 'How well the color reads on the background beside it, as that field has it now, saved or not. Change the background and open this one again.',
+				note: 'How well the color reads on the background beside it, as that field has it now, saved or not, and on the first color of this form, which has no color to fall back on here. Change the background and open this one again.',
 				options: {
 					contrast: [
 						{ name: 'Background', color: '#FFFFFF', field: 'surface' },
+						{ name: 'Accent', field: 'accent' },
 						{ name: 'White', color: '#FFFFFF' },
 					],
 				},

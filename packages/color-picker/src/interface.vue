@@ -28,7 +28,7 @@
 //   which is hard to tell from the box (`cp-faint`).
 import { useStores } from '@directus/extensions-sdk';
 import { computed, inject, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue';
-import { faintOn, isPlainColorText, parseHex, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
+import { isPlainColorText, needsBorder, parseHex, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
 import { cssColor } from './css';
 import { useAppText, useTexts } from './i18n';
 import { contrastFor, readOptions, type Preset } from './options';
@@ -97,14 +97,20 @@ const colorOf = (value: unknown): Rgba | null => parseHex(value) ?? cssColor(val
 // every interface of a form (app/src/components/v-form/v-form.vue:172 in Directus 11.17.4). A field which was
 // never set is not among them: it shows its default value (form-field-interface.vue:46), which the store of the
 // fields has. `useStores()` is typed as `Record<string, any>`: only what is used is declared, as
-// app/src/stores/fields.ts:379 has it.
+// app/src/stores/fields.ts:379 has it. The store is only asked for where a contrast names a field which was never
+// set, and a store which is not there is a field without a default value: no field fails to draw for it.
 interface FieldsStore {
 	getField(collection: string, field: string): { schema?: { default_value?: unknown } | null } | null;
 }
 
 const form = inject<unknown>('values', null);
-const { useFieldsStore } = useStores();
-const fields = useFieldsStore() as FieldsStore;
+let stores: ReturnType<typeof useStores> | null = null;
+
+try {
+	stores = useStores();
+} catch {
+	// Not handed out: see above.
+}
 
 /** What another field of the item holds in the form. */
 function held(field: string): unknown {
@@ -113,7 +119,8 @@ function held(field: string): unknown {
 	if (value !== undefined || !props.collection) return value;
 
 	try {
-		return fields.getField(props.collection, field)?.schema?.default_value;
+		const fields = stores?.['useFieldsStore']?.() as FieldsStore | undefined;
+		return fields?.getField(props.collection, field)?.schema?.default_value;
 	} catch {
 		return undefined;
 	}
@@ -129,12 +136,7 @@ const current = computed(() => colorOf(props.value));
 const swatch = computed(() => (current.value ? toCss(current.value, current.value.a) : undefined));
 
 /** Whether the colour in the box needs its border: there is none, or it is hard to tell from the box. */
-const faint = computed(() => {
-	if (!current.value) return true;
-
-	const box = colorOf('var(--theme--form--field--input--background)');
-	return !box || faintOn(current.value, box);
-});
+const faint = computed(() => !current.value || needsBorder(current.value, colorOf('var(--theme--form--field--input--background)')));
 
 // The text of the box: the stored value, or what is being typed until the box is left.
 const typing = ref<string | null>(null);
@@ -407,11 +409,6 @@ function clear() {
 
 .cp-open.cp-faint:hover:not(:disabled) {
 	border-color: var(--theme--form--field--input--border-color-hover);
-}
-
-.cp-open:focus-visible {
-	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
-	outline-offset: 2px;
 }
 
 .cp-open:disabled {

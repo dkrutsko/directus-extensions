@@ -19,7 +19,7 @@
 //   is none are one box, and nothing moves when a click turns the one into the other.
 // - `forced-color-adjust: none` keeps the squares in their colours under a contrast theme.
 import { computed, nextTick, ref } from 'vue';
-import { ENOUGH, faintOn, parseHex, toCss, type Level, type Rgb } from './color';
+import { ENOUGH, needsBorder, parseHex, toCss, type Level, type Rgb } from './color';
 import { useTexts } from './i18n';
 import type { Preset } from './options';
 import { legible, versusOf, type Picked } from './picker';
@@ -66,11 +66,11 @@ const versus = computed(() =>
 				sign: SIGNS[level],
 				// Two lines: the ratio and the colour by its name, and what the ratio is enough for. The second
 				// one says so where a click makes it enough.
-				label: `${text('contrast_with', { ratio, color: name })}\n${text(short && fix ? `contrast_${short}_fix` : `contrast_${level}`)}`,
+				label: `${text('contrast_with', { ratio, name })}\n${text(short && fix ? `contrast_${short}_fix` : `contrast_${level}`)}`,
 				shown: toCss(shown),
 				other: toCss(other),
-				otherFaint: !props.ground || faintOn(other, props.ground),
-				shownFaint: !props.ground || faintOn({ ...shown, a: 1 }, props.ground),
+				otherFaint: needsBorder(other, props.ground),
+				shownFaint: needsBorder({ ...shown, a: 1 }, props.ground),
 			},
 		];
 	}),
@@ -145,11 +145,6 @@ async function fix(at: number) {
 	margin: -4px;
 	padding: 4px;
 	border-radius: var(--theme--border-radius);
-}
-
-.cp-versus:focus-visible {
-	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
-	outline-offset: 2px;
 }
 
 .cp-fix {

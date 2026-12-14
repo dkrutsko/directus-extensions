@@ -52,8 +52,16 @@ const SYSTEM_COLORS = ['canvas', 'canvastext', 'highlight', 'highlighttext', 'gr
 
 // The variables of the app which the styles read, each with a fallback, and the ones they set for a component of
 // the app to read.
-const APP_READ = ['--fast', '--transition', '--focus-ring-color', '--focus-ring-width', '--form-column-max-width', '--v-card-padding'];
-const APP_SET = ['--v-icon-color', '--v-icon-color-hover', '--v-button-min-width'];
+const APP_READ = [
+	'--fast',
+	'--transition',
+	'--focus-ring-color',
+	'--focus-ring-offset-invert',
+	'--focus-ring-width',
+	'--form-column-max-width',
+	'--v-card-padding',
+];
+const APP_SET = ['--focus-ring-offset', '--v-icon-color', '--v-icon-color-hover', '--v-button-min-width'];
 
 // A colour written out: a hex colour, or one of the functions which make a colour.
 const LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
@@ -79,8 +87,8 @@ const foreignOf = (css: string) =>
 		.map((match) => ({ name: match[1]!, fallback: match[2] === ',' }));
 
 describe('the styles of the components', () => {
-	test('are those of seven components', () => {
-		expect(COMPONENTS.sort()).toEqual(['compare.vue', 'contrast.vue', 'interface.vue', 'picker.vue', 'plane.vue', 'scrub.vue', 'swatches.vue']);
+	test('are those of eight components', () => {
+		expect(COMPONENTS.sort()).toEqual(['compare.vue', 'contrast.vue', 'hex.vue', 'interface.vue', 'picker.vue', 'plane.vue', 'scrub.vue', 'swatches.vue']);
 	});
 
 	test.each(COMPONENTS)('%s has no comment, which the build would keep in the bundle', (name) => {

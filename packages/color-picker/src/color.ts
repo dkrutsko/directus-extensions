@@ -135,6 +135,14 @@ export function faintOn(color: Rgba, ground: Rgb): boolean {
 	return Math.max(Math.abs(shown.r - ground.r), Math.abs(shown.g - ground.g), Math.abs(shown.b - ground.b)) < FAINT;
 }
 
+/**
+ * Whether a swatch needs a border to be seen: it has no colour, the ground it is on is not known, or its colour
+ * is hard to tell from that ground.
+ */
+export function needsBorder(color: Rgba | null, ground: Rgb | null): boolean {
+	return !color || !ground || faintOn(color, ground);
+}
+
 const HEX = /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**

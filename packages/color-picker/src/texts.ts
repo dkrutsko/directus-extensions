@@ -27,7 +27,7 @@ export const TEXTS = {
 	// The field in the form.
 	open: { text: 'Open the color picker' },
 	placeholder: { text: 'Choose a color...', app: 'interfaces.select-color.placeholder' },
-	clear: { text: 'Clear value', app: 'clear_value' },
+	clear: { text: 'Clear Value', app: 'clear_value' },
 
 	// The dialog.
 	title: { text: 'Pick a color' },
@@ -74,7 +74,7 @@ export const TEXTS = {
 	// two lines which say one contrast, the second of them what it is enough for. The last two are that second line
 	// where a click on the contrast picks the nearest colour which is enough for text.
 	contrast: { text: 'Contrast' },
-	contrast_with: { text: '{ratio} with {color}' },
+	contrast_with: { text: '{ratio} with {name}' },
 	contrast_aaa: { text: 'Enough for any text (AAA)' },
 	contrast_aa: { text: 'Enough for text (AA)' },
 	contrast_large: { text: 'Enough for large text only' },
@@ -96,9 +96,9 @@ export const TEXTS = {
 	slider_note: { text: 'What the slider holds when the picker opens. The plane shows the other two.' },
 	input: { text: 'Input Method' },
 	input_note: { text: 'How a number is dragged. Relative: the pointer is held in place. Position: its field is a slider.' },
-	drag: { text: 'Drag' },
-	relative: { text: 'Relative' },
-	position: { text: 'Position' },
+	input_drag: { text: 'Drag' },
+	input_relative: { text: 'Relative' },
+	input_position: { text: 'Position' },
 	placement: { text: 'Placement' },
 	placement_note: {
 		text: 'Where the picker opens. Automatic: beside the field, where there is room. Start and End follow the text direction. Without room on any side it opens in the middle.',

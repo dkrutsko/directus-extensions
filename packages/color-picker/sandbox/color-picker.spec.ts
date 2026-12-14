@@ -40,6 +40,8 @@ const VALUES = {
 	versus_form: '#336699',
 	versus_field: '#336699',
 	versus_pick: '#336699',
+	versus_raw: '#336699',
+	in_drawer: '#336699',
 	ground: '#102030',
 	locked: '#57606A',
 	themed: 'var(--theme--primary)',
@@ -134,6 +136,18 @@ test.beforeAll(async ({ api }) => {
 				},
 			}),
 			field('versus_pick'),
+			// The contrast with fields which hold no hex colour: a name, a variable of the theme, and a field which is
+			// not there. And a field with an opacity, whose presets are added in a drawer.
+			field('versus_raw', {
+				options: {
+					contrast: [
+						{ name: 'Named', field: 'named' },
+						{ name: 'Themed', field: 'themed' },
+						{ name: 'Gone', field: 'no_such_field' },
+					],
+				},
+			}),
+			field('in_drawer', { options: { opacity: true } }),
 			field('locked', { readonly: true }),
 			field('themed'),
 			// Values which are no hex colour: a variable of the theme which is a mix of two colours, a text which is no
@@ -896,8 +910,8 @@ test('the colors picked last are offered again after the presets, as many as a f
 	await close();
 
 	const stored = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.includes('color-picker'))));
-	expect(Object.keys(stored)).toEqual(['directus-extension-color-picker.recent']);
-	expect(JSON.parse(stored['directus-extension-color-picker.recent']!)).toEqual(['#000003', '#000002', '#000001', '#6644FF', '#445566', '#11223380']);
+	expect(Object.keys(stored)).toEqual(['directus-extension-color-picker:recent']);
+	expect(JSON.parse(stored['directus-extension-color-picker:recent']!)).toEqual(['#000003', '#000002', '#000001', '#6644FF', '#445566', '#11223380']);
 });
 
 test('the line before the recent colors takes no room: every swatch is in a column of the line above', async ({ page }) => {
@@ -906,7 +920,7 @@ test('the line before the recent colors takes no room: every swatch is in a colu
 	// Thirty colours in the storage of the browser, as the picker writes them.
 	await page.evaluate(() => {
 		const colors = Array.from({ length: 30 }, (_, index) => `#AA00${(index + 16).toString(16).toUpperCase()}`);
-		localStorage.setItem('directus-extension-color-picker.recent', JSON.stringify(colors));
+		localStorage.setItem('directus-extension-color-picker:recent', JSON.stringify(colors));
 	});
 
 	const row = card(page).locator('.cp-presets');
@@ -1424,6 +1438,12 @@ test('a number which was typed gives way to what another control makes of the co
 	await expect(hex(page)).toBeFocused();
 	await expect(hex(page)).toHaveValue('6844FF');
 
+	// And Escape in it puts back the colour it follows, not the one from before the wheel.
+	await page.keyboard.press('Escape');
+	await expect(hex(page)).toHaveValue('6844FF');
+	await expect(number(page, 'red')).toHaveValue('104');
+	await expect(card(page)).toBeVisible();
+
 	// Escape in a number puts back what was there when its typing began, not a value from before another control.
 	await type('green', '200');
 	await press(page, scrub('brightness'), [0.5, 0.5], [-0.3, 0.5]);
@@ -1432,6 +1452,125 @@ test('a number which was typed gives way to what another control makes of the co
 	await page.keyboard.press('Escape');
 	await expect(number(page, 'green')).toHaveValue(green);
 	await expect(card(page)).toBeVisible();
+});
+
+test('a mouse which was let go where the page did not hear of it stops dragging at its next move', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'plain');
+
+	/** Presses in the middle of a control and drags, then moves the mouse with no button down, as after a release the page missed. */
+	const lose = async (control: Locator, by: [number, number]) => {
+		const box = (await control.boundingBox())!;
+		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+
+		await control.evaluate((element) =>
+			element.addEventListener('pointerdown', (event) => element.setAttribute('data-pointer', String(event.pointerId)), { once: true }),
+		);
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + by[0], y + by[1], { steps: 4 });
+
+		await control.evaluate(
+			(element, at) =>
+				element.dispatchEvent(
+					new PointerEvent('pointermove', {
+						bubbles: true,
+						pointerId: Number(element.getAttribute('data-pointer')),
+						pointerType: 'mouse',
+						buttons: 0,
+						clientX: at[0],
+						clientY: at[1],
+					}),
+				),
+			[x + by[0], y + by[1]],
+		);
+
+		return [x, y] as const;
+	};
+
+	// A number: the drag has changed it, and what the mouse does after that changes nothing.
+	const red = card(page).locator('.cp-scrub[data-field="red"]');
+	let [x, y] = await lose(red, [30, 0]);
+	const dragged = await number(page, 'red').inputValue();
+	expect(Number(dragged)).toBeGreaterThan(31);
+
+	await page.mouse.move(x + 90, y, { steps: 4 });
+	await expect(number(page, 'red')).toHaveValue(dragged);
+	await page.mouse.up();
+	await expect(number(page, 'red')).not.toBeFocused();
+
+	// The plane: its mark stays where the drag left it.
+	[x, y] = await lose(plane(page), [20, 20]);
+	const [saturation, brightness] = [await number(page, 'saturation').inputValue(), await number(page, 'brightness').inputValue()];
+
+	await page.mouse.move(x - 60, y - 60, { steps: 4 });
+	await expect(number(page, 'saturation')).toHaveValue(saturation);
+	await expect(number(page, 'brightness')).toHaveValue(brightness);
+	await page.mouse.up();
+
+	// And the next press drags again.
+	await press(page, plane(page), [0.5, 0.5], [0.9, 0.1]);
+	await expect(number(page, 'saturation')).not.toHaveValue(saturation);
+});
+
+test('emptying the box of the field stores no color, and eight digits are a color with its opacity', async ({ page, api }) => {
+	const id = await fresh(api);
+	await openItem(page, COLLECTION, id);
+
+	await boxOf(page, 'plain').fill('');
+	await expect(fieldOf(page, 'plain').locator('.color-picker')).toHaveClass(/cp-empty/);
+	await expect(fieldOf(page, 'plain').locator('.cp-clear-value')).toHaveCount(0);
+
+	await boxOf(page, 'clear').fill('11223380');
+	await expect.poll(() => background(fieldOf(page, 'clear').locator('.cp-open-color'))).toMatch(/^rgba\(17, 34, 51, 0\.5/);
+
+	await boxOf(page, 'clear').press('Tab');
+	await save(page);
+	await expect.poll(async () => await api.get(`/items/${COLLECTION}/${id}`)).toMatchObject({ plain: null, clear: '#11223380' });
+});
+
+test('a field to compare with may hold a name or a variable: its color is read as that field shows it', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await expect(boxOf(page, 'named')).toHaveValue('rebeccapurple');
+	await expect(boxOf(page, 'themed')).toHaveValue('var(--theme--primary)');
+
+	// The third entry names a field which is not there, and has no colour of its own: it has no place in the line.
+	await open(page, 'versus_raw');
+	await expect
+		.poll(() => compared(page))
+		.toEqual([
+			['Named', '#663399'],
+			['Themed', '#6644FF'],
+		]);
+});
+
+test('the picker opens over a drawer too: the color of a preset in the options form, with the opacity of the field', async ({ page }) => {
+	const dialogs = page.locator('#dialog-outlet');
+
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/in_drawer`);
+	await dialogs.getByText('Interface', { exact: true }).first().click();
+	await dialogs.locator('.field[data-field="presets"] .actions button').click();
+
+	const item = dialogs.locator('.v-drawer').last();
+	await item.locator('.field[data-field="name"] input').fill('Moss');
+	await item.locator('.field[data-field="color"] .cp-open').click();
+	await settled(page);
+
+	// The field takes an opacity, so the colour of its preset does; the picker is whole inside the window.
+	await expect(number(page, 'alpha')).toHaveValue('100%');
+
+	const [box, view] = [(await card(page).boundingBox())!, page.viewportSize()!];
+	expect(box.x).toBeGreaterThanOrEqual(0);
+	expect(box.y).toBeGreaterThanOrEqual(0);
+	expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+	expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+
+	// It is in front of the drawer: it can be typed into and its buttons pressed, and the drawer is still there after.
+	await hex(page).fill('2DA44E80');
+	await card(page).locator('.cp-select').click();
+	await expect(card(page)).toHaveCount(0);
+	await expect(item.locator('.field[data-field="color"] .color-picker input')).toHaveValue('#2DA44E80');
+	await expect(item.locator('.field[data-field="name"] input')).toHaveValue('Moss');
 });
 
 test('the opacity shows 100 only for a solid color, so one a step from solid is made solid by typing it', async ({ page }) => {
@@ -2088,7 +2227,7 @@ test('a color to compare with can be the color of another field of the item, as 
 	await expect.poll(() => background(ground.locator('.cp-pair > span').first())).toBe('rgb(16, 32, 48)');
 	await card(page).locator('.cp-cancel').click();
 
-	// What is changed in the form counts before it is saved, in whatever form of CSS it was typed.
+	// What is changed in the form counts before it is saved. These fields store what is typed as a hex colour.
 	await boxOf(page, 'ground').fill('#ffffff');
 	await boxOf(page, 'empty').fill('rgb(45, 164, 78)');
 	await open(page, 'versus_field');
@@ -2319,7 +2458,7 @@ test("a text is the project's translation, else the app's own text in the langua
 		'color-picker.slider_note': 'Was der Regler beim Öffnen hält.',
 		'color-picker.default_colors': 'Standardfarben',
 		'color-picker.contrast': 'Kontrast',
-		'color-picker.contrast_with': '{ratio} zu {color}',
+		'color-picker.contrast_with': '{ratio} zu {name}',
 		'color-picker.contrast_aa': 'Genug für Text (AA)',
 		'color-picker.contrast_colors': 'Kontrastfarben',
 		'color-picker.copy_as': 'Kopieren als',
@@ -2352,7 +2491,7 @@ test("a text is the project's translation, else the app's own text in the langua
 		german.on('pageerror', (error) => errors.push(String(error)));
 
 		// A colour picked here is one of the recent ones of this browser.
-		await german.addInitScript(() => localStorage.setItem('directus-extension-color-picker.recent', '["#445566"]'));
+		await german.addInitScript(() => localStorage.setItem('directus-extension-color-picker:recent', '["#445566"]'));
 
 		await openItem(german, COLLECTION, still);
 		await expect(german.locator('html')).toHaveAttribute('lang', LANGUAGE);

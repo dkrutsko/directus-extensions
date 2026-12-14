@@ -5,6 +5,7 @@ import {
 	BLACK,
 	bytesOf,
 	colorAt,
+	cssOf,
 	FIELDS,
 	fromHex,
 	hexDigits,
@@ -377,11 +378,38 @@ describe('versusOf', () => {
 		expect(versusOf({ ...veil, a: 0.1 }, hex('#FFFFFF'))).toMatchObject({ level: 'low', fix: false });
 	});
 
+	test('measures the opacity a field stores, which is a byte: what is enough is still enough when it is read back', () => {
+		// 68 of a hundred is between two bytes; the hex colour holds the lower one.
+		const typed = withNumber({ ...on('#FCFFF9'), a: 1 }, 'alpha', 68);
+		const back = fromHex(hexOf(typed, true), true)!;
+		const other = hex('#631FCA');
+
+		expect(typed.a).not.toBe(back.a);
+		expect(versusOf(typed, other)).toEqual(versusOf(back, other));
+
+		// And so for every opacity which can be typed, on a colour which a click has made enough.
+		for (let alpha = 30; alpha <= 99; alpha++) {
+			const found = legible({ ...on('#8AB4F8'), a: alpha / 100 }, hex('#FFFFFF'), 4.5);
+			if (!found) continue;
+
+			const stored = fromHex(hexOf(found, true), true)!;
+			expect(versusOf(stored, hex('#FFFFFF')).ratio, `${alpha}%`).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+
 	test('agrees with what a click picks', () => {
 		const other = hex('#000000');
 		const found = legible(on('#336699'), other, 4.5)!;
 
 		expect(versusOf(found, other)).toMatchObject({ ratio: 4.53, level: 'aa', fix: false });
+	});
+});
+
+describe('cssOf', () => {
+	test('writes a picked colour for a style, with its opacity, and nothing for no colour', () => {
+		expect(cssOf(fromHex('#336699', false))).toBe('rgb(51, 102, 153)');
+		expect(cssOf(fromHex('#33669980', true))).toBe('rgba(51, 102, 153, 0.502)');
+		expect(cssOf(null)).toBeUndefined();
 	});
 });
 

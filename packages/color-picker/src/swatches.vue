@@ -25,10 +25,10 @@
 // - A colour reaches the page through a style binding of a background, as numbers only, over the checks of the
 //   picker (`--cp-check`). `forced-color-adjust: none` keeps the swatches in their colours under a contrast theme.
 import { computed, ref } from 'vue';
-import { faintOn, toCss, type Rgb } from './color';
+import { needsBorder, type Rgb } from './color';
 import { useTexts } from './i18n';
 import type { Preset } from './options';
-import { bytesOf, fromHex, nextSwatch, type Picked } from './picker';
+import { bytesOf, cssOf, fromHex, nextSwatch, type Picked } from './picker';
 
 const props = defineProps<{
 	/** The default colours and the presets of the field, each with its name. */
@@ -44,11 +44,8 @@ const emit = defineEmits<{ pick: [color: string]; select: [color: string] }>();
 
 const text = useTexts();
 
-/** A colour as it is where the field takes an opacity. */
-const clear = (picked: Picked | null) => (picked ? toCss(bytesOf(picked), picked.a) : undefined);
-
 /** Whether a swatch needs its border: it has no colour, or one which is hard to tell from the card. */
-const faint = (picked: Picked | null) => !picked || !props.ground || faintOn({ ...bytesOf(picked), a: props.opacity ? picked.a : 1 }, props.ground);
+const faint = (picked: Picked | null) => needsBorder(picked && { ...bytesOf(picked), a: props.opacity ? picked.a : 1 }, props.ground);
 
 const swatches = computed(() => props.presets.map((preset) => ({ ...preset, picked: fromHex(preset.color, props.opacity) })));
 const recents = computed(() => props.recent.map((color) => ({ color, picked: fromHex(color, props.opacity) })));
@@ -104,7 +101,7 @@ const BESIDE = 9;
 			@click="emit('pick', preset.color)"
 			@dblclick="emit('select', preset.color)"
 		>
-			<span :style="{ backgroundColor: clear(preset.picked) }"></span>
+			<span :style="{ backgroundColor: cssOf(preset.picked) }"></span>
 		</button>
 
 		<span v-if="swatches.length && recents.length" class="cp-rule" role="separator" aria-orientation="vertical"></span>
@@ -123,7 +120,7 @@ const BESIDE = 9;
 			@click="emit('pick', entry.color)"
 			@dblclick="emit('select', entry.color)"
 		>
-			<span :style="{ backgroundColor: clear(entry.picked) }"></span>
+			<span :style="{ backgroundColor: cssOf(entry.picked) }"></span>
 		</button>
 	</div>
 </template>
@@ -178,8 +175,6 @@ const BESIDE = 9;
 
 .cp-dot:focus-visible {
 	border-radius: 50%;
-	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
-	outline-offset: 2px;
 }
 
 @media (width < 36rem) {

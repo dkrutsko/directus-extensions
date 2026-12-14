@@ -81,7 +81,7 @@ export default defineInterface({
 					interface: 'select-dropdown',
 					note: text('input_note'),
 					options: {
-						choices: INPUTS.map((input) => ({ text: text(input), value: input })),
+						choices: INPUTS.map((input) => ({ text: text(`input_${input}`), value: input })),
 					},
 				},
 				schema: {

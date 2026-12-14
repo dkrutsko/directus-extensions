@@ -4,7 +4,7 @@
 import { parseHex, stored } from './color';
 
 /** The one key of the browser's storage which the extension writes. */
-export const RECENT_KEY = 'directus-extension-color-picker.recent';
+export const RECENT_KEY = 'directus-extension-color-picker:recent';
 
 /** The most a field shows, which is the most its option takes: two lines of swatches beside the buttons. */
 export const RECENT_MOST = 28;

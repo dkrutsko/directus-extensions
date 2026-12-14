@@ -1,6 +1,6 @@
 // The state of the picker: the colour being picked, where it sits on the plane and the slider, and what each
 // control does to it. No Vue, no DOM library and no Directus, so the unit tests run this in Node.
-import { bytes, clamp, contrast, ENOUGH, hsvToRgb, levelOf, over, parseHex, rgbToHsv, stored, type Level, type Rgb, type Rgba } from './color';
+import { bytes, clamp, contrast, ENOUGH, hsvToRgb, levelOf, over, parseHex, rgbToHsv, stored, toCss, type Level, type Rgb, type Rgba } from './color';
 
 /**
  * The component which the slider holds. The plane shows the other two of its family: with `hue` on the slider the
@@ -67,9 +67,13 @@ export function pick(color: Rgb, alpha: number, previous: Picked = BLACK): Picke
 	};
 }
 
-/** A picked colour as it shows on another one: one which is not solid lets the other through. */
+/**
+ * A picked colour as it shows on another one: one which is not solid lets the other through. Its opacity is the
+ * one a hex colour holds, a byte, and not the finer one behind it: what is measured here is what a field stores,
+ * so a contrast which is enough is still enough when the field is opened again.
+ */
 function shownOn(picked: Picked, other: Rgb): Rgb {
-	return bytes(over({ ...bytesOf(picked), a: picked.a }, other));
+	return bytes(over({ ...bytesOf(picked), a: alphaByte(picked) / 255 }, other));
 }
 
 /** The contrast of a picked colour with another one as the picker shows it. */
@@ -304,6 +308,14 @@ export function withNumber(picked: Picked, field: Field, value: number): Picked 
  */
 export function hexOf(picked: Picked, opacity: boolean): string {
 	return stored({ ...bytesOf(picked), a: picked.a }, opacity);
+}
+
+/**
+ * A picked colour as CSS takes it, with its opacity, for the background of a swatch. Nothing for no colour, which
+ * leaves the swatch as its style has it.
+ */
+export function cssOf(picked: Picked | null): string | undefined {
+	return picked ? toCss(bytesOf(picked), picked.a) : undefined;
 }
 
 /** The picked colour for a colour read from text. Without `opacity` it is solid whatever the text says. */

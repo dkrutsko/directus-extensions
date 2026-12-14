@@ -13,10 +13,12 @@
 //   checks, so nothing moves and nothing appears at once while the opacity is dragged. A colour which is hard to
 //   tell from the card even when solid (`cp-faint`) has the frame over it as well, on its own half of the box:
 //   the other half may hold a strong colour, which keeps its size.
+// - The ring of the focus is the app's own (app/src/styles/_base.scss:45-49), turned inwards with the app's
+//   variable for that, so it is not cut off where the two colours meet.
 // - `forced-color-adjust: none` keeps the two colours under a contrast theme.
-import { faintOn, toCss, type Rgb } from './color';
+import { needsBorder, toCss, type Rgb } from './color';
 import { useTexts } from './i18n';
-import { bytesOf, type Picked } from './picker';
+import { bytesOf, cssOf, type Picked } from './picker';
 
 const props = defineProps<{
 	/** The colour being picked. */
@@ -34,10 +36,9 @@ const text = useTexts();
 
 // Each colour solid, and beside it as it is where the field takes an opacity.
 const solid = (picked: Picked | null) => (picked ? toCss(bytesOf(picked)) : undefined);
-const clear = (picked: Picked | null) => (picked ? toCss(bytesOf(picked), picked.a) : undefined);
 
 /** Whether a colour needs a frame even when solid: there is none, or it is hard to tell from the card. */
-const pale = (picked: Picked | null) => !picked || !props.ground || faintOn({ ...bytesOf(picked), a: 1 }, props.ground);
+const pale = (picked: Picked | null) => needsBorder(picked && { ...bytesOf(picked), a: 1 }, props.ground);
 </script>
 
 <template>
@@ -52,7 +53,7 @@ const pale = (picked: Picked | null) => !picked || !props.ground || faintOn({ ..
 			@click="emit('keep')"
 		>
 			<span class="cp-solid" :style="{ backgroundColor: solid(modelValue) }"></span>
-			<span v-if="opacity" class="cp-clear"><span :style="{ backgroundColor: clear(modelValue) }"></span></span>
+			<span v-if="opacity" class="cp-clear"><span :style="{ backgroundColor: cssOf(modelValue) }"></span></span>
 		</button>
 		<button
 			v-tooltip="old ? text('old_tip') : null"
@@ -64,7 +65,7 @@ const pale = (picked: Picked | null) => !picked || !props.ground || faintOn({ ..
 			@click="emit('back')"
 		>
 			<span class="cp-solid" :style="{ backgroundColor: solid(old) }"></span>
-			<span v-if="opacity" class="cp-clear"><span :style="{ backgroundColor: clear(old) }"></span></span>
+			<span v-if="opacity" class="cp-clear"><span :style="{ backgroundColor: cssOf(old) }"></span></span>
 		</button>
 	</div>
 	<span class="cp-caption">{{ text('old') }}</span>
@@ -129,8 +130,7 @@ const pale = (picked: Picked | null) => !picked || !props.ground || faintOn({ ..
 }
 
 .cp-swatch:focus-visible {
-	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
-	outline-offset: -2px;
+	--focus-ring-offset: var(--focus-ring-offset-invert, -2px);
 }
 
 .cp-solid,

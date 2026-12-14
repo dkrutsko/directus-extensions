@@ -12,6 +12,9 @@
 // - `forced-color-adjust: none` keeps the picture and its marks in their own colours under a contrast theme: a
 //   colour picker which shows no colours picks nothing.
 // - `touch-action: none` lets a finger drag the mark instead of scrolling the dialog.
+// - The plane and the slider are no buttons but boxes with a role, and the app draws its ring of the focus on
+//   everything but a `div` (app/src/styles/_base.scss:45-49). So the two draw it themselves, from the app's
+//   variables for its width and its colour.
 import { computed, onMounted, ref, watch } from 'vue';
 import { clamp, lightness, toCss } from './color';
 import { paintPlane, paintSlider, SIZE } from './paint';

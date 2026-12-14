@@ -2,7 +2,8 @@
 // The picker itself: the plane and its slider, the new colour above the old one (compare.vue), the eyedropper, and
 // the numbers in two columns (red, green, blue and opacity; hue, saturation, brightness and the hex colour). The
 // letter in front of a number puts that component on the slider, and the plane then shows the other two of its
-// family. The button in front of the hex colour copies it, and has a menu with the colour in other forms (copy.ts).
+// family. The hex colour is a box of its own (hex.vue); the button in front of it copies it, and has a menu with the
+// colour in other forms (copy.ts).
 // Where the field names colours to compare with, a line under the numbers shows the contrast of the new colour
 // with each (contrast.vue). Under all of that is one row with the swatches of the presets and of the colours which
 // were picked last (swatches.vue) and, in the `actions` slot, the buttons of the dialog the picker is in. One click
@@ -25,14 +26,16 @@
 // - The menu of the copy button is the app's, which draws it outside the picker, at the end of the page. The
 //   button says that it has one with a small corner at its lower end, as a tool with more tools behind it does.
 //   The corner is a square cut in half and not a border: a contrast theme draws every border, also a clear one.
+// - The ring of the focus is the app's own, which it draws on every button (app/src/styles/_base.scss:45-49); only
+//   its colour is set, under a contrast theme. The parts of the picker do the same.
 // - `forced-color-adjust: none` is on the letter which is on: without it the browser lays a plate in the colour of
 //   the page behind the letter, which hides it on the highlight.
-import { computed, nextTick, ref, watch } from 'vue';
-import { isPlainColorText, parseHex, toCss, toHslCss, type Rgb } from './color';
+import { computed, ref } from 'vue';
+import { parseHex, toCss, toHslCss, type Rgb } from './color';
 import Compare from './compare.vue';
 import Contrast from './contrast.vue';
 import { useCopyMenu } from './copy';
-import { cssColor } from './css';
+import Hex from './hex.vue';
 import { useTexts } from './i18n';
 import type { Preset } from './options';
 import Plane from './plane.vue';
@@ -40,9 +43,7 @@ import {
 	AXES,
 	bytesOf,
 	fromHex,
-	hexDigits,
 	hexOf,
-	isWholeHex,
 	LIMITS,
 	moved,
 	numbersOf,
@@ -156,103 +157,13 @@ function backToOld() {
 	if (props.old) set(props.old);
 }
 
-// The hex colour: what is typed is taken as soon as it is a whole colour, and written out in full on leaving.
-// The box is drawn inside a loop, where a template ref would be a list, so the handlers take it from the event.
-const hexText = ref<string | null>(null);
-let hexBefore: Picked | null = null;
-
-const hex = computed(() => hexOf(props.modelValue, props.opacity).slice(1));
-const hexShown = computed(() => hexText.value ?? hex.value);
-
-// What is typed stays in the box until something else changes the colour: a number, the plane, a preset. The box
-// then shows what the colour has become.
-watch(hex, (now) => {
-	const typed = hexText.value;
-	if (typed === null) return;
-
-	const spelt = isWholeHex(typed, props.opacity) ? fromHex(typed, props.opacity, props.modelValue) : null;
-	if (!spelt || hexOf(spelt, props.opacity).slice(1) !== now) hexText.value = now;
-});
-
-function onHexFocus(event: FocusEvent) {
-	hexBefore = props.modelValue;
-	hexText.value = hex.value;
-	(event.target as HTMLInputElement).select();
-}
-
-function onHexInput(event: Event) {
-	const element = event.target as HTMLInputElement;
-	const digits = hexDigits(element.value, props.opacity);
-
-	hexText.value = digits;
-	if (element.value !== digits) element.value = digits;
-
-	if (!isWholeHex(digits, props.opacity)) return;
-
-	const picked = fromHex(digits, props.opacity, props.modelValue);
-	if (picked) set(picked);
-}
-
-/**
- * A colour which is pasted is taken in any form the browser reads: a hex colour with its `#`, `rgb(…)`, `hsl(…)`,
- * a name. Hex digits which are not yet a colour are pasted as they are, to be typed on; anything else is not
- * pasted at all, since the box would keep the letters of it which happen to be hex digits.
- */
-async function onHexPaste(event: ClipboardEvent) {
-	const element = event.target as HTMLInputElement;
-	const text = event.clipboardData?.getData('text/plain').trim() ?? '';
-	const color = parseHex(text) ?? (isPlainColorText(text) ? cssColor(text, element.parentElement) : null);
-
-	if (!color) {
-		if (!/^#?[0-9a-f]*$/i.test(text)) event.preventDefault();
-		return;
-	}
-
-	event.preventDefault();
-
-	const picked = picking(color, props.opacity, props.modelValue);
-	set(picked);
-
-	hexText.value = hexOf(picked, props.opacity).slice(1);
-	await nextTick();
-	if (document.activeElement === element) element.select();
-}
-
-function onHexBlur() {
-	hexText.value = null;
-	hexBefore = null;
-}
-
-/** Enter keeps what was typed and Escape puts back what was there; both write the colour out in full and select it. */
-async function onHexKeydown(event: KeyboardEvent) {
-	if (event.key !== 'Enter' && event.key !== 'Escape') return;
-	if (event.altKey || event.ctrlKey || event.metaKey) return;
-
-	// The dialog around the picker closes on Escape; here the key only ends the typing.
-	event.preventDefault();
-	event.stopPropagation();
-
-	const element = event.target as HTMLInputElement;
-
-	if (event.key === 'Escape' && hexBefore) set(hexBefore);
-	else hexBefore = props.modelValue;
-
-	hexText.value = null;
-	await nextTick();
-
-	if (document.activeElement !== element) return;
-	hexText.value = hex.value;
-	await nextTick();
-	element.select();
-}
-
 /** The colour in the forms it can be copied in. The first is the one a click on the button copies. */
 const formats = computed(() => {
 	const color = bytesOf(props.modelValue);
 	const alpha = props.opacity ? props.modelValue.a : 1;
 
 	return [
-		{ name: 'hex', text: `#${hex.value}` },
+		{ name: 'hex', text: hexOf(props.modelValue, props.opacity) },
 		{ name: 'rgb', text: toCss(color, alpha) },
 		{ name: 'hsl', text: toHslCss(color, alpha) },
 	];
@@ -389,21 +300,7 @@ function choose(color: string) {
 								</v-list-item>
 							</v-list>
 						</v-menu>
-						<input
-							class="cp-hex"
-							type="text"
-							autocomplete="off"
-							autocapitalize="characters"
-							spellcheck="false"
-							:aria-label="text('hex')"
-							:maxlength="opacity ? 8 : 6"
-							:value="hexShown"
-							@focus="onHexFocus"
-							@input="onHexInput"
-							@paste="onHexPaste"
-							@blur="onHexBlur"
-							@keydown="onHexKeydown"
-						/>
+						<Hex :model-value="modelValue" :opacity="opacity" @update:model-value="set" />
 					</div>
 				</div>
 			</div>
@@ -496,11 +393,6 @@ function choose(color: string) {
 	background-color: var(--theme--background-accent);
 }
 
-.cp-button:focus-visible {
-	outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, var(--theme--primary));
-	outline-offset: 2px;
-}
-
 .cp-button.cp-on {
 	border-color: var(--theme--primary);
 	background-color: var(--theme--primary-background);
@@ -567,33 +459,6 @@ function choose(color: string) {
 
 .cp-letter {
 	inline-size: var(--cp-row-size);
-}
-
-.cp-hex {
-	box-sizing: border-box;
-	flex: 1 1 0;
-	min-inline-size: 0;
-	margin: 0;
-	padding: 0 8px;
-	border: var(--theme--border-width) solid var(--theme--form--field--input--border-color);
-	border-radius: var(--theme--border-radius);
-	outline: 0;
-	background-color: var(--theme--form--field--input--background);
-	color: var(--theme--form--field--input--foreground);
-	font: inherit;
-	font-family: var(--theme--fonts--monospace--font-family);
-	text-align: start;
-	text-transform: uppercase;
-	appearance: none;
-}
-
-.cp-hex:hover {
-	border-color: var(--theme--form--field--input--border-color-hover);
-}
-
-.cp-hex:focus {
-	border-color: var(--theme--form--field--input--border-color-focus);
-	box-shadow: var(--theme--form--field--input--box-shadow-focus);
 }
 
 .cp-foot {
