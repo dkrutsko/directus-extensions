@@ -1508,7 +1508,7 @@ test('a mouse which was let go where the page did not hear of it stops dragging 
 		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
 
 		await control.evaluate((element) =>
-			element.addEventListener('pointerdown', (event) => element.setAttribute('data-pointer', String(event.pointerId)), { once: true }),
+			element.addEventListener('pointerdown', (event) => element.setAttribute('data-pointer', String((event as PointerEvent).pointerId)), { once: true }),
 		);
 		await page.mouse.move(x, y);
 		await page.mouse.down();
