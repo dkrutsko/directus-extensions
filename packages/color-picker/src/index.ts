@@ -15,8 +15,8 @@ import { DEFAULT_INPUT, INPUTS } from './scrub';
  * a picker with a colour plane and a slider, where the slider holds one of hue, saturation, brightness, red, green
  * or blue and the plane the other two, with every component as a number, the new colour above the old one, and an
  * eyedropper where the browser has one. How the pointer changes a number is an option, and so is where the picker
- * opens: beside the field or in the middle of the window. Where the field names colours to compare with, the picker
- * shows the contrast of the new colour with each. Under the picker are the default colours, the presets of the
+ * opens: beside the field or in the middle of the window. Where the field names colours to compare with, fixed
+ * ones or the colours of other fields of the item, the picker shows the contrast of the new colour with each. Under the picker are the default colours, the presets of the
  * field and, where the field asks for them, the colours which were picked last, which the browser keeps.
  *
  * It stores what the stock Color interface stores, `#RRGGBB` or `#RRGGBBAA`, and `opacity` and `presets` are that
@@ -39,7 +39,7 @@ export default defineInterface({
 	types: ['string'],
 	group: 'selection',
 	recommendedDisplays: ['color'],
-	options: ({ field }) => {
+	options: ({ field, collection }) => {
 		const text = useTexts();
 
 		return [
@@ -151,7 +151,9 @@ export default defineInterface({
 					note: text('contrast_note'),
 					options: {
 						addLabel: '$t:interfaces.select-color.preset_colors_add_label',
-						template: '{{ name }} - {{ color }}',
+						// A row is called by its name alone: an entry with a field may have no colour, and the app
+						// writes a missing value as two dashes.
+						template: '{{ name }}',
 						limit: MOST_CONTRAST,
 						fields: [
 							{
@@ -176,6 +178,27 @@ export default defineInterface({
 									width: 'half',
 								},
 							},
+							// The colour of another field of the item. The app's own select of a field needs the collection,
+							// which a field has unless its collection is being made.
+							...(collection
+								? [
+										{
+											field: 'field',
+											type: 'string' as const,
+											name: '$t:field',
+											meta: {
+												interface: 'system-field',
+												width: 'full' as const,
+												note: text('contrast_field_note'),
+												options: {
+													collectionName: collection,
+													typeAllowList: ['string'],
+													allowNone: true,
+												},
+											},
+										},
+									]
+								: []),
 						],
 					},
 				},

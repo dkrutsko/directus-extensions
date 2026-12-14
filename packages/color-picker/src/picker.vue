@@ -51,11 +51,14 @@
 //   A square whose colour is hard to tell from the card has a border on its three outer sides, as a half of the
 //   box of the new and the old colour has: a frame around the pair would lie over the other square too, and show
 //   as a pale edge on a dark one.
+// - A contrast which is not enough for text is a button, with a shade under the pointer. Every contrast has the
+//   room for that shade and for the ring of the focus around its content, as padding which a margin takes back:
+//   so a button and one which is none are one box, and nothing moves when a click turns the one into the other.
 // - `forced-color-adjust: none` keeps the swatches in their colours under a contrast theme. The letter which is
 //   on has it too: without it the browser lays a plate in the colour of the page behind the letter, which hides
 //   it on the highlight.
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComponentPublicInstance } from 'vue';
-import { bytes, contrast, faintOn, isPlainColorText, levelOf, over, parseHex, toCss, toHslCss, type Level, type Rgb } from './color';
+import { bytes, contrast, ENOUGH, faintOn, isPlainColorText, levelOf, over, parseHex, toCss, toHslCss, type Level, type Rgb } from './color';
 import { cssColor } from './css';
 import { useTexts } from './i18n';
 import type { Preset } from './options';
@@ -66,12 +69,14 @@ import {
 	hexDigits,
 	hexOf,
 	isWholeHex,
+	legible,
 	LIMITS,
 	moved,
 	nextSwatch,
 	numbersOf,
 	picking,
 	positionOf,
+	reachable,
 	withNumber,
 	type Field,
 	type Mode,
@@ -198,12 +203,16 @@ const recents = computed(() => props.recent.map((color) => ({ color, picked: fro
 
 const SIGNS: Record<Level, string> = { aaa: 'done_all', aa: 'check', large: 'format_size', low: 'close' };
 
+/** The colour being picked as the contrast is measured for it: solid, unless the field takes an opacity. */
+const measuring = computed<Picked>(() => (props.opacity ? props.modelValue : { ...props.modelValue, a: 1 }));
+
 /**
  * The contrast of the new colour with each colour of the field's option. A colour which is not solid is seen with
- * the other one behind it, so that is what is measured and shown.
+ * the other one behind it, so that is what is measured and shown. One which is not enough for text is a button
+ * (`fix`), where a colour of the same hue and opacity can be enough.
  */
 const versus = computed(() => {
-	const picked = { ...bytesOf(props.modelValue), a: props.opacity ? props.modelValue.a : 1 };
+	const picked = { ...bytesOf(props.modelValue), a: measuring.value.a };
 
 	return props.contrast.flatMap(({ name, color }) => {
 		const other = parseHex(color);
@@ -213,15 +222,19 @@ const versus = computed(() => {
 		const measured = contrast(shown, other);
 		const ratio = `${measured.toFixed(2)}:1`;
 		const level = levelOf(measured);
+		const short = level === 'low' || level === 'large' ? level : null;
+		const fix = short !== null && reachable(measuring.value, other, ENOUGH);
 
 		return [
 			{
 				color,
 				level,
 				ratio,
+				fix,
 				sign: SIGNS[level],
-				// Two lines: the ratio and the colour by its name, and what the ratio is enough for.
-				label: `${text('contrast_with', { ratio, color: name })}\n${text(`contrast_${level}`)}`,
+				// Two lines: the ratio and the colour by its name, and what the ratio is enough for. The second
+				// one says so where a click makes it enough.
+				label: `${text('contrast_with', { ratio, color: name })}\n${text(short && fix ? `contrast_${short}_fix` : `contrast_${level}`)}`,
 				shown: toCss(shown),
 				other: toCss(other),
 				otherFaint: !props.ground || faintOn(other, props.ground),
@@ -230,6 +243,28 @@ const versus = computed(() => {
 		];
 	});
 });
+
+const line = ref<HTMLElement | null>(null);
+
+/**
+ * Picks the nearest colour of the same hue which is enough for text on the colour of a contrast (`legible`). The
+ * button which was pressed is no button once its contrast is enough: where it had the focus, what it has become
+ * takes it, so the keyboard stays where it was and a screen reader says the new contrast.
+ */
+async function fix(at: number) {
+	const other = parseHex(versus.value[at]?.color);
+	const found = other && legible(measuring.value, other, ENOUGH);
+	if (!found) return;
+
+	const focused = line.value?.children[at] === document.activeElement;
+
+	set({ ...found, a: props.modelValue.a });
+	if (!focused) return;
+
+	await nextTick();
+	await nextTick();
+	(line.value?.children[at] as HTMLElement | undefined)?.focus({ preventScroll: true });
+}
 
 // The presets and the recent colours are one set for the keyboard: one of them takes the focus from the Tab key,
 // and the arrow keys move it.
@@ -696,16 +731,21 @@ function choose(color: string) {
 			</div>
 		</div>
 
-		<div v-if="versus.length" class="cp-contrast" role="group" :aria-label="text('contrast')">
-			<span
-				v-for="entry in versus"
-				:key="entry.color"
+		<div v-if="versus.length" ref="line" class="cp-contrast" role="group" :aria-label="text('contrast')">
+			<component
+				:is="entry.fix ? 'button' : 'span'"
+				v-for="(entry, at) in versus"
+				:key="at"
 				v-tooltip="entry.label"
 				class="cp-versus"
-				role="img"
+				:class="{ 'cp-fix': entry.fix }"
+				:type="entry.fix ? 'button' : undefined"
+				:role="entry.fix ? undefined : 'img'"
+				:tabindex="entry.fix ? undefined : -1"
 				:aria-label="entry.label"
 				:data-color="entry.color"
 				:data-level="entry.level"
+				@click="entry.fix && fix(at)"
 			>
 				<span class="cp-pair">
 					<span :class="{ 'cp-faint': entry.otherFaint }" :style="{ backgroundColor: entry.other, color: entry.shown }">Aa</span>
@@ -713,7 +753,7 @@ function choose(color: string) {
 				</span>
 				<span class="cp-ratio" dir="ltr">{{ entry.ratio }}</span>
 				<v-icon :name="entry.sign" small />
-			</span>
+			</component>
 		</div>
 
 		<div class="cp-foot">
@@ -974,6 +1014,27 @@ function choose(color: string) {
 	gap: 5px;
 	align-items: center;
 	min-inline-size: 0;
+	margin: -4px;
+	padding: 4px;
+	border-radius: var(--theme--border-radius);
+}
+
+.cp-versus:focus-visible {
+	outline: 2px solid var(--theme--primary);
+	outline-offset: 2px;
+}
+
+.cp-fix {
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.cp-fix:hover {
+	background-color: var(--theme--background-normal);
 }
 
 .cp-versus[data-level='large'] {
@@ -1200,6 +1261,7 @@ function choose(color: string) {
 
 	.cp-swatch:focus-visible,
 	.cp-button:focus-visible,
+	.cp-versus:focus-visible,
 	.cp-dot:focus-visible {
 		outline-color: Highlight;
 	}

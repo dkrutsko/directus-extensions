@@ -234,12 +234,15 @@ export function contrast(one: Rgb, other: Rgb): number {
 /** What a contrast is enough for. */
 export type Level = 'aaa' | 'aa' | 'large' | 'low';
 
+/** The contrast ratio which is enough for text of any size: level AA of WCAG 2. */
+export const ENOUGH = 4.5;
+
 /**
  * What a contrast ratio is enough for by the thresholds of WCAG 2: 7 for any text at level AAA, 4.5 for any text at
  * level AA, 3 for large text at level AA, and under that for no text.
  */
 export function levelOf(ratio: number): Level {
-	return ratio >= 7 ? 'aaa' : ratio >= 4.5 ? 'aa' : ratio >= 3 ? 'large' : 'low';
+	return ratio >= 7 ? 'aaa' : ratio >= ENOUGH ? 'aa' : ratio >= 3 ? 'large' : 'low';
 }
 
 /**

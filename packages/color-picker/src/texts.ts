@@ -71,13 +71,16 @@ export const TEXTS = {
 	hex: { text: 'Hex color' },
 
 	// The contrast of the new colour with the colours of the option "Contrast Colors": the name of the line, and the
-	// two lines which say one contrast, the second of them what it is enough for.
+	// two lines which say one contrast, the second of them what it is enough for. The last two are that second line
+	// where a click on the contrast picks the nearest colour which is enough for text.
 	contrast: { text: 'Contrast' },
 	contrast_with: { text: '{ratio} with {color}' },
 	contrast_aaa: { text: 'Enough for any text (AAA)' },
 	contrast_aa: { text: 'Enough for text (AA)' },
 	contrast_large: { text: 'Enough for large text only' },
 	contrast_low: { text: 'Not enough for text' },
+	contrast_large_fix: { text: 'Enough for large text only. Click to fix.' },
+	contrast_low_fix: { text: 'Not enough for text. Click to fix.' },
 
 	// The swatches at the foot of the picker.
 	presets: { text: 'Preset Colors', app: 'interfaces.select-color.preset_colors' },
@@ -85,8 +88,8 @@ export const TEXTS = {
 	recent: { text: 'Recent: {color}' },
 	recent_label: { text: 'Recent color {color}' },
 
-	// The options form in Data Model. The names of "Opacity" and "Preset Colors" and the choices of "Placement"
-	// are the app's own.
+	// The options form in Data Model. The names of "Opacity" and "Preset Colors", the choices of "Placement" and
+	// the name of the field of a contrast colour are the app's own.
 	opacity_note: { text: 'Adds an opacity to the picker. A color which is not solid is stored as `#RRGGBBAA`.' },
 	slider: { text: 'Slider' },
 	slider_note: { text: 'What the slider holds when the picker opens. The plane shows the other two.' },
@@ -104,7 +107,10 @@ export const TEXTS = {
 	default_colors: { text: 'Default Colors' },
 	default_colors_note: { text: 'Offers the nine colors of the stock Color interface, before the presets of the field.' },
 	contrast_colors: { text: 'Contrast Colors' },
-	contrast_note: { text: 'Up to five colors. The picker shows how well the color reads on each, as the contrast ratio of WCAG.' },
+	contrast_note: {
+		text: 'Up to five colors, each a fixed one or the color of another field. The picker shows how well the color reads on each, as the contrast ratio of WCAG.',
+	},
+	contrast_field_note: { text: 'Compares with the color this field of the item holds. While it holds none, the color of this entry is used.' },
 	presets_note: { text: 'Colors of the field, offered under the picker after the default ones.' },
 } as const satisfies Record<string, Text>;
 

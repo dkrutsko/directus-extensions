@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytes } from '../src/color';
+import { bytes, contrast, over, parseHex, type Rgb } from '../src/color';
 import {
 	BLACK,
 	bytesOf,
@@ -10,6 +10,7 @@ import {
 	hexOf,
 	isMode,
 	isWholeHex,
+	legible,
 	LIMITS,
 	MODES,
 	moved,
@@ -17,6 +18,7 @@ import {
 	pick,
 	picking,
 	positionOf,
+	reachable,
 	rgbOf,
 	sliderColorAt,
 	nextSwatch,
@@ -370,5 +372,95 @@ describe('nextSwatch', () => {
 		expect(nextSwatch(places, 5, 'a')).toBeNull();
 		expect(nextSwatch(places, 12, 'ArrowRight')).toBeNull();
 		expect(nextSwatch([], 0, 'Home')).toBeNull();
+	});
+});
+
+describe('legible', () => {
+	const hex = (text: string) => parseHex(text)!;
+	const on = (text: string) => picking(hex(text), true);
+
+	/** The contrast as the picker measures it: a colour which is not solid over the other one. */
+	const measured = (picked: Picked, other: Rgb) => contrast(bytes(over({ ...bytesOf(picked), a: picked.a }, other)), other);
+
+	it('leaves a colour which is enough as it is', () => {
+		expect(legible(on('#000000'), hex('#FFFFFF'), 4.5)).toBeNull();
+		expect(legible(on('#767676'), hex('#FFFFFF'), 4.5)).toBeNull();
+	});
+
+	it('darkens a colour which is too pale for a pale one, by no more than it takes, and keeps its hue and saturation', () => {
+		const pale = on('#8AB4F8');
+		const white = hex('#FFFFFF');
+		const found = legible(pale, white, 4.5)!;
+
+		expect(measured(found, white)).toBeGreaterThanOrEqual(4.5);
+		expect(found.v).toBeLessThan(pale.v);
+		expect(found).toMatchObject({ h: pale.h, s: pale.s, a: 1 });
+
+		// One step less far is not enough.
+		expect(measured({ ...found, v: found.v + 1 / 256 }, white)).toBeLessThan(4.5);
+	});
+
+	it('lightens a colour which is too dark for a dark one: more brightness first, and then less saturation', () => {
+		const black = hex('#000000');
+
+		// Brightness alone gets there.
+		const dim = on('#2A4A2A');
+		const brighter = legible(dim, black, 4.5)!;
+
+		expect(measured(brighter, black)).toBeGreaterThanOrEqual(4.5);
+		expect(brighter.v).toBeGreaterThan(dim.v);
+		expect(brighter).toMatchObject({ h: dim.h, s: dim.s });
+
+		// Blue at its brightest is not enough on black: it gives up some of its saturation, and none of its hue.
+		const blue = on('#0000FF');
+		const paler = legible(blue, black, 4.5)!;
+
+		expect(measured(blue, black)).toBeLessThan(4.5);
+		expect(measured(paler, black)).toBeGreaterThanOrEqual(4.5);
+		expect(paler).toMatchObject({ h: 240, v: 1 });
+		expect(paler.s).toBeLessThan(1);
+		expect(measured({ ...paler, s: paler.s + 1 / 256 }, black)).toBeLessThan(4.5);
+	});
+
+	it('goes the way which changes the colour less, where both ways get there', () => {
+		// A grey which both black and white read on, barely.
+		const grey = hex('#757575');
+
+		expect(measured(on('#000000'), grey)).toBeGreaterThanOrEqual(4.5);
+		expect(measured(on('#FFFFFF'), grey)).toBeGreaterThanOrEqual(4.5);
+
+		expect(legible(on('#C0C0C0'), grey, 4.5)!.v).toBeGreaterThan(0.9);
+		expect(legible(on('#303030'), grey, 4.5)!.v).toBeLessThan(0.1);
+	});
+
+	it('gets there for every solid colour, on any colour, and keeps the hue', () => {
+		for (let step = 0; step <= 255; step += 5) {
+			const other = { r: step, g: (step * 7) % 256, b: 255 - step };
+
+			for (const text of ['#000000', '#FFFFFF', '#808080', '#FF0000', '#00FF00', '#0000FF', '#D4A72C', '#57606A']) {
+				const picked = on(text);
+				const found = legible(picked, other, 4.5);
+
+				expect(reachable(picked, other, 4.5), `${text} on ${step}`).toBe(true);
+				if (found === null) expect(measured(picked, other), `${text} on ${step}`).toBeGreaterThanOrEqual(4.5);
+				else expect(measured(found, other), `${text} on ${step}`).toBeGreaterThanOrEqual(4.5);
+				if (found) expect(found.h).toBe(picked.h);
+			}
+		}
+	});
+
+	it('measures a colour which is not solid over the other one, keeps its opacity, and finds none where none is enough', () => {
+		const white = hex('#FFFFFF');
+		const veil = { ...on('#8AB4F8'), a: 0.9 };
+		const found = legible(veil, white, 4.5)!;
+
+		expect(found.a).toBe(0.9);
+		expect(measured(found, white)).toBeGreaterThanOrEqual(4.5);
+
+		// At a fifth of its opacity even black is not enough on white.
+		const faint = { ...on('#8AB4F8'), a: 0.2 };
+
+		expect(reachable(faint, white, 4.5)).toBe(false);
+		expect(legible(faint, white, 4.5)).toBeNull();
 	});
 });

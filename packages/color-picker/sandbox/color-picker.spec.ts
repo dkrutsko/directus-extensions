@@ -38,6 +38,9 @@ const VALUES = {
 	versus_clear: '#BC4C0099',
 	versus_full: '#336699',
 	versus_form: '#336699',
+	versus_field: '#336699',
+	versus_pick: '#336699',
+	ground: '#102030',
 	locked: '#57606A',
 	themed: 'var(--theme--primary)',
 	empty: null,
@@ -107,6 +110,26 @@ test.beforeAll(async ({ api }) => {
 			field('versus_clear', { options: { opacity: true, contrast: VERSUS.slice(0, 3) } }),
 			field('versus_full', { options: { contrast: VERSUS } }),
 			field('versus_form'),
+			// The contrast with the colours of other fields of the item: one which holds a colour, one which holds none
+			// and has a colour to fall back on, the field itself, one with a default value and one with an opacity. The
+			// field stands in a group, which is a form inside the form of the item, and the others outside it. And a
+			// field which is given another field to compare with in the options form by a test.
+			field('ground'),
+			{ ...field('ground_default'), schema: { default_value: '#F6F8FA' } },
+			{ field: 'versus_group', type: 'alias', meta: { special: ['alias', 'no-data', 'group'], interface: 'group-detail', options: { start: 'open' } } },
+			field('versus_field', {
+				group: 'versus_group',
+				options: {
+					contrast: [
+						{ name: 'Ground', field: 'ground' },
+						{ name: 'Trim', color: '#D0D7DE', field: 'empty' },
+						{ name: 'Self', color: '#000000', field: 'versus_field' },
+						{ name: 'Default', field: 'ground_default' },
+						{ name: 'Clear', field: 'clear' },
+					],
+				},
+			}),
+			field('versus_pick'),
 			field('locked', { readonly: true }),
 			field('themed'),
 			field('empty'),
@@ -1598,7 +1621,7 @@ test('a field which names colors to compare with shows the contrast of the new c
 	await expect(ratio('#000000')).toHaveText('3.50:1');
 	await expect(entry('#000000')).toHaveAttribute('data-level', 'large');
 	await expect(sign('#000000')).toHaveAttribute('data-icon', 'format_size');
-	await expect(entry('#000000')).toHaveAttribute('aria-label', '3.50:1 with Black\nEnough for large text only');
+	await expect(entry('#000000')).toHaveAttribute('aria-label', '3.50:1 with Black\nEnough for large text only. Click to fix.');
 
 	// Two squares with letters: the new colour on the other one, and the other one on the new colour.
 	const halves = entry('#FFFFFF').locator('.cp-pair > span');
@@ -1660,7 +1683,7 @@ test('a field which names colors to compare with shows the contrast of the new c
 
 	await expect(ratio('#000000')).toHaveText('21.00:1');
 	await expect(entry('#000000')).toHaveAttribute('aria-label', '21.00:1 with Black\nEnough for any text (AAA)');
-	await expect(entry('#FFFFFF')).toHaveAttribute('aria-label', '1.00:1 with White\nNot enough for text');
+	await expect(entry('#FFFFFF')).toHaveAttribute('aria-label', '1.00:1 with White\nNot enough for text. Click to fix.');
 
 	// A preset changes it as the box of the hex colour does.
 	await card(page).locator('.cp-preset[data-color="#FFC23B"]').click();
@@ -1696,17 +1719,21 @@ test('a field which names colors to compare with shows the contrast of the new c
 	await expect(ratio('#F6F8FA')).toHaveText('5.63:1');
 	await expect(entry('#F6F8FA')).toHaveAttribute('aria-label', '5.63:1 with Paper\nEnough for text (AA)');
 
-	/** Where the parts of every colour are, from left to right: the tile, the squares, the end of the ratio, the sign. */
+	/**
+	 * Where the parts of every colour are, from left to right: the tile, the squares, the end of the ratio, the sign.
+	 * The tile is measured without the room it has around its content, which is for the shade of one that is a button.
+	 */
 	const places = () =>
 		tiles.evaluateAll((list) =>
 			list.map((tile) => {
 				const at = (selector: string) => tile.querySelector(selector)!.getBoundingClientRect();
 				const round = (value: number) => Math.round(value * 10) / 10;
+				const room = parseFloat(getComputedStyle(tile).paddingLeft);
 
 				return {
-					y: round(tile.getBoundingClientRect().y),
-					x: round(tile.getBoundingClientRect().x),
-					width: round(tile.getBoundingClientRect().width),
+					y: round(tile.getBoundingClientRect().y + room),
+					x: round(tile.getBoundingClientRect().x + room),
+					width: round(tile.getBoundingClientRect().width - 2 * room),
 					pair: round(at('.cp-pair').x),
 					ratio: round(at('.cp-ratio').right),
 					box: round(at('.cp-ratio').width),
@@ -1744,6 +1771,79 @@ test('a field which names colors to compare with shows the contrast of the new c
 	expect(two.map((tile) => tile.x - two[0]!.x)).toEqual(before.slice(0, 2).map((tile) => tile.x - before[0]!.x));
 });
 
+test('a contrast which is not enough for text is a button, which picks the nearest color of the hue which is', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'versus');
+
+	const entry = (color: string) => card(page).locator(`.cp-contrast .cp-versus[data-color="${color}"]`);
+	const tag = (locator: Locator) => locator.evaluate((element) => element.tagName);
+	const places = (locator: Locator) =>
+		locator.evaluate((element) =>
+			[element.querySelector('.cp-pair')!, element.querySelector('.cp-ratio')!, element.querySelector('.v-icon')!].map((part) => {
+				const { x, y, width, height } = part.getBoundingClientRect();
+				return [x, y, width, height].map((value) => Math.round(value * 10) / 10);
+			}),
+		);
+
+	// Enough for text: a picture with a name. Not enough: a button, which says so in its second line.
+	expect(await tag(entry('#FFFFFF'))).toBe('SPAN');
+	await expect(entry('#FFFFFF')).toHaveAttribute('role', 'img');
+	expect(await tag(entry('#000000'))).toBe('BUTTON');
+	await expect(entry('#000000')).toHaveAttribute('type', 'button');
+	await expect(entry('#000000')).toHaveAttribute('aria-label', '3.50:1 with Black\nEnough for large text only. Click to fix.');
+	expect(await entry('#000000').evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
+
+	const before = await places(entry('#000000'));
+
+	// A click makes the colour as much brighter as it takes, and leaves its hue and its saturation.
+	await entry('#000000').click();
+	await expect(hex(page)).toHaveValue('3C78B4');
+	await expect(number(page, 'hue')).toHaveValue('210°');
+	await expect(number(page, 'saturation')).toHaveValue('67%');
+	await expect(number(page, 'brightness')).toHaveValue('71%');
+	await expect(entry('#000000').locator('.cp-ratio')).toHaveText('4.53:1');
+	await expect(entry('#000000')).toHaveAttribute('aria-label', '4.53:1 with Black\nEnough for text (AA)');
+	await expect(entry('#FFFFFF').locator('.cp-ratio')).toHaveText('4.62:1');
+
+	// It is a button no more, and nothing in it has moved.
+	expect(await tag(entry('#000000'))).toBe('SPAN');
+	expect(await places(entry('#000000'))).toEqual(before);
+
+	// With the keyboard: the focus stays on what the button has become, which says the new contrast.
+	await card(page).locator('.cp-old').click();
+	await expect(hex(page)).toHaveValue('336699');
+	await entry('#000000').focus();
+	await page.keyboard.press('Enter');
+	await expect(hex(page)).toHaveValue('3C78B4');
+	await expect(entry('#000000')).toBeFocused();
+	expect(await tag(entry('#000000'))).toBe('SPAN');
+
+	// A colour too pale for white is made darker, as far as it takes.
+	await hex(page).fill('FFC23B');
+	await expect(entry('#FFFFFF').locator('.cp-ratio')).toHaveText('1.61:1');
+	await entry('#FFFFFF').click();
+	await expect(hex(page)).toHaveValue('947122');
+	await expect(entry('#FFFFFF').locator('.cp-ratio')).toHaveText('4.52:1');
+	await card(page).locator('.cp-cancel').click();
+
+	// A colour which is not solid keeps its opacity, and is measured over the other one.
+	await open(page, 'versus_clear');
+	await expect(entry('#FFFFFF').locator('.cp-ratio')).toHaveText('2.52:1');
+	await entry('#FFFFFF').click();
+	await expect(hex(page)).toHaveValue('36160099');
+	await expect(number(page, 'alpha')).toHaveValue('60%');
+	await expect(entry('#FFFFFF').locator('.cp-ratio')).toHaveText('4.50:1');
+
+	// So faint that neither black nor white would be enough, there is nothing to press.
+	await number(page, 'alpha').focus();
+	await page.keyboard.type('10');
+	await expect(hex(page)).toHaveValue('3616001A');
+	for (const color of ['#FFFFFF', '#000000', '#0B1FA8']) {
+		expect(await tag(entry(color)), color).toBe('SPAN');
+		await expect(entry(color), color).toHaveAttribute('aria-label', /\nNot enough for text$/);
+	}
+});
+
 test('the colors to compare with are a list in the options form, like the presets, of five at most', async ({ page, api }) => {
 	const dialogs = page.locator('#dialog-outlet');
 	const contrast = dialogs.locator('.field[data-field="contrast"]');
@@ -1772,7 +1872,7 @@ test('the colors to compare with are a list in the options form, like the preset
 	const entries = card(page).locator('.cp-contrast .cp-versus');
 	await expect(entries).toHaveCount(1);
 	await expect(entries).toHaveAttribute('data-color', '#0B1FA8');
-	await expect(entries).toHaveAttribute('aria-label', '1.97:1 with Ink\nNot enough for text');
+	await expect(entries).toHaveAttribute('aria-label', '1.97:1 with Ink\nNot enough for text. Click to fix.');
 	await expect(entries.locator('.cp-ratio')).toHaveText('1.97:1');
 	await card(page).locator('.cp-cancel').click();
 
@@ -1788,6 +1888,104 @@ test('the colors to compare with are a list in the options form, like the preset
 	await dialogs.getByText('Interface', { exact: true }).first().click();
 	await expect(contrast.locator('.v-list-item')).toHaveCount(5);
 	await expect(contrast.locator('.actions button')).toHaveCount(0);
+});
+
+/** The colours the picker shows the contrast with, each by its name and its colour. */
+const compared = (page: Page) =>
+	card(page)
+		.locator('.cp-contrast .cp-versus')
+		.evaluateAll((entries) =>
+			entries.map((entry) => [entry.getAttribute('aria-label')!.split('\n')[0]!.split(' with ')[1], entry.getAttribute('data-color')]),
+		);
+
+test('a color to compare with can be the color of another field of the item, as the form has it', async ({ page }) => {
+	await openItem(page, COLLECTION, still);
+	await open(page, 'versus_field');
+
+	// The colour of the other field, without its opacity. A field without a colour, and the field of the picker
+	// itself, leave the entry the colour it has of its own.
+	await expect
+		.poll(() => compared(page))
+		.toEqual([
+			['Ground', '#102030'],
+			['Trim', '#D0D7DE'],
+			['Self', '#000000'],
+			['Default', '#F6F8FA'],
+			['Clear', '#BC4C00'],
+		]);
+
+	const ground = card(page).locator('.cp-versus[data-color="#102030"]');
+	await expect(ground).toHaveAttribute('aria-label', '2.75:1 with Ground\nNot enough for text. Click to fix.');
+	await expect.poll(() => background(ground.locator('.cp-pair > span').first())).toBe('rgb(16, 32, 48)');
+	await card(page).locator('.cp-cancel').click();
+
+	// What is changed in the form counts before it is saved, in whatever form of CSS it was typed.
+	await boxOf(page, 'ground').fill('#ffffff');
+	await boxOf(page, 'empty').fill('rgb(45, 164, 78)');
+	await open(page, 'versus_field');
+	await expect
+		.poll(async () => (await compared(page)).slice(0, 2))
+		.toEqual([
+			['Ground', '#FFFFFF'],
+			['Trim', '#2DA44E'],
+		]);
+	await card(page).locator('.cp-cancel').click();
+
+	// A field which is emptied has no colour: its entry is gone, since it has none of its own.
+	await fieldOf(page, 'ground').locator('.cp-clear-value').click();
+	await open(page, 'versus_field');
+	await expect.poll(async () => (await compared(page)).map(([name]) => name)).toEqual(['Trim', 'Self', 'Default', 'Clear']);
+	await card(page).locator('.cp-cancel').click();
+});
+
+test('in a new item a field which was never set is compared with by its default value', async ({ page }) => {
+	await page.goto(`/admin/content/${COLLECTION}/+`);
+	await page.locator('main .v-form .field').first().waitFor();
+	await open(page, 'versus_field');
+
+	await expect
+		.poll(() => compared(page))
+		.toEqual([
+			['Trim', '#D0D7DE'],
+			['Self', '#000000'],
+			['Default', '#F6F8FA'],
+		]);
+});
+
+test('the options form offers the fields of the collection for a color to compare with', async ({ page, api }) => {
+	const dialogs = page.locator('#dialog-outlet');
+	const contrast = dialogs.locator('.field[data-field="contrast"]');
+
+	await page.goto(`/admin/settings/data-model/${COLLECTION}/versus_pick`);
+	await dialogs.getByText('Interface', { exact: true }).first().click();
+	await expect(contrast).toContainText('each a fixed one or the color of another field');
+	await contrast.locator('.actions button').click();
+
+	// Under the name and the colour is the app's select of a field, which can be left empty.
+	const item = dialogs.locator('.v-drawer').last();
+	const pick = item.locator('.field[data-field="field"]');
+
+	await item.locator('.field[data-field="name"] input').fill('Ground');
+	await expect(pick).toContainText('Field');
+	await expect(pick).toContainText('Compares with the color this field of the item holds');
+
+	await pick.locator('.v-select').click();
+	await page.locator('#menu-outlet .v-menu-popper').last().getByText('Ground', { exact: true }).click();
+	await expect(pick.locator('.v-select input')).toHaveValue('Ground');
+	await item.locator('header button').last().click();
+
+	// The entry is called by its name alone: it has no colour to write.
+	await expect(contrast.locator('.v-list-item')).toHaveCount(1);
+	await expect(contrast.locator('.v-list-item')).toHaveText('Ground');
+
+	await dialogs.locator('.v-drawer').last().locator('header button').last().click();
+	await expect
+		.poll(async () => (await api.get(`/fields/${COLLECTION}/versus_pick`)).meta.options)
+		.toEqual({ contrast: [{ name: 'Ground', field: 'ground' }] });
+
+	await openItem(page, COLLECTION, still);
+	await open(page, 'versus_pick');
+	await expect.poll(() => compared(page)).toEqual([['Ground', '#102030']]);
 });
 
 test('the options form in Data Model offers every option, with the default colors beside the recent ones', async ({ page }) => {
@@ -2038,7 +2236,10 @@ test("a text is the project's translation, else the app's own text in the langua
 		await open(german, 'versus');
 		await expect(card(german).locator('.cp-contrast')).toHaveAttribute('aria-label', 'Kontrast');
 		await expect(card(german).locator('.cp-versus[data-color="#FFFFFF"]')).toHaveAttribute('aria-label', '5.99:1 zu White\nGenug für Text (AA)');
-		await expect(card(german).locator('.cp-versus[data-color="#000000"]')).toHaveAttribute('aria-label', '3.50:1 zu Black\nEnough for large text only');
+		await expect(card(german).locator('.cp-versus[data-color="#000000"]')).toHaveAttribute(
+			'aria-label',
+			'3.50:1 zu Black\nEnough for large text only. Click to fix.',
+		);
 
 		// The menu of the copy button.
 		await letter(german, 'hex').click({ button: 'right' });

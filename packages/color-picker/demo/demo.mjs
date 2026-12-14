@@ -72,6 +72,21 @@ export default collection('demo_color_picker', {
 				},
 				value: '#1F6FEB',
 			}),
+			color('surface', 'A background', {
+				note: 'A color which the next field compares itself with.',
+				options: {},
+				value: '#F6F8FA',
+			}),
+			color('ink', 'With the contrast to another field', {
+				note: 'How well the color reads on the background beside it, as that field has it now, saved or not. Change the background and open this one again.',
+				options: {
+					contrast: [
+						{ name: 'Background', color: '#FFFFFF', field: 'surface' },
+						{ name: 'White', color: '#FFFFFF' },
+					],
+				},
+				value: '#57606A',
+			}),
 		]),
 
 		group('slider', 'Slider', { icon: 'tune', text: 'What the slider holds when the picker opens. The letters in the picker change it at any time.' }, [

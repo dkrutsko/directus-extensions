@@ -1,6 +1,6 @@
 // The state of the picker: the colour being picked, where it sits on the plane and the slider, and what each
 // control does to it. No Vue, no DOM library and no Directus, so the unit tests run this in Node.
-import { bytes, clamp, hsvToRgb, parseHex, rgbToHsv, toHex, type Rgb, type Rgba } from './color';
+import { bytes, clamp, contrast, hsvToRgb, over, parseHex, rgbToHsv, toHex, type Rgb, type Rgba } from './color';
 
 /**
  * The component which the slider holds. The plane shows the other two of its family: with `hue` on the slider the
@@ -62,6 +62,53 @@ export function pick(color: Rgb, alpha: number, previous: Picked = BLACK): Picke
 		v,
 		a,
 	};
+}
+
+/** The contrast of a picked colour with another one as the picker shows it: one which is not solid lies over the other. */
+function contrastWith(picked: Picked, other: Rgb): number {
+	return contrast(bytes(over({ ...bytesOf(picked), a: picked.a }, other)), other);
+}
+
+/**
+ * Whether a colour of the opacity of `picked` can have a contrast of `least` with `other` at all: black has it or
+ * white has it, which are the two ends of what `legible` looks through. A solid colour always gets to 4.5, since
+ * there is no colour which neither black nor white reads on; one which lets the other colour through may not.
+ */
+export function reachable(picked: Picked, other: Rgb, least: number): boolean {
+	return contrastWith({ ...picked, v: 0 }, other) >= least || contrastWith({ ...picked, s: 0, v: 1 }, other) >= least;
+}
+
+/** How fine `legible` looks: a step is about one of the 255 a channel has. */
+const STEPS = 256;
+
+/**
+ * The nearest colour to `picked` which has a contrast of `least` with `other`, of the same hue and opacity. It is
+ * looked for in the two directions a colour of one hue can go. Darker: less brightness, down to black. Lighter:
+ * more brightness and then, at full brightness, less saturation, up to white. Each step in a direction reads
+ * better than the one before, so the first which is enough is the nearest in that direction, and of the two the
+ * one which is nearer in red, green and blue is taken. `null` where the contrast is enough already, and where
+ * neither direction gets there (`reachable`).
+ */
+export function legible(picked: Picked, other: Rgb, least: number): Picked | null {
+	if (contrastWith(picked, other) >= least) return null;
+
+	const enough = (candidate: Picked) => (contrastWith(candidate, other) >= least ? candidate : null);
+
+	let darker: Picked | null = null;
+	for (let step = 1; !darker && picked.v - step / STEPS > 0; step++) darker = enough({ ...picked, v: picked.v - step / STEPS });
+	darker ??= enough({ ...picked, v: 0 });
+
+	let lighter: Picked | null = null;
+	for (let step = 1; !lighter && picked.v + step / STEPS < 1; step++) lighter = enough({ ...picked, v: picked.v + step / STEPS });
+	for (let step = 0; !lighter && picked.s - step / STEPS > 0; step++) lighter = enough({ ...picked, s: picked.s - step / STEPS, v: 1 });
+	lighter ??= enough({ ...picked, s: 0, v: 1 });
+
+	if (!darker || !lighter) return darker ?? lighter;
+
+	const from = bytesOf(picked);
+	const far = (to: Rgb) => (to.r - from.r) ** 2 + (to.g - from.g) ** 2 + (to.b - from.b) ** 2;
+
+	return far(bytesOf(darker)) <= far(bytesOf(lighter)) ? darker : lighter;
 }
 
 /** A place on the plane (`x` to the right, `y` upwards) and on the slider (`z` upwards), each from 0 to 1. */

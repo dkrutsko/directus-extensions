@@ -26,11 +26,12 @@
 // - The colour in the box is a square with round corners of the size the stock Color interface draws its own,
 //   and as near the edge, so the two look alike in one form. It has a border only where it has no colour or one
 //   which is hard to tell from the box (`cp-faint`).
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useStores } from '@directus/extensions-sdk';
+import { computed, inject, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue';
 import { faintOn, isPlainColorText, parseRgbFunction, toCss, type Rgb, type Rgba } from './color';
 import { cssColor } from './css';
 import { useAppText, useTexts } from './i18n';
-import { readOptions, type Preset } from './options';
+import { contrastFor, readOptions, type Preset } from './options';
 import { HALO, holePath, place, type Placed } from './place';
 import { BLACK, fromHex, hexOf, picking, type Mode, type Picked } from './picker';
 import Picker from './picker.vue';
@@ -41,6 +42,8 @@ defineOptions({ inheritAttrs: false });
 const props = withDefaults(
 	defineProps<{
 		value: string | null;
+		collection?: string;
+		field?: string;
 		disabled?: boolean;
 		nonEditable?: boolean;
 		loading?: boolean;
@@ -84,11 +87,40 @@ const named = (colors: Preset[]) =>
 
 const presets = computed(() => named(settings.value.presets));
 
-/** The colours to show the contrast with, named in the same way. */
-const contrast = computed(() => named(settings.value.contrast));
-
 /** The colour of a text as the browser reads it where the field is: a stored value, or what is typed. */
 const colorOf = (value: unknown): Rgba | null => cssColor(value, root.value);
+
+// The values of the form the field is in, with what was changed in it and not yet saved: the app provides them to
+// every interface of a form (app/src/components/v-form/v-form.vue:172 in Directus 11.17.4). A field which was
+// never set is not among them: it shows its default value (form-field-interface.vue:46), which the store of the
+// fields has. `useStores()` is typed as `Record<string, any>`: only what is used is declared, as
+// app/src/stores/fields.ts:379 has it.
+interface FieldsStore {
+	getField(collection: string, field: string): { schema?: { default_value?: unknown } | null } | null;
+}
+
+const form = inject<unknown>('values', null);
+const { useFieldsStore } = useStores();
+const fields = useFieldsStore() as FieldsStore;
+
+/** What another field of the item holds in the form. */
+function held(field: string): unknown {
+	const values: unknown = unref(form);
+	const value = typeof values === 'object' && values !== null && Object.hasOwn(values, field) ? (values as Record<string, unknown>)[field] : undefined;
+	if (value !== undefined || !props.collection) return value;
+
+	try {
+		return fields.getField(props.collection, field)?.schema?.default_value;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The colours to show the contrast with, named in the same way. One which stands for another field of the item
+ * has the colour that field shows now.
+ */
+const contrast = computed(() => named(contrastFor(settings.value.contrast, props.field ?? null, (field) => colorOf(held(field)))));
 
 const current = computed(() => colorOf(props.value));
 const swatch = computed(() => (current.value ? toCss(current.value, current.value.a) : undefined));
