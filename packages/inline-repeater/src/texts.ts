@@ -90,6 +90,18 @@ export const TEXTS = {
 	dropped_no_key: { text: 'Sub-fields without a key are left out of the rows: {count}.' },
 	dropped_repeated: { text: 'A key can be used once. Only the first sub-field is kept for: {keys}.' },
 
+	// The display, in layouts: how many rows there are, in the plural forms of the language, and its two options.
+	items: { text: 'No Items | One Item | {count} Items', app: 'item_count' },
+	show: { text: 'Show' },
+	show_rows: { text: 'Row Summaries' },
+	show_count: { text: 'Number of Rows' },
+	show_note: { text: 'What a layout shows of the rows: the summary of each, or how many there are.' },
+	more: { text: '+{count} more' },
+	rows_shown: { text: 'Rows Shown' },
+	rows_shown_note: { text: 'What does not fit is summed up as "+2 more".' },
+	display_template: { text: 'Display Template', app: 'display_template' },
+	display_template_note: { text: 'The summary of a row in layouts. Empty: the template of the interface.' },
+
 	// The form of one sub-field, in the drawer of the settings.
 	key: { text: 'Key', app: 'key' },
 	key_placeholder: { text: 'Enter field name...', app: 'field_name_placeholder' },
@@ -98,8 +110,14 @@ export const TEXTS = {
 	width: { text: 'Field Width', app: 'field_width' },
 	width_half: { text: 'Half Width', app: 'half_width' },
 	width_full: { text: 'Full Width', app: 'full_width' },
+	default_value: { text: 'Default Value', app: 'default_value' },
+	default_value_note: { text: 'What a new row starts with. A number as it is, true or false, and JSON for a list or an object.' },
 	required_label: { text: 'Required', app: 'required' },
 	requires_value: { text: 'Requires value', app: 'requires_value' },
+	readonly: { text: 'Readonly', app: 'readonly' },
+	readonly_label: { text: 'Show the value without editing it' },
+	hidden: { text: 'Hidden', app: 'hidden' },
+	hidden_label: { text: 'Keep it out of the form of a row' },
 	note: { text: 'Note', app: 'note' },
 	note_placeholder: { text: 'Enter field note...', app: 'interfaces.list.field_note_placeholder' },
 	interface: { text: 'Interface', app: 'interface_label' },
@@ -162,6 +180,19 @@ export function textsFor(lookup: Lookup | null): Record<TextName, string> {
 	}
 
 	return texts;
+}
+
+/**
+ * One of the plural forms of a text, with the number in its place. The forms
+ * are divided by `|`, as the app's translations write them: for nothing, for
+ * one and for more ("No Items | One Item | {count} Items"), or for one and for
+ * more, or one form for all.
+ */
+export function plural(text: string, count: number): string {
+	const forms = text.split('|').map((form) => form.trim());
+	const form = forms.length >= 3 ? forms[Math.min(count, 2)]! : forms.length === 2 ? forms[count === 1 ? 0 : 1]! : forms[0]!;
+
+	return fill(form, { count: String(count) });
 }
 
 /** The texts in English: for the unit tests, and where there is no app. */

@@ -1,6 +1,6 @@
 {
   "name": "directus-extension-inline-repeater",
-  "description": "Inline Repeater interface for Directus: a list of rows in a JSON field, each edited in place in the item form, stored exactly as the stock Repeater stores it",
+  "description": "Inline Repeater interface and display for Directus: a list of rows in a JSON field, each edited in place in the item form, stored exactly as the stock Repeater stores it",
   "version": "1.0.0",
   "license": "MIT",
   "author": {
@@ -21,22 +21,39 @@
   "keywords": [
     "directus",
     "directus-extension",
-    "directus-extension-interface",
+    "directus-extension-bundle",
     "repeater",
     "inline",
     "list",
     "json",
-    "accordion"
+    "accordion",
+    "interface",
+    "display"
   ],
   "type": "module",
   "files": [
     "dist"
   ],
   "directus:extension": {
-    "type": "interface",
-    "path": "dist/index.js",
-    "source": "src/index.ts",
-    "host": "^11.15.0"
+    "type": "bundle",
+    "path": {
+      "app": "dist/app.js",
+      "api": "dist/api.js"
+    },
+    "entries": [
+      {
+        "type": "interface",
+        "name": "inline-repeater",
+        "source": "src/interface.ts"
+      },
+      {
+        "type": "display",
+        "name": "inline-repeater-rows",
+        "source": "src/display.ts"
+      }
+    ],
+    "host": "^11.15.0",
+    "partial": false
   },
   "scripts": {
     "build": "directus-extension build",

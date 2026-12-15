@@ -1,6 +1,6 @@
 # directus-extension-inline-repeater
 
-A Directus 11 interface extension, published on npm as `directus-extension-inline-repeater`. It adds the **Inline Repeater** interface (`inline-repeater`) for `json` fields: the stock Repeater with its rows edited in place. A row opens like an accordion and shows the stock form of its sub-fields, any number of rows at once. It stores exactly what the stock Repeater (`list`) stores and reads the same option keys, so a field changes between the two in either direction and loses nothing; everything else serves that, and the rule that nothing the user is working on ever jumps, closes or loses the focus by itself.
+A Directus 11 bundle extension, published on npm as `directus-extension-inline-repeater`. It adds the **Inline Repeater** interface (`inline-repeater`) and the **Inline Repeater** display (`inline-repeater`) for `json` fields. The display shows the rows in layouts, on one line. The interface is the stock Repeater with its rows edited in place. A row opens like an accordion and shows the stock form of its sub-fields, any number of rows at once. It stores exactly what the stock Repeater (`list`) stores and reads the same option keys, so a field changes between the two in either direction and loses nothing; everything else serves that, and the rule that nothing the user is working on ever jumps, closes or loses the focus by itself.
 
 The rules which hold for every extension of this repository (independence, bundle hygiene, code style, releasing, the sandbox) are in the root `AGENTS.md`. This file only holds what is specific to this package; `CLAUDE.md` imports it.
 
@@ -12,7 +12,7 @@ Run these in this folder, after `npm install` in the repository root:
 npm run dev        # watch build, unminified
 npm run check      # vue-tsc, plus tsc over the tests (tsconfig.test.json)
 npm test           # vitest
-npm run build      # dist/index.js
+npm run build      # dist/app.js, and dist/api.js, which is empty
 npm run validate   # directus-extension validate
 ```
 
@@ -22,7 +22,9 @@ npm run validate   # directus-extension validate
 
 | Path | What |
 |---|---|
-| `src/index.ts` | `defineInterface`. The id `inline-repeater` is stored in users' schemas: never rename it. |
+| `src/interface.ts`, `src/display.ts` | The two entries of the bundle: `defineInterface`, and `defineDisplay` with its text `handler`. Both have the id `inline-repeater`, which is stored in users' schemas: never rename it. |
+| `src/display.vue` | The display: one line of text, or the app's sign for no value. |
+| `src/shown.ts` | Framework-free: what the display shows of a value (`shownOf`, `shownText`), by its own options and those of the field's interface. |
 | `src/interface.vue` | The list: it owns the keys of the rows, what is open, the order on screen, every change, the drag, the focus and what is reported to the item form. |
 | `src/row.vue` | One row: the header (handle, toggle, mark, menu, remove) and the form. It owns nothing and reports every action to the list. |
 | `src/options.vue` | The settings in Data Model: one stock form, described by `settings.ts`. |
@@ -31,13 +33,13 @@ npm run validate   # directus-extension validate
 | `src/sort.ts` | Framework-free: the stable sort by one sub-field (`sortRows`, `compareValues`, `textOrder`). |
 | `src/drag.ts` | Framework-free: the arithmetic of a drag (`landing`, `shifts`, `slot`, `scrollSpeed`). |
 | `src/required.ts` | Framework-free: what is missing in a row (`isMissing`, `missingIn`), the errors for the item form (`rowErrors`, `foldErrors`). |
-| `src/settings.ts` | Framework-free: the fields of the settings form and of the sub-field editor, and the way between what the form edits and what is stored (`toSettings`, `fromSettings`). |
+| `src/settings.ts` | Framework-free: the fields of the settings form, of the sub-field editor and of the display's options (`settingsForm`, `subFieldForm`, `displayForm`), the way between what the form edits and what is stored (`toSettings`, `fromSettings`), and a default value as text and back (`defaultText`, `defaultValue`). |
 | `src/nested-validation.ts` | The one place which touches the app's nested-validation context. |
 | `src/texts.ts` | Framework-free: every text of the interface in English under the name a project translates it by, and the three places a text is looked up in (`textsFor`, `fill`). |
 | `src/i18n.ts` | `useTexts`, the texts in the language of the user, and `useAppText` for the names of the field types; both read the app's `$t` without importing `vue-i18n`. |
 | `src/preview.ts` | The SVG shown in the interface picker of Data Model. Our own drawing, in `--theme--primary`. |
 | `tests/` | Vitest unit tests, one file for each framework-free file. |
-| `sandbox/` | Browser tests which run against the sandbox Directus of the repository. |
+| `sandbox/` | Browser tests which run against the sandbox Directus of the repository: `inline-repeater.spec.ts` for the interface and its settings, `inline-repeater-display.spec.ts` for the display, `demo.spec.ts` for the demo. |
 | `demo/` | The definition of the demo in the sandbox. |
 | `docs/images/` | The screenshots of the README, taken in the sandbox from the demo. |
 
@@ -60,12 +62,14 @@ npm run validate   # directus-extension validate
 - **The count** (`.ir-count`) stands in the line under the list of a field which has a limit and can be changed: "2 of 3", in `--theme--danger` at the limit and above it. A read-only field has none.
 - **Texts.** Every text has a name in `texts.ts` and is read through `useTexts`: the project's translation under `inline-repeater.<name>`, else the app's own text where `app` names one which says the same, else English. The lookup is one computed value for the whole app. The list hands its `text` function to the rows, and `words.row` calls it, so the framework-free files stay as they are and name a row in the user's language. The settings form takes `text` and, for the names of the field types only, the app's `t`.
 - **Sub-fields which are left out** (`droppedFields`: no key, or a key an earlier one has) are named by a `presentation-notice` above the list of sub-fields in the settings (`droppedText`, the field `dropped`). It stores nothing: `fromSettings` skips its key.
+- **The display** takes the sub-fields and the template from `interfaceOptions`, which the app hands every display, so it has nothing to configure and serves a field of the stock Repeater as well. Its own options are `show` (`rows` or `count`), `limit` (how many summaries are shown, 3 unless set, before the rest is summed up as "+2 more", as the display of the Builder (JSON) does it; only the rows which are shown get a summary) and `format`, a template of its own under the key of the stock Formatted JSON value display (`app/src/displays/formatted-json-value/index.ts:18-30`): the options of a display stay with the field when the display changes, so the two share the template. `shownOf` decides what there is to show: nothing, the summaries, the number of rows (also where there is no template to make a summary with), or the text of a value which is not a list. The summaries are `summaryText`, the plain text the names of a row's buttons are made of, not the stock template renderer of the header: a table draws many cells. The count is the app's `item_count` with the app's own plural forms (`useCount`), which a project overrides under `inline-repeater.items`. The `handler` gives the same line where the app wants text; it runs outside of any component, so its two words are English. The element is an inline flex box whose line of summaries ends in an ellipsis while "+2 more" after it is never cut off, so it stays on its line inside a template and inside a narrow column.
+- **A sub-field's default value, read-only and hidden** are inputs of the sub-field editor. `readonly` and `hidden` are keys of the flat row, which is the `meta`. The default value is not: `toEditorRow` shows `schema.default_value` as text under `default_value`, and `fromEditorRow` takes that key out of the `meta` again and stores what the text stands for by the type of the sub-field (`defaultValue`), or the value which was stored while its text is unchanged, so a hand-written default of another shape survives an edit of something else.
 - **States.** `disabled` and `nonEditable` both take away the handle, the menu, remove and add, and nothing is emitted (`write` returns first). Rows still open, with a disabled form. Only `disabled` without `nonEditable` dims the rows, as the stock Repeater does (`app/src/interfaces/list/list.vue:241-245, 339-341`). In 11.17.4 `nonEditable` comes from the comparison views only; a read-only field, a form which is loading, a batch edit which is not activated and a user who may not update all arrive with `disabled` alone.
 - **The settings** are a `v-form` whose field `fields` uses the stock `list` interface with our own definitions of the sub-field form (`subFieldForm`). The stock Repeater edits flat rows, which are the `meta` of a definition; `fromSettings` wraps them as `{ field, name, type, meta }`. Keys of a definition which the editor has no input for (`schema`, a hand-written `name`) travel through the editor under `$definition`, which the stock form keeps because it starts with `$`, and are taken out before anything is stored.
 
 ## Invariants: do not break
 
-1. **Stored values and option keys are public API.** The field holds a JSON array of objects, or `null`, never `[]`. The id `inline-repeater` and the option keys `fields`, `template`, `addLabel`, `sort`, `limit`, `placeholder`, `confirmRemove`, `expand` and `start` keep their names and meanings, and so do the values of `expand` (`all`, `many`, `one`) and of `start` (`closed`, `first`, `all`). All but `confirmRemove`, `expand` and `start` are the keys of the stock Repeater (`app/src/interfaces/list/list.vue:23-41`), and `fields` is stored in its shape; keep them in step, so that a field moves between the two interfaces.
+1. **Stored values and option keys are public API.** The field holds a JSON array of objects, or `null`, never `[]`. The id `inline-repeater` and the option keys `fields`, `template`, `addLabel`, `sort`, `limit`, `placeholder`, `confirmRemove`, `expand` and `start` of the interface and `show`, `limit` and `format` of the display keep their names and meanings, and so do the values of `expand` (`all`, `many`, `one`), of `start` (`closed`, `first`, `all`) and of `show` (`rows`, `count`). The ids `inline-repeater` (interface) and `inline-repeater` (display) are stored too. All but `confirmRemove`, `expand` and `start` are the keys of the stock Repeater (`app/src/interfaces/list/list.vue:23-41`), and `fields` is stored in its shape; keep them in step, so that a field moves between the two interfaces.
    The names of the texts in `texts.ts` and the places for values in them (`{row}`, `{count}`) are public API as well: they are the keys of the translations of every project which translates the interface. `tests/texts.test.ts` lists them and checks the table of the README against them.
 2. **Never emit unless the user changed something.** Not on load, not when a row is opened, not while `disabled` or `nonEditable`. `mergeEdit` returns the same row when an interface reports the value it already has, and `update` then writes nothing.
 3. **Keys a row has are kept.** No operation rebuilds a row from the definitions.
@@ -77,8 +81,8 @@ npm run validate   # directus-extension validate
 9. **Bundle hygiene.**
    - The root `AGENTS.md` has the rules. One dependency is bundled: `@directus/format-title` (MIT, about 2 KB minified), pinned to the version the app of 11.17.4 ships, so a label is exactly what the stock Repeater shows for the same key. `vue-i18n` is not imported: `src/i18n.ts` reads `$t` from the app. There is no drag, accordion or utility library, and none should be added.
    - The build ships a style block as it is written, comments included. The notes on the styles of `interface.vue` and `row.vue` therefore stand in a comment above the style block, and a template has no comments: that is 2 KB of the bundle.
-   - `dist/index.js` is about 46 KB (15 KB gzipped), 4 KB of which are the texts. Report size changes.
-10. **It is an app-only extension,** so the Marketplace can install it under the default `MARKETPLACE_TRUST`. Don't add API entries casually.
+   - `dist/app.js` is about 50 KB (17 KB gzipped), 5 KB of which are the texts, and `dist/api.js` 72 bytes. Report size changes.
+10. **It is an app-only bundle,** so the Marketplace can install it under the default `MARKETPLACE_TRUST`. Don't add API entries casually.
 11. **Directus look.** Only `--theme--*` tokens for colours, and the form-input tokens for the box of a row. The few app variables which are not theme tokens (`--fast`, `--medium`, `--transition`, `--focus-ring-offset-invert`) are used with a fallback. Styles are scoped; class names other than the root's start with `ir-`. A selector for a part of a row goes through `> .ir-header`, because a row can contain rows.
 
 ## Code style
@@ -90,7 +94,7 @@ The root `AGENTS.md` has the style of the repository. In this package also:
 
 ## Demo
 
-`demo/demo.mjs` describes the demo in the sandbox (see `sandbox/README.md`, "Demos"): the singleton `demo_inline_repeater`, with the recipes of the README first, then the options, required sub-fields, a repeater inside a repeater and the states. A new or changed option gets a field there. `sandbox/demo.spec.ts` builds it and checks that every field draws its rows or its notice.
+`demo/demo.mjs` describes the demo in the sandbox (see `sandbox/README.md`, "Demos"): the singleton `demo_inline_repeater`, with the recipes of the README first, then the options, required sub-fields, a repeater inside a repeater and the states. A new or changed option gets a field there. `sandbox/demo.spec.ts` builds it and checks that every field draws its rows or its notice. The demo is a singleton, which has no layout, so the display is not in it: `sandbox/inline-repeater-display.spec.ts` makes a collection for it.
 
 ## Testing in a browser
 
@@ -123,7 +127,14 @@ The root `AGENTS.md` has the style of the repository. In this package also:
 - the same in a sorted field: the row which closes goes to its sorted place at once, and the opened one keeps its place on screen and in the window;
 - fifty rows open within a second, 390 pixels without sideways scrolling, a mirrored page;
 - the same field under the stock Repeater before and after this interface wrote to it;
-- the settings form shows every option in its order with a note under each, the short ones two to a line and the sub-fields last and full width, offers no "All Open" with "Single", opens a sub-field in the stock Repeater's drawer with the type named in words, and stores the stock shape.
+- a new row starts with the default values of its sub-fields, a read-only sub-field is disabled and a hidden one is not in the form; the drawer of a sub-field shows and stores a default by its type, read-only and hidden, the default in `schema` and never in `meta`;
+- the settings form shows every option in its order with a note under each, the short ones two to a line, then the limit and the sub-fields each full width, offers no "All Open" with "Single", opens a sub-field in the stock Repeater's drawer with the type named in words, and stores the stock shape.
+
+`sandbox/inline-repeater-display.spec.ts` creates the collection `sandbox_inline_repeater_shown`, a table preset and a calendar bookmark for it, and checks:
+
+- the table shows the summaries by the interface's template, the number of rows, the display's own template, a field of the stock Repeater, the count where an interface has no sub-fields, a row named by its place, the text of a value which is not a list, no more summaries than `limit` says (three without it) and then "+1 more" in the colour of a note, and the app's sign for `null` and for an empty list; a cell is one line high, and a line which does not fit ends in an ellipsis inside its cell;
+- the titles of the calendar layout are the same lines as text (the `handler`);
+- the options form of the display offers what to show and a template, with the interface's template as the placeholder, hides the template while the rows are counted, stores them, and the table draws by them; the template is the stock Formatted JSON value display's when the field goes to that display, and ours again when it comes back.
 
 Checked by hand in the sandbox for 1.0.0, in the light and the dark theme, with Playwright scripts which are not part of the repository:
 
@@ -158,6 +169,8 @@ Things which are easy to trip over:
 - An interface other than this one which reports nested errors from inside a row is only heard while its row is open.
 - A repeater inside the drawer of the stock Repeater, or inside a group, reports to the item under its own key, without the way to it.
 - With one row open at a time, the opened row is only held in place while the area around it can still be scrolled: at the top of the page, or in a form shorter than the window, it moves up as the row above it closes. A new row is pinned where it first appears, so in a sorted field it can shift once, in the instant the closed row changes places.
+- The display shows the values as they are stored, not through the displays of the sub-fields, and has no popover with the rows. In a display template of a related item it was not tried.
+- A default value is text in the settings, read by the type of the sub-field. It is not checked against the sub-field's interface (the choices of a dropdown), and a text which does not read as its type asks is stored as text.
 - A drag which starts while a row is still opening measures that row too small; the gap is then drawn a few pixels short until the drop.
 - The package ships no translations: a text which the app has no text for is English until the project translates it (README, "Translations"). The name and the description of the interface in the picker cannot be translated.
 - A sub-field definition without a key, or with a key which was already used, is left out of the rows. The settings say so; the field in the item form does not.

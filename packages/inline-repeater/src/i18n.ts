@@ -1,5 +1,5 @@
 import { computed, effectScope, getCurrentInstance, type ComputedRef } from 'vue';
-import { fill, textsFor, type Lookup, type TextName, type TextOf } from './texts';
+import { fill, plural, PREFIX, TEXTS, textsFor, type Lookup, type TextName, type TextOf } from './texts';
 
 export type Translate = (key: string, fallback: string) => string;
 
@@ -68,5 +68,28 @@ export function useTexts(): TextOf {
 	return (name, values) => {
 		const text = textsOf(lookup)[name];
 		return values ? fill(text, values) : text;
+	};
+}
+
+/**
+ * How many rows there are, in words: "3 Items". The app picks the plural form
+ * of the user's language itself when it is handed the number, which the
+ * lookup of the other texts cannot do: the project's translation of `items`
+ * first, then the app's own `item_count`, then English.
+ */
+export function useCount(): (count: number) => string {
+	const lookup = appLookup() as ((key: string, count: number) => unknown) | null;
+
+	return (count) => {
+		for (const key of lookup ? [PREFIX + 'items', TEXTS.items.app] : []) {
+			try {
+				const text = lookup!(key, count);
+				if (typeof text === 'string' && text.trim() !== '' && text !== key) return text;
+			} catch {
+				// A translation which the app cannot read is none.
+			}
+		}
+
+		return plural(TEXTS.items.text, count);
 	};
 }

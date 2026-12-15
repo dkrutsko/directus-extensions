@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { english, fill, PREFIX, TEXT_NAMES, TEXTS, textsFor, type Lookup } from '../src/texts';
+import { english, fill, plural, PREFIX, TEXT_NAMES, TEXTS, textsFor, type Lookup } from '../src/texts';
 
 /** A stand-in for the app's `$t`: what it has under a key, with the values in their places, else the key itself. */
 function app(messages: Record<string, string>): Lookup {
@@ -24,6 +24,27 @@ describe('fill', () => {
 		expect(fill('{row} of {count}', { row: '{count}', count: '3' })).toBe('{count} of 3');
 		expect(fill('{row}', { row: '$& $1' })).toBe('$& $1');
 		expect(fill('{constructor} {toString}', {})).toBe('{constructor} {toString}');
+	});
+});
+
+describe('plural', () => {
+	test('picks the form for nothing, for one and for more, and puts the number in', () => {
+		const forms = 'No Items | One Item | {count} Items';
+
+		expect(plural(forms, 0)).toBe('No Items');
+		expect(plural(forms, 1)).toBe('One Item');
+		expect(plural(forms, 2)).toBe('2 Items');
+		expect(plural(forms, 40)).toBe('40 Items');
+	});
+
+	test('reads two forms as one and more, and a single form as all', () => {
+		expect(plural('{count} row | {count} rows', 1)).toBe('1 row');
+		expect(plural('{count} row | {count} rows', 0)).toBe('0 rows');
+		expect(plural('{count} rows', 1)).toBe('1 rows');
+	});
+
+	test('is what the display says in English', () => {
+		expect(plural(TEXTS.items.text, 3)).toBe('3 Items');
 	});
 });
 
@@ -106,8 +127,12 @@ describe('the names of the texts', () => {
 				'confirm_remove_label',
 				'confirm_remove_note',
 				'count',
+				'default_value',
+				'default_value_note',
 				'display',
 				'display_options',
+				'display_template',
+				'display_template_note',
 				'dropped_no_key',
 				'dropped_repeated',
 				'duplicate',
@@ -120,9 +145,12 @@ describe('the names of the texts', () => {
 				'expand_one',
 				'fields',
 				'fields_note',
+				'hidden',
+				'hidden_label',
 				'incompatible',
 				'interface',
 				'interface_options',
+				'items',
 				'key',
 				'key_note',
 				'key_placeholder',
@@ -130,12 +158,15 @@ describe('the names of the texts', () => {
 				'limit_none',
 				'limit_note',
 				'missing',
+				'more',
 				'move_down',
 				'move_up',
 				'moved',
 				'no_fields',
 				'note',
 				'note_placeholder',
+				'readonly',
+				'readonly_label',
 				'remove',
 				'remove_question',
 				'remove_row',
@@ -146,6 +177,12 @@ describe('the names of the texts', () => {
 				'required_label',
 				'requires_value',
 				'row',
+				'rows_shown',
+				'rows_shown_note',
+				'show',
+				'show_count',
+				'show_note',
+				'show_rows',
 				'sort',
 				'sort_manual',
 				'sort_note',
@@ -177,7 +214,8 @@ describe('the names of the texts', () => {
 
 		for (const name of TEXT_NAMES) {
 			const { text, app } = TEXTS[name] as { text: string; app?: string };
-			expect(readme, name).toContain(`| \`${PREFIX}${name}\` | ${text} | ${app ? `\`${app}\`` : ''} |`);
+			// A bar inside a text would end the cell of the table.
+			expect(readme, name).toContain(`| \`${PREFIX}${name}\` | ${text.replaceAll('|', '\\|')} | ${app ? `\`${app}\`` : ''} |`);
 		}
 
 		expect(readme.match(/^\| `inline-repeater\./gm)).toHaveLength(TEXT_NAMES.length);

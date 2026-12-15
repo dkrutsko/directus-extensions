@@ -20,7 +20,8 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 - **Keyboard and screen readers.** Every control is a real button with a name which includes the row, the open state is announced, the app's focus ring shows everywhere, and a move by keyboard says the new position.
 - **The same data and options as the stock Repeater.** A JSON array of objects, or `null`; `fields`, `template`, `addLabel`, `sort`, `limit` and `placeholder` with the stock meaning.
 - **Looks like Directus** in light, dark and custom themes, follows right-to-left languages, and does not animate for people who ask for less motion.
-- **Self-contained.** One app extension of about 46 KB which imports only `vue` and `@directus/extensions-sdk`.
+- **A display for layouts.** In tables and other layouts a field shows the summaries of its first rows on one line and how many more there are, or the number of rows alone, from the same template as the form.
+- **Self-contained.** One app bundle of about 50 KB, with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
 
 ![The same form in the dark theme](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/form-dark.png)
 
@@ -35,7 +36,7 @@ Choose one:
 ## Usage
 
 1. Restart Directus if you installed via npm or a local folder, and reload the Data Studio, which fetches extensions once when it starts.
-2. Settings, Extensions: confirm **directus-extension-inline-repeater** is enabled.
+2. Settings, Extensions: confirm **directus-extension-inline-repeater** is enabled. It is a bundle of two entries, the interface and the display.
 3. Settings, Data Model, open a collection and create a field. Choose **Inline Repeater**, in the "Selection" group. The field is stored as JSON. To use it for a field which already has the stock Repeater, open the field and set **Interface** to **Inline Repeater**: its sub-fields, template, sort and add label carry over.
 4. Define the sub-fields under **Edit Fields**, and set the options below.
 
@@ -113,6 +114,16 @@ To translate the others, or to word any of them differently, add translation str
 | `inline-repeater.fields_note` | The sub-fields of a row. Interfaces which need a relation are not offered. |  |
 | `inline-repeater.dropped_no_key` | Sub-fields without a key are left out of the rows: {count}. |  |
 | `inline-repeater.dropped_repeated` | A key can be used once. Only the first sub-field is kept for: {keys}. |  |
+| `inline-repeater.items` | No Items \| One Item \| {count} Items | `item_count` |
+| `inline-repeater.show` | Show |  |
+| `inline-repeater.show_rows` | Row Summaries |  |
+| `inline-repeater.show_count` | Number of Rows |  |
+| `inline-repeater.show_note` | What a layout shows of the rows: the summary of each, or how many there are. |  |
+| `inline-repeater.more` | +{count} more |  |
+| `inline-repeater.rows_shown` | Rows Shown |  |
+| `inline-repeater.rows_shown_note` | What does not fit is summed up as "+2 more". |  |
+| `inline-repeater.display_template` | Display Template | `display_template` |
+| `inline-repeater.display_template_note` | The summary of a row in layouts. Empty: the template of the interface. |  |
 | `inline-repeater.key` | Key | `key` |
 | `inline-repeater.key_placeholder` | Enter field name... | `field_name_placeholder` |
 | `inline-repeater.key_note` | What a row stores the value under. |  |
@@ -120,8 +131,14 @@ To translate the others, or to word any of them differently, add translation str
 | `inline-repeater.width` | Field Width | `field_width` |
 | `inline-repeater.width_half` | Half Width | `half_width` |
 | `inline-repeater.width_full` | Full Width | `full_width` |
+| `inline-repeater.default_value` | Default Value | `default_value` |
+| `inline-repeater.default_value_note` | What a new row starts with. A number as it is, true or false, and JSON for a list or an object. |  |
 | `inline-repeater.required_label` | Required | `required` |
 | `inline-repeater.requires_value` | Requires value | `requires_value` |
+| `inline-repeater.readonly` | Readonly | `readonly` |
+| `inline-repeater.readonly_label` | Show the value without editing it |  |
+| `inline-repeater.hidden` | Hidden | `hidden` |
+| `inline-repeater.hidden_label` | Keep it out of the form of a row |  |
 | `inline-repeater.note` | Note | `note` |
 | `inline-repeater.note_placeholder` | Enter field note... | `interfaces.list.field_note_placeholder` |
 | `inline-repeater.interface` | Interface | `interface_label` |
@@ -131,12 +148,28 @@ To translate the others, or to word any of them differently, add translation str
 
 ### Sub-fields
 
-A sub-field is edited as in the settings of the stock Repeater: its key, type, width, whether it is required, a note, and an interface and a display with their options. Every interface which stores its value in the field itself can be used, those of other extensions included, and this interface as well: a row can hold a repeater of its own.
+A sub-field is edited as in the settings of the stock Repeater, in a drawer: its key, type, width, a default value, whether it is required, read-only or hidden, a note, and an interface and a display with their options. Every interface which stores its value in the field itself can be used, those of other extensions included, and this interface as well: a row can hold a repeater of its own.
 
 - The label of a sub-field is its key in title case: `first_name` reads "First Name" and `url` reads "URL".
 - The value of a sub-field is whatever its interface writes: text, a number, a boolean, a list or an object.
-- These can only be written by hand, in the raw value of the options: a default value (`schema.default_value` of a definition), which a new row starts with, `meta.hidden`, `meta.readonly` and `meta.conditions`, which are checked against the values of the row. The settings form keeps them when it is used afterwards.
+- **Default Value** is what a new row starts with. It is typed as text and read by the type of the sub-field: a number for the number types, `true` or `false` for a boolean, JSON for the types which hold a list or an object, and the text itself for the others. It is stored as `schema.default_value` of the sub-field.
+- **Readonly** shows the value in the form of a row without letting it be edited, and **Hidden** keeps the sub-field out of that form while its value stays in the row. They are stored as `meta.readonly` and `meta.hidden`.
+- Conditions can only be written by hand, in the raw value of the options: `meta.conditions` of a sub-field, which are checked against the values of the row. The settings form keeps them when it is used afterwards.
 - Every sub-field needs a key of its own. One without a key, or with a key which an earlier sub-field has, is left out of the rows, and the settings say so above the list.
+
+### In layouts
+
+To show the rows in the table, the cards and the other layouts, open the field in Settings, Data Model and choose **Inline Repeater** under **Display**. It needs no options: it reads the sub-fields and the template of the field's interface, so it also serves a field of the stock Repeater.
+
+| Option | Key | Default | Description |
+|---|---|---|---|
+| Show | `show` | `rows` | "Row Summaries" (`rows`): the summaries of the first rows on one line, one after the other, then how many more rows there are. Where the column ends they are cut off with an ellipsis, and the number of the rest stays. "Number of Rows" (`count`): how many rows there are, in the app's words ("3 Items"). |
+| Rows Shown | `limit` | 3 | How many summaries are shown. The rows after them are summed up as "+2 more". |
+| Display Template | `format` | the template of the interface | The summary of a row in layouts, where it should differ from the one in the form. It is the key the stock Formatted JSON value display stores its template under, so a field which changes from that display to this one keeps its template, and the other way round. |
+
+- A field without rows shows the app's sign for no value.
+- A row whose summary is empty is named by its place ("Row 2"). Where there is no template at all, because the field has no sub-fields, the rows are counted.
+- The values are shown as they are stored. The displays of the sub-fields, which the header of a row in the form draws, are not used here.
 
 ### Recipes
 
@@ -205,7 +238,8 @@ Refusing to save an item whose rows lack a required value relies on a part of th
 - All rows are in the page at once. There is no paging, which is fine for hundreds of closed rows and slow for hundreds of open ones.
 - The package ships no translations. The name and the description of the interface in the list of interfaces are English in every language; its other texts are the app's where the app has the same text, and English until the project translates them: see "Translations".
 - With **Starting Rows** set to open rows, a sub-field whose interface reports a value of its own as soon as it is drawn marks the item as edited when the item opens, where it otherwise would when its row is opened.
-- The interface is a form field only. In layouts the value is shown by the display of the field.
+- The display shows plain values, not the displays of the sub-fields, and has no list of the rows to open. Where the app asks it for text instead of drawing it, as the calendar layout does for its titles, "Row 2" and "3 Items" are English.
+- A default value is typed as text. The settings do not check it against the interface of the sub-field, such as the choices of a dropdown.
 
 ## Development
 
@@ -221,8 +255,8 @@ npm run validate
 
 The code is laid out as follows:
 
-- `src/index.ts` declares the interface, `src/interface.vue` is the list, `src/row.vue` one row with its form, `src/options.vue` the settings form, and `src/preview.ts` the drawing in the interface picker.
-- Everything which needs no browser is in files of its own, which use no Vue, DOM or Directus APIs, so the tests run them in Node: `src/rows.ts` (the value and every change to it), `src/fields.ts` (the sub-fields and the options), `src/sort.ts`, `src/drag.ts` (where a dragged row lands), `src/required.ts` (required sub-fields and what is reported) and `src/settings.ts` (the settings form and what it stores).
+- `src/interface.ts` and `src/display.ts` declare the two entries of the bundle, `src/display.vue` is the display, `src/interface.vue` is the list, `src/row.vue` one row with its form, `src/options.vue` the settings form, and `src/preview.ts` the drawing in the interface picker.
+- Everything which needs no browser is in files of its own, which use no Vue, DOM or Directus APIs, so the tests run them in Node: `src/rows.ts` (the value and every change to it), `src/fields.ts` (the sub-fields and the options), `src/sort.ts`, `src/drag.ts` (where a dragged row lands), `src/required.ts` (required sub-fields and what is reported), `src/settings.ts` (the settings forms and what they store), `src/shown.ts` (what the display shows) and `src/texts.ts` (every text and how it is translated).
 - `tests` holds the unit tests of those files, and `sandbox` the browser tests which run in a real Directus.
 
 ## License

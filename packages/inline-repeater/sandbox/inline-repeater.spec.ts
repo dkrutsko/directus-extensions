@@ -96,6 +96,7 @@ const VALUES = {
 	opened: [{ name: 'One' }, { name: 'Two' }, { name: 'Three' }],
 	wide: ['not a row', { name: 'One' }, { name: 'Two' }],
 	solo: [{ name: 'One' }, { name: 'Two' }],
+	fresh: [{ name: 'Stored', status: 'closed', code: 'B2', secret: 'kept' }],
 };
 
 // The item the tests change, one which stays as it was seeded, and the two with a value which is not a list.
@@ -162,6 +163,17 @@ async function seed(api: Api) {
 			repeater('opened', { fields: [text('name')], start: 'first' }),
 			repeater('wide', { fields: [text('name')], start: 'all' }),
 			repeater('solo', { fields: [text('name')], expand: 'one', start: 'all' }),
+			// Sub-fields with a default value, one of them read-only, and one which is hidden.
+			repeater('fresh', {
+				fields: [
+					text('name'),
+					{ ...text('status', { width: 'half' }), schema: { default_value: 'open' } },
+					{ ...text('code', { width: 'half', readonly: true }), schema: { default_value: 'A1' } },
+					text('secret', { hidden: true }),
+				],
+				template: '{{name}}',
+				confirmRemove: false,
+			}),
 		],
 	});
 
@@ -1629,6 +1641,99 @@ test('the settings say which sub-fields are left out of the rows: one without a 
 	await expect(drawer.locator('.inline-repeater-options > .field[data-field="dropped"]')).toHaveCount(0);
 });
 
+test('a new row starts with the default values of its sub-fields; a read-only sub-field cannot be edited and a hidden one is not in the form', async ({ page, api }) => {
+	await openItem(page, COLLECTION, id);
+
+	const fresh = fieldOf(page, 'fresh');
+	const first = rowsOf(fresh).first();
+
+	// The stored row: its own values, the read-only one disabled, and no input for the hidden one.
+	await toggleOf(first).click();
+	await expect(inputOf(first, 'status')).toHaveValue('closed');
+	await expect(inputOf(first, 'code')).toHaveValue('B2');
+	await expect(inputOf(first, 'code')).toBeDisabled();
+	await expect(inputOf(first, 'status')).toBeEnabled();
+	await expect(panelOf(first).locator('.field[data-field="secret"]')).toHaveCount(0);
+
+	// A new row has the defaults, in its form and in what is stored.
+	await addOf(fresh).click();
+	const added = rowsOf(fresh).last();
+	await expect(inputOf(added, 'name')).toBeFocused();
+	await expect(inputOf(added, 'status')).toHaveValue('open');
+	await expect(inputOf(added, 'code')).toHaveValue('A1');
+	await expect(inputOf(added, 'code')).toBeDisabled();
+	await inputOf(added, 'name').fill('New');
+
+	await save(page);
+	expect((await stored(api)).fresh).toEqual([
+		{ name: 'Stored', status: 'closed', code: 'B2', secret: 'kept' },
+		{ name: 'New', status: 'open', code: 'A1' },
+	]);
+});
+
+test('the settings of a sub-field take a default value, read by its type, and whether it is read-only or hidden', async ({ page, api }) => {
+	const before = (await api.get(`/fields/${COLLECTION}/fresh`)).meta.options;
+
+	try {
+		await page.goto(`/admin/settings/data-model/${COLLECTION}/fresh`);
+		const drawer = page.locator('#dialog-outlet .v-drawer').first();
+		await drawer.getByText('Interface', { exact: true }).first().click();
+
+		const rows = drawer.locator('.inline-repeater-options > .field[data-field="fields"] .repeater .v-list-item');
+		await expect(rows).toHaveCount(4);
+
+		const form = () => page.locator('#dialog-outlet .v-drawer').last().locator('.v-form').first();
+		const field = (key: string) => form().locator(`.field[data-field="${key}"]`);
+		const done = async () => {
+			await page.locator('#dialog-outlet .v-drawer').last().locator('.header-bar button:has([data-icon="check"])').first().click();
+			await expect(page.locator('#dialog-outlet .v-drawer')).toHaveCount(1);
+		};
+
+		// What is stored is shown: the default as text, and the two switches.
+		await rows.nth(2).click();
+		await expect(field('field').locator('input')).toHaveValue('code');
+		await expect(field('default_value').locator('input')).toHaveValue('A1');
+		await expect(field('readonly').locator('.v-checkbox')).toHaveClass(/checked/);
+		await expect(field('hidden').locator('.v-checkbox')).not.toHaveClass(/checked/);
+		await expect(field('default_value').locator('.type-note')).not.toBeEmpty();
+
+		// Key and type, width and default, then the three switches: two to a line.
+		const top = async (key: string) => (await field(key).boundingBox())!.y;
+		expect(await top('width')).toBe(await top('default_value'));
+		expect(await top('required')).toBe(await top('readonly'));
+		expect(await top('hidden')).toBeGreaterThan(await top('readonly'));
+
+		// No longer read-only, and without a default.
+		await field('readonly').locator('.v-checkbox').click();
+		await field('default_value').locator('input').fill('');
+		await done();
+
+		// The first sub-field becomes a number with a default, which is stored as a number, and is hidden.
+		await rows.nth(0).click();
+		await expect(field('field').locator('input')).toHaveValue('name');
+		await field('type').locator('.v-select').click();
+		await menu(page).getByText('Integer', { exact: true }).click();
+		await field('default_value').locator('input').fill('7');
+		await field('hidden').locator('.v-checkbox').click();
+		await done();
+
+		await drawer.locator('.header-bar button:has([data-icon="check"])').first().click();
+		await expect(page.locator('#dialog-outlet .v-drawer')).toHaveCount(0);
+
+		const after = (await api.get(`/fields/${COLLECTION}/fresh`)).meta.options.fields as { field: string; type: string; meta: Record<string, unknown>; schema?: unknown }[];
+
+		expect(after.map((entry) => entry.field)).toEqual(['name', 'status', 'code', 'secret']);
+		expect(after[0]).toMatchObject({ type: 'integer', schema: { default_value: 7 }, meta: { type: 'integer', hidden: true } });
+		expect(after[0]!.meta).not.toHaveProperty('default_value');
+		expect(after[1]!.schema).toEqual({ default_value: 'open' });
+		expect(after[2]).not.toHaveProperty('schema');
+		expect(after[2]!.meta['readonly']).toBe(false);
+		expect(after[3]!.meta['hidden']).toBe(true);
+	} finally {
+		await api.patch(`/fields/${COLLECTION}/fresh`, { meta: { options: before } });
+	}
+});
+
 test('fifty rows open at once within a second, and the page does not scroll sideways', async ({ page }) => {
 	await openItem(page, COLLECTION, still);
 
@@ -1786,8 +1891,9 @@ test('the settings show every option, edit the sub-fields with the stock Repeate
 			expect((await box(start)).x).toBeLessThan((await box(end)).x);
 		}
 		expect(Math.round((await box('fields')).width)).toBe(Math.round((await form.boundingBox())!.width));
+		// The limit on a line of its own, as wide as the form.
 		expect((await box('limit')).y).toBeGreaterThan((await box('expand')).y);
-		expect((await box('limit')).x).toBe((await box('expand')).x);
+		expect(Math.round((await box('limit')).width)).toBe(Math.round((await form.boundingBox())!.width));
 		expect((await box('fields')).y).toBeGreaterThan((await box('limit')).y);
 
 		// What is stored is shown, nothing is marked as edited, and the placeholders are the defaults.

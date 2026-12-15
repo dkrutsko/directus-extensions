@@ -7,8 +7,12 @@
 // `{ field, name, type, meta }`. The sub-fields are edited with the stock
 // Repeater itself, whose rows are flat (`field`, `type`, `width`, `required`,
 // `note`, `interface`, `options`, `display`, `display_options`): what one row
-// of that editor holds is the `meta` of a definition.
-import { droppedFields, EXPANDS, readExpand, readFields, readStart, STARTS } from './fields';
+// of that editor holds is the `meta` of a definition. `hidden` and `readonly`
+// are keys of the `meta` as well. The default value of a sub-field is not: it
+// is `schema.default_value` of the definition, and the editor has it as text
+// under `default_value`.
+import { droppedFields, EXPANDS, readExpand, readFields, readStart, STARTS, templateOf } from './fields';
+import { ROWS_SHOWN } from './shown';
 import { isRow, sameValue, type Row } from './rows';
 import type { TextOf } from './texts';
 
@@ -53,6 +57,50 @@ export const TYPES: readonly (readonly [type: string, key: string, name: string]
  */
 export const KEPT = '$definition';
 
+/** The key the sub-field editor has the default value under, as text. It is not stored: see `fromEditorRow`. */
+export const DEFAULT = 'default_value';
+
+const NUMBERS = ['integer', 'bigInteger', 'float', 'decimal'];
+const PARSED = ['json', 'csv', 'geometry'];
+
+/** A default value as the text the editor shows: text as it is, anything else as JSON, and nothing as no text. */
+export function defaultText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	return typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
+}
+
+/**
+ * The default value which a text of the editor stands for, by the type of
+ * the sub-field: a number for the number types, `true` or `false` for a
+ * boolean, what the JSON says for the types which hold a list or an object,
+ * and the text itself for every other type. Text which does not read as what
+ * the type asks for is kept as text, so nothing which was typed is lost. No
+ * text is no default.
+ */
+export function defaultValue(text: unknown, type: unknown): unknown {
+	if (typeof text !== 'string') return text ?? undefined;
+
+	const trimmed = text.trim();
+	if (trimmed === '') return undefined;
+
+	if (type === 'boolean') {
+		if (trimmed.toLowerCase() === 'true') return true;
+		if (trimmed.toLowerCase() === 'false') return false;
+	}
+
+	if (NUMBERS.includes(type as string) && Number.isFinite(Number(trimmed))) return Number(trimmed);
+
+	if (PARSED.includes(type as string)) {
+		try {
+			return JSON.parse(trimmed) as unknown;
+		} catch {
+			return text;
+		}
+	}
+
+	return text;
+}
+
 /** The field of the settings form which says that sub-fields are left out. It stores nothing. */
 export const DROPPED = 'dropped';
 
@@ -65,8 +113,8 @@ const group = (key: string, name: string, open: boolean): FormField => ({
 
 /**
  * The form of one sub-field, which the stock Repeater opens in a drawer: its
- * key, type, width, whether it is required, a note, and the interface and the
- * display with their options. The pickers of interfaces and displays and the
+ * key, type, width, default value, whether it is required, read-only or
+ * hidden, a note, and the interface and the display with their options. The pickers of interfaces and displays and the
  * forms of their options are the app's own, as in the settings of any field,
  * and follow the chosen type. `text` gives the texts of the interface, `t` the
  * app's names of the field types.
@@ -113,10 +161,28 @@ export function subFieldForm(text: TextOf, t: Translate): FormField[] {
 			schema: { default_value: 'full' },
 		},
 		{
+			field: DEFAULT,
+			name: text('default_value'),
+			type: 'string',
+			meta: { interface: 'input', width: 'half', options: { font: 'monospace' }, note: text('default_value_note') },
+		},
+		{
 			field: 'required',
 			name: text('required_label'),
 			type: 'boolean',
 			meta: { interface: 'boolean', width: 'half', options: { label: text('requires_value') } },
+		},
+		{
+			field: 'readonly',
+			name: text('readonly'),
+			type: 'boolean',
+			meta: { interface: 'boolean', width: 'half', options: { label: text('readonly_label') } },
+		},
+		{
+			field: 'hidden',
+			name: text('hidden'),
+			type: 'boolean',
+			meta: { interface: 'boolean', width: 'half', options: { label: text('hidden_label') } },
 		},
 		{
 			field: 'note',
@@ -175,8 +241,8 @@ export function droppedText(text: TextOf, fields: unknown): string {
  * The settings form. `values` are the stored options: the sort dropdown lists
  * the sub-fields they define, the placeholder of the template is the template
  * a row gets without one, and where one row is open at a time, all rows
- * cannot start open. The short options come first, two to a line, and the
- * sub-fields last, since their list grows; a notice stands above them while
+ * cannot start open. The short options come first, two to a line, then the
+ * limit on a line of its own, and the sub-fields last, since their list grows; a notice stands above them while
  * some of them are left out.
  */
 export function settingsForm(text: TextOf, t: Translate, values: unknown): FormField[] {
@@ -277,7 +343,7 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 			type: 'integer',
 			meta: {
 				interface: 'input',
-				width: 'half',
+				width: 'full',
 				options: { min: 1, placeholder: text('limit_none') },
 				note: text('limit_note'),
 			},
@@ -307,19 +373,84 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 }
 
 /**
+ * The options form of the display: what it shows, and for the summaries a
+ * template of its own and how many of them are shown, neither of which is
+ * asked for while the rows are counted. The
+ * template is stored as `format`, the key of the stock Formatted JSON value
+ * display (see shown.ts).
+ * `inherited` are the options of the field's interface, whose template is the
+ * one a summary is made with unless the display has its own.
+ */
+export function displayForm(text: TextOf, inherited: unknown): FormField[] {
+	const field = isRow(inherited) ? inherited : {};
+	const template = templateOf(field['template'], readFields(field['fields']));
+
+	return [
+		{
+			field: 'show',
+			name: text('show'),
+			type: 'string',
+			meta: {
+				interface: 'select-dropdown',
+				width: 'half',
+				options: {
+					choices: [
+						{ value: 'rows', text: text('show_rows') },
+						{ value: 'count', text: text('show_count') },
+					],
+				},
+				note: text('show_note'),
+			},
+			schema: { default_value: 'rows' },
+		},
+		{
+			field: 'format',
+			name: text('display_template'),
+			type: 'string',
+			meta: {
+				interface: 'input',
+				width: 'half',
+				options: { font: 'monospace', placeholder: template === '' ? '{{key}}' : template },
+				note: text('display_template_note'),
+				conditions: [{ rule: { show: { _eq: 'count' } }, hidden: true }],
+			},
+		},
+		{
+			field: 'limit',
+			name: text('rows_shown'),
+			type: 'integer',
+			meta: {
+				interface: 'input',
+				width: 'half',
+				options: { min: 1 },
+				note: text('rows_shown_note'),
+				conditions: [{ rule: { show: { _eq: 'count' } }, hidden: true }],
+			},
+			schema: { default_value: ROWS_SHOWN },
+		},
+	];
+}
+
+/** The `schema` of a definition, or nothing where it has none. */
+const schemaOf = (definition: Row): Row => (isRow(definition['schema']) ? definition['schema'] : {});
+
+/**
  * One definition as a row of the sub-field editor: its `meta`, with the key
- * and the type the definition itself has. Its other keys are carried along,
- * but a `name` only when it is not the key, which is what the settings write.
+ * and the type the definition itself has, and its default value as text. Its
+ * other keys are carried along, but a `name` only when it is not the key,
+ * which is what the settings write.
  */
 function toEditorRow(definition: Row): Row {
 	const { field, type, meta, name, ...rest } = definition;
 	const inner = isRow(meta) ? meta : {};
 	const kept = { ...(typeof name === 'string' && name !== '' && name !== field ? { name } : {}), ...rest };
+	const text = defaultText(schemaOf(definition)['default_value']);
 
 	return {
 		...inner,
 		field: field ?? inner['field'],
 		type: type ?? inner['type'],
+		...(text !== '' ? { [DEFAULT]: text } : {}),
 		...(Object.keys(kept).length > 0 ? { [KEPT]: kept } : {}),
 	};
 }
@@ -330,11 +461,20 @@ function toEditorRow(definition: Row): Row {
  * one was written by hand.
  */
 function fromEditorRow(row: Row): Row {
-	const { [KEPT]: carried, ...meta } = row;
+	const { [KEPT]: carried, [DEFAULT]: text, ...meta } = row;
 	const { name, ...rest } = isRow(carried) ? carried : {};
 	const own = typeof meta['name'] === 'string' && meta['name'] !== '' ? meta['name'] : meta['field'];
 
-	return { field: meta['field'], name: name ?? own, type: meta['type'], meta, ...rest };
+	// The default value: the one which was stored while its text is as it was
+	// shown, so that a value of another shape than its type asks for stays what
+	// it is; else what the text stands for. Without one, no key is stored, and
+	// no `schema` which would be empty.
+	const { default_value: before, ...schema } = schemaOf(rest);
+	const value = defaultText(before) === defaultText(text) ? before : defaultValue(text, meta['type']);
+	const stored = { ...schema, ...(value === undefined || value === null ? {} : { default_value: value }) };
+	const { schema: _, ...others } = rest;
+
+	return { field: meta['field'], name: name ?? own, type: meta['type'], meta, ...others, ...(Object.keys(stored).length > 0 ? { schema: stored } : {}) };
 }
 
 /** The stored options as the values of the settings form. Options the form does not know are left out, and come back in `fromSettings`. */

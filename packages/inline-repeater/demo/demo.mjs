@@ -29,6 +29,13 @@ const HOURS = [
 
 const NAMED = [sub('name', { interface: 'input' })];
 
+const TICKET = [
+	sub('title', { interface: 'input' }),
+	{ ...sub('status', { width: 'half', ...dropdown('Open', 'Waiting', 'Done') }), schema: { default_value: 'open' } },
+	{ ...sub('reference', { width: 'half', interface: 'input', readonly: true }), schema: { default_value: 'T-000' } },
+	sub('source', { interface: 'input', hidden: true }),
+];
+
 const WALK = [sub('name', { width: 'half', interface: 'input' }), sub('length', { width: 'half', interface: 'input' }), sub('notes', { type: 'text', interface: 'input-multiline' })];
 
 const CONTACT = [sub('name', { width: 'half', required: true, interface: 'input' }), sub('email', { width: 'half', required: true, interface: 'input' }), sub('role', { interface: 'input' })];
@@ -126,6 +133,11 @@ export default collection('demo_inline_repeater', {
 				note: 'Every row is open when the item is opened: for short lists which are read as a whole.',
 				options: { fields: NAMED, start: 'all' },
 				value: [{ name: 'Tent' }, { name: 'Stove' }],
+			}),
+			rows('tickets', 'Sub-fields with a default, read-only and hidden', {
+				note: 'A new row starts with a status and a reference. The reference cannot be edited, and a third sub-field is stored but not in the form.',
+				options: { fields: TICKET, template: '{{title}}' },
+				value: [{ title: 'The gate does not close', status: 'open', reference: 'T-100', source: 'import' }],
 			}),
 			rows('ingredients', 'Own text for an empty list', {
 				note: 'The `placeholder` option is read as the stock Repeater reads it, and like there it is not in the settings.',

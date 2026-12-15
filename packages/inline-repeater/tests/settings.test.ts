@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DROPPED, droppedText, fromSettings, KEPT, settingsForm, subFieldForm, toSettings, TYPES } from '../src/settings';
+import { DEFAULT, defaultText, defaultValue, displayForm, DROPPED, droppedText, fromSettings, KEPT, settingsForm, subFieldForm, toSettings, TYPES } from '../src/settings';
 import { english } from '../src/texts';
 
 const plain = (_: string, fallback: string) => fallback;
@@ -108,6 +108,120 @@ describe('fromSettings', () => {
 	});
 });
 
+describe('the default value of a sub-field', () => {
+	const typed = (type: string, schema?: object) => ({ fields: [{ field: 'a', name: 'a', type, meta: { field: 'a', type }, ...(schema ? { schema } : {}) }] });
+	const row = (options: unknown) => (toSettings(options)['fields'] as Record<string, unknown>[])[0]!;
+	const after = (options: unknown, edit: object) => (fromSettings(options, { fields: [{ ...row(options), ...edit }] })['fields'] as Record<string, unknown>[])[0]!;
+
+	it('is text in the editor: text as it is, anything else as JSON, nothing as no key', () => {
+		expect(defaultText('video')).toBe('video');
+		expect(defaultText(3)).toBe('3');
+		expect(defaultText(false)).toBe('false');
+		expect(defaultText(['a', 1])).toBe('["a",1]');
+		expect(defaultText(null)).toBe('');
+		expect(defaultText(undefined)).toBe('');
+
+		expect(row(typed('string', { default_value: 'video' }))[DEFAULT]).toBe('video');
+		expect(row(typed('integer', { default_value: 3 }))[DEFAULT]).toBe('3');
+		expect(row(typed('string'))).not.toHaveProperty(DEFAULT);
+		expect(row(typed('string', { default_value: null }))).not.toHaveProperty(DEFAULT);
+	});
+
+	it('is read by the type of the sub-field', () => {
+		expect(defaultValue('video', 'string')).toBe('video');
+		expect(defaultValue('3', 'string')).toBe('3');
+		expect(defaultValue(' 3 ', 'integer')).toBe(3);
+		expect(defaultValue('2.5', 'float')).toBe(2.5);
+		expect(defaultValue('-4', 'decimal')).toBe(-4);
+		expect(defaultValue('TRUE', 'boolean')).toBe(true);
+		expect(defaultValue('false', 'boolean')).toBe(false);
+		expect(defaultValue('["a", "b"]', 'json')).toEqual(['a', 'b']);
+		expect(defaultValue('{"a": 1}', 'json')).toEqual({ a: 1 });
+		expect(defaultValue('["a"]', 'csv')).toEqual(['a']);
+		expect(defaultValue('2026-01-01', 'date')).toBe('2026-01-01');
+	});
+
+	it('keeps as text what does not read as its type asks, and takes no text for no default', () => {
+		expect(defaultValue('many', 'integer')).toBe('many');
+		expect(defaultValue('yes', 'boolean')).toBe('yes');
+		expect(defaultValue('{not json', 'json')).toBe('{not json');
+		for (const type of ['string', 'integer', 'boolean', 'json']) for (const text of ['', '   ', null, undefined]) expect(defaultValue(text, type)).toBeUndefined();
+	});
+
+	it('is stored as `schema.default_value` of the definition, never in its meta', () => {
+		const stored = after(typed('integer'), { [DEFAULT]: '5' });
+
+		expect(stored['schema']).toEqual({ default_value: 5 });
+		expect(stored['meta']).toEqual({ field: 'a', type: 'integer' });
+		expect(JSON.stringify(stored)).not.toContain(KEPT);
+	});
+
+	it('follows a change of the type made with it', () => {
+		expect(after(typed('string', { default_value: '5' }), { type: 'integer', [DEFAULT]: '6' })['schema']).toEqual({ default_value: 6 });
+	});
+
+	it('takes the key away when the text is emptied, and the schema when nothing else is in it', () => {
+		expect(after(typed('string', { default_value: 'video' }), { [DEFAULT]: '' })).not.toHaveProperty('schema');
+		expect(after(typed('string', { default_value: 'video' }), { [DEFAULT]: null })).not.toHaveProperty('schema');
+		expect(after(typed('string', { default_value: 'video', max_length: 20 }), { [DEFAULT]: '' })['schema']).toEqual({ max_length: 20 });
+	});
+
+	it('keeps other keys of the schema, and a default which was not touched as it was stored', () => {
+		expect(after(typed('string', { default_value: 'video', max_length: 20 }), { [DEFAULT]: 'photos' })['schema']).toEqual({ default_value: 'photos', max_length: 20 });
+
+		// A list as the default of a text sub-field, written by hand: another edit of the row leaves it a list.
+		const odd = typed('string', { default_value: ['a', 'b'] });
+		expect(row(odd)[DEFAULT]).toBe('["a","b"]');
+		expect(after(odd, { width: 'half' })['schema']).toEqual({ default_value: ['a', 'b'] });
+		expect(after(odd, { [DEFAULT]: '["a"]' })['schema']).toEqual({ default_value: '["a"]' });
+	});
+
+	it('stores read-only and hidden in the meta, where the form of a row reads them', () => {
+		const stored = after(typed('string'), { readonly: true, hidden: true });
+		expect(stored['meta']).toEqual({ field: 'a', type: 'string', readonly: true, hidden: true });
+		expect(row({ fields: [stored] })).toMatchObject({ readonly: true, hidden: true });
+	});
+});
+
+describe('the options form of the display', () => {
+	const inherited = { fields: stored.fields, template: '{{service}} · {{url}}' };
+
+	it('offers what to show, a template and how many rows, two to a line, with a note under each', () => {
+		const form = displayForm(english, inherited);
+
+		// The template under the key of the stock Formatted JSON value display, and with its name.
+		expect(form.map((field) => field.field)).toEqual(['show', 'format', 'limit']);
+		expect(form[1]!.name).toBe('Display Template');
+		expect(form.map((field) => field.meta['width'])).toEqual(['half', 'half', 'half']);
+		for (const field of form) expect(field.meta['note'], field.field).toEqual(expect.stringMatching(/\S/));
+	});
+
+	it('shows the summaries until it is set otherwise', () => {
+		const show = displayForm(english, inherited)[0]!;
+
+		expect(show.schema).toEqual({ default_value: 'rows' });
+		expect((show.meta['options'] as { choices: { value: string }[] }).choices.map((choice) => choice.value)).toEqual(['rows', 'count']);
+	});
+
+	it('shows the template of the interface as the placeholder of its own, and hides its own while the rows are counted', () => {
+		const template = (options: unknown) => displayForm(english, options)[1]!;
+
+		expect((template(inherited).meta['options'] as { placeholder: string }).placeholder).toBe('{{service}} · {{url}}');
+		expect((template({ fields: stored.fields }).meta['options'] as { placeholder: string }).placeholder).toBe('{{service}}');
+		for (const options of [null, undefined, {}, 'x']) expect((template(options).meta['options'] as { placeholder: string }).placeholder).toBe('{{key}}');
+		expect(template(inherited).meta['conditions']).toEqual([{ rule: { show: { _eq: 'count' } }, hidden: true }]);
+	});
+
+	it('shows three rows until it is set otherwise, and does not ask how many while the rows are counted', () => {
+		const limit = displayForm(english, inherited)[2]!;
+
+		expect(limit.schema).toEqual({ default_value: 3 });
+		expect(limit.type).toBe('integer');
+		expect((limit.meta['options'] as { min: number }).min).toBe(1);
+		expect(limit.meta['conditions']).toEqual([{ rule: { show: { _eq: 'count' } }, hidden: true }]);
+	});
+});
+
 describe('droppedText', () => {
 	const field = (key: unknown) => ({ field: key, name: key, type: 'string', meta: {} });
 
@@ -188,8 +302,8 @@ describe('the forms', () => {
 		expect(settingsForm(english, plain, stored).map((field) => field.field)).toEqual(['template', 'addLabel', 'sort', 'confirmRemove', 'expand', 'start', 'limit', 'fields']);
 	});
 
-	it('put the short options two to a line, and the sub-fields on a line of their own at the end', () => {
-		expect(settingsForm(english, plain, stored).map((field) => field.meta['width'])).toEqual(['half', 'half', 'half', 'half', 'half', 'half', 'half', 'full']);
+	it('put the short options two to a line, then the limit and the sub-fields each on a line of their own', () => {
+		expect(settingsForm(english, plain, stored).map((field) => field.meta['width'])).toEqual(['half', 'half', 'half', 'half', 'half', 'half', 'full', 'full']);
 	});
 
 	it('ask before a row is removed, open several rows with the buttons and start closed, until they are set', () => {
@@ -268,7 +382,9 @@ describe('the forms', () => {
 
 	it('give a sub-field everything the stored shape holds', () => {
 		const keys = subFieldForm(english, plain).map((field) => field.field);
-		for (const key of ['field', 'type', 'width', 'required', 'note', 'interface', 'options', 'display', 'display_options']) expect(keys).toContain(key);
+		for (const key of ['field', 'type', 'width', 'required', 'readonly', 'hidden', 'note', 'interface', 'options', 'display', 'display_options']) expect(keys).toContain(key);
+		expect(keys).toContain(DEFAULT);
+		expect(keys.slice(0, 7)).toEqual(['field', 'type', 'width', DEFAULT, 'required', 'readonly', 'hidden']);
 	});
 
 	it('name the field types in the language of the user', () => {
