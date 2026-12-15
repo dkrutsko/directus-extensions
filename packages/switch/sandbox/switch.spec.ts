@@ -6,6 +6,7 @@
 // No test depends on another: the ones which only look share one item which
 // nothing changes (`still`), and each one which saves makes its own (`fresh`).
 import { expect, openItem, test, type Api } from '../../../sandbox/support/fixtures.ts';
+import { ALIKE, apart } from '../../../sandbox/support/pictures.ts';
 
 type Page = Parameters<typeof openItem>[0];
 type Locator = ReturnType<Page['locator']>;
@@ -521,7 +522,11 @@ test('an icon name which is not an icon stays inside the knob', async ({ page })
 	};
 
 	// Whatever is drawn for the name, the label, the border of the box and
-	// the field beside it look exactly as they do with nothing in the knob.
+	// the field beside it look as they do with nothing in the knob. The two
+	// pictures are not always the same bytes: the name is cut where it leaves
+	// the knob, and under what was cut the browser now and then smooths an
+	// edge a little differently. `apart` tells that from something which is
+	// drawn there.
 	const seen: Record<string, object> = {};
 
 	for (const direction of ['ltr', 'rtl'] as const) {
@@ -533,9 +538,11 @@ test('an icon name which is not an icon stays inside the knob', async ({ page })
 		const empty = await steady();
 		await drawing.evaluate((element: HTMLElement) => (element.style.visibility = ''));
 
+		const far = { left: await apart(page, drawn.left, empty.left), right: await apart(page, drawn.right, empty.right) };
+
 		seen[direction] = {
-			left: drawn.left.equals(empty.left) ? 'untouched' : 'drawn over',
-			right: drawn.right.equals(empty.right) ? 'untouched' : 'drawn over',
+			left: far.left <= ALIKE ? 'untouched' : `drawn over (${far.left} of 255 apart)`,
+			right: far.right <= ALIKE ? 'untouched' : `drawn over (${far.right} of 255 apart)`,
 			overflows: await odd.evaluate((element) => element.scrollWidth > element.clientWidth),
 			// The pictures were taken of a page in this direction, to the last one.
 			direction: await odd.evaluate((element) => getComputedStyle(element).direction),

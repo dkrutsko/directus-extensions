@@ -1827,43 +1827,50 @@ test('a tour which starts by itself waits while a dialog of the app is open', as
 	await api.patch(`/fields/${AUTO}/welcome`, { meta: { options: { autoStart: true, steps: [{ title: 'Welcome' }, { fields: ['name'], title: 'The name' }] } } });
 
 	// Without the cookie which says it was dismissed, the app opens with a dialog of its own, about the owner of
-	// the project.
+	// the project. It only asks while the project has none, and a sandbox in which someone answered it has one:
+	// the owner is taken away for this test and put back after it.
+	const { project_owner: owner } = await api.get<{ project_owner: string | null }>('/settings?fields=project_owner');
+	if (owner) await api.patch('/settings', { project_owner: null });
 	await context.clearCookies({ name: 'license-banner-dismissed' });
 
-	// Whether anything of a tour was in the page at any time, however briefly.
-	await page.addInitScript(() => {
-		const state = { seen: false };
-		(window as unknown as { sandboxTourLayer: typeof state }).sandboxTourLayer = state;
+	try {
+		// Whether anything of a tour was in the page at any time, however briefly.
+		await page.addInitScript(() => {
+			const state = { seen: false };
+			(window as unknown as { sandboxTourLayer: typeof state }).sandboxTourLayer = state;
 
-		new MutationObserver(() => {
-			if (document.querySelector('.tour-layer')) state.seen = true;
-		}).observe(document, { childList: true, subtree: true });
-	});
+			new MutationObserver(() => {
+				if (document.querySelector('.tour-layer')) state.seen = true;
+			}).observe(document, { childList: true, subtree: true });
+		});
 
-	await openItem(page, AUTO, auto);
+		await openItem(page, AUTO, auto);
 
-	const dialog = page.locator('#dialog-outlet .container.center');
-	const later = dialog.getByRole('button', { name: 'Remind Later' });
-	await expect(later).toBeVisible();
+		const dialog = page.locator('#dialog-outlet .container.center');
+		const later = dialog.getByRole('button', { name: 'Remind Later' });
+		await expect(later).toBeVisible();
 
-	// The tour does not start over it, not for a moment and a while later neither, and nothing is remembered as seen.
-	await page.waitForTimeout(1200);
-	await expect(layer(page)).toHaveCount(0);
-	expect(await page.evaluate(() => (window as unknown as { sandboxTourLayer: { seen: boolean } }).sandboxTourLayer.seen)).toBe(false);
-	expect(await later.evaluate((element) => {
-		const { x, y, width, height } = element.getBoundingClientRect();
-		return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-	})).toBe(true);
-	expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('directus-extension-tour')))).toEqual([]);
+		// The tour does not start over it, not for a moment and a while later neither, and nothing is remembered as seen.
+		await page.waitForTimeout(1200);
+		await expect(layer(page)).toHaveCount(0);
+		expect(await page.evaluate(() => (window as unknown as { sandboxTourLayer: { seen: boolean } }).sandboxTourLayer.seen)).toBe(false);
+		expect(await later.evaluate((element) => {
+			const { x, y, width, height } = element.getBoundingClientRect();
+			return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+		})).toBe(true);
+		expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('directus-extension-tour')))).toEqual([]);
 
-	// The dialog is answered: now the tour starts.
-	await later.click();
-	await expect(dialog).toHaveCount(0);
-	await expect(title(page)).toHaveText('Welcome');
-	await expect(next(page)).toBeFocused();
+		// The dialog is answered: now the tour starts.
+		await later.click();
+		await expect(dialog).toHaveCount(0);
+		await expect(title(page)).toHaveText('Welcome');
+		await expect(next(page)).toBeFocused();
 
-	await page.keyboard.press('Escape');
-	await expect(layer(page)).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(layer(page)).toHaveCount(0);
+	} finally {
+		if (owner) await api.patch('/settings', { project_owner: owner });
+	}
 });
 
 test('a text longer than the box scrolls there, and can be read with the keyboard', async ({ page }) => {
