@@ -4,6 +4,7 @@
 // every state, that a click or a key press ends up in the saved item in the
 // type of the field, and that the display draws in a layout.
 import { expect, openItem, test, type Api } from '../../../sandbox/support/fixtures.ts';
+import { ALIKE, apart } from '../../../sandbox/support/pictures.ts';
 import { ADMIN, BASE_URL } from '../../../sandbox/support/sandbox.ts';
 
 type Page = Parameters<typeof openItem>[0];
@@ -1304,7 +1305,11 @@ test('an icon name which is not an icon stays inside its marker', async ({ page 
 	};
 
 	// Whatever is drawn for the name, the steps beside it, the labels and the
-	// border of the box look exactly as they do with nothing in the marker.
+	// border of the box look as they do with nothing in the marker. The two
+	// pictures are not always the same bytes: the name is cut where it leaves
+	// the marker, and under what was cut the browser now and then smooths the
+	// edge of the circle beside it a little differently. `apart` tells that
+	// from something which is drawn there.
 	const seen: Record<string, object> = {};
 
 	for (const direction of ['ltr', 'rtl'] as const) {
@@ -1316,8 +1321,10 @@ test('an icon name which is not an icon stays inside its marker', async ({ page 
 		const empty = await steady();
 		await drawing.evaluate((element: HTMLElement) => (element.style.visibility = ''));
 
+		const far = await apart(page, drawn, empty);
+
 		seen[direction] = {
-			outside: drawn.equals(empty) ? 'untouched' : 'drawn over',
+			outside: far <= ALIKE ? 'untouched' : `drawn over (${far} of 255 apart)`,
 			overflows: await track(page, 'odd').evaluate((element) => element.scrollWidth > element.clientWidth),
 			// The pictures were taken of a page in this direction, to the last one.
 			direction: await odd.evaluate((element) => getComputedStyle(element).direction),

@@ -132,6 +132,8 @@ The tests live with the extensions, in `packages/<name>/sandbox/*.spec.ts`, and 
 - `page`, already signed in as the administrator.
 - A check after every test that the page logged no error and threw nothing. Directus serves all app extensions as one bundle, so one broken extension shows as such an error in the tests of every other.
 
+A test which compares two screenshots takes `apart` and `ALIKE` from `support/pictures.ts`. Two pictures of a page in which nothing visible changed are not always the same bytes: Chromium smooths the edge of a shape a little differently now and then, for instance while something which is cut away lies over it. `apart` gives the largest difference in any channel of any pixel, and `ALIKE` is how much of it is still the same picture.
+
 All specs share one Directus and one database, so they run one at a time. `playwright.config.ts` has the rest. Playwright runs TypeScript without checking it; `npm run check` in this folder type-checks the setup and every spec.
 
 ## Things which are easy to trip over
