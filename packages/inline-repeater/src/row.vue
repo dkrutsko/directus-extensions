@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { newRow, summaryText, type SubField } from './fields';
-import { useAppText } from './i18n';
 import { provideNestedReport } from './nested-validation';
 import { missingIn, missingText, type NestedError, type Words } from './required';
 import { isRow } from './rows';
+import type { TextOf } from './texts';
 
 /**
  * One row of the Inline Repeater: a box with a header and, while the row is
@@ -45,6 +45,8 @@ const props = defineProps<{
 	nonEditable: boolean;
 	direction?: string | undefined;
 	words: Words;
+	/** The texts of the interface in the language of the user. */
+	text: TextOf;
 	/** The row is the one being dragged. */
 	dragged: boolean;
 	/** Another row is being dragged, and this one slides aside when it is in the way. */
@@ -64,8 +66,6 @@ const emit = defineEmits<{
 	nested: [fieldKey: string, errors: NestedError[]];
 }>();
 
-const t = useAppText();
-
 /** Only a row object has a form. Anything else in the list is shown, can be moved and removed, and is left as it is. */
 const openable = computed(() => isRow(props.item));
 
@@ -80,7 +80,7 @@ const unnamed = computed(() => summaryText(props.template, props.item, props.fie
 // A row which is open shows what is missing in its form, by the asterisk and
 // the empty input. A closed row says it in its header.
 const missing = computed(() => (props.editable && !props.open ? missingText(missingIn(props.item, props.fields, props.words)) : ''));
-const missingLabel = computed(() => `Required value missing: ${missing.value}`);
+const missingLabel = computed(() => props.text('missing', { fields: missing.value }));
 
 // A field inside this row which reports errors of its own (a repeater in a
 // repeater) reports them to the row, which hands them to the list.
@@ -158,7 +158,7 @@ function onKey(event: KeyboardEvent) {
 							type="button"
 							aria-haspopup="menu"
 							:aria-expanded="active"
-							:aria-label="`Actions for ${label}`"
+							:aria-label="text('actions', { row: label })"
 							@click="toggleMenu"
 						>
 							<v-icon name="more_vert" />
@@ -168,28 +168,28 @@ function onKey(event: KeyboardEvent) {
 					<v-list>
 						<v-list-item clickable :disabled="!canDuplicate || !openable" @click="emit('duplicate')">
 							<v-list-item-icon><v-icon name="content_copy" /></v-list-item-icon>
-							<v-list-item-content>{{ t('duplicate', 'Duplicate') }}</v-list-item-content>
+							<v-list-item-content>{{ text('duplicate') }}</v-list-item-content>
 						</v-list-item>
 
 						<template v-if="movable">
 							<v-list-item clickable :disabled="first" @click="emit('move', -1, 'menu')">
 								<v-list-item-icon><v-icon name="arrow_upward" /></v-list-item-icon>
-								<v-list-item-content>Move up</v-list-item-content>
+								<v-list-item-content>{{ text('move_up') }}</v-list-item-content>
 							</v-list-item>
 
 							<v-list-item clickable :disabled="last" @click="emit('move', 1, 'menu')">
 								<v-list-item-icon><v-icon name="arrow_downward" /></v-list-item-icon>
-								<v-list-item-content>Move down</v-list-item-content>
+								<v-list-item-content>{{ text('move_down') }}</v-list-item-content>
 							</v-list-item>
 						</template>
 					</v-list>
 				</v-menu>
 
 				<button
-					v-tooltip="t('remove_item', 'Remove Item')"
+					v-tooltip="text('remove')"
 					class="ir-action ir-remove"
 					type="button"
-					:aria-label="`Remove ${label}`"
+					:aria-label="text('remove_row', { row: label })"
 					@click="emit('remove')"
 				>
 					<v-icon :name="confirmRemove ? 'delete' : 'close'" />

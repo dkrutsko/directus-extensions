@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, useId, watch } from 'vue';
 import { landing, scrollSpeed, shifts, slot, type Box } from './drag';
-import { canAdd, mergeEdit, newRow, readFields, readLimit, readSort, readText, summaryText, templateOf } from './fields';
-import { useAppText } from './i18n';
+import { canAdd, mergeEdit, newRow, readExpand, readFields, readLimit, readSort, readStart, readText, summaryText, templateOf } from './fields';
+import { useTexts } from './i18n';
 import { useNestedReport } from './nested-validation';
 import { foldErrors, OWN_INTERFACE, rowErrors, type NestedError, type Words } from './required';
 import RepeaterRow from './row.vue';
-import { afterOutside, appendRow, copyOf, heldOrder, insertRow, isRow, keyMaker, moveRow, readValue, removeRow, replaceRow, sameValue, toStored, type Listed, type SetAside } from './rows';
+import { afterOutside, appendRow, copyOf, heldOrder, insertRow, isRow, keyMaker, moveRow, readValue, removeRow, replaceRow, sameValue, startOpen, toStored, type Listed, type SetAside } from './rows';
 import { sortRows, textOrder } from './sort';
 
 /**
@@ -42,6 +42,8 @@ const props = defineProps<{
 	limit?: unknown;
 	placeholder?: unknown;
 	confirmRemove?: unknown;
+	expand?: unknown;
+	start?: unknown;
 
 	// The item the form is of: what is open belongs to it.
 	primaryKey?: unknown;
@@ -64,11 +66,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{ input: [value: unknown[] | null] }>();
 
-const t = useAppText();
+const text = useTexts();
 const uid = useId();
 const mint = keyMaker(uid);
 
-const words: Words = { row: (number) => `Row ${number}` };
+// Called while the page is drawn, so a row is named in the language of the user.
+const words: Words = { row: (number) => text('row', { number: String(number) }) };
 
 //----------------------------------------------------------------------------//
 // Options                                                                    //
@@ -79,10 +82,14 @@ const template = computed(() => templateOf(props.template, subFields.value));
 const sortKey = computed(() => readSort(props.sort));
 const limit = computed(() => readLimit(props.limit));
 const confirms = computed(() => props.confirmRemove !== false);
+const expand = computed(() => readExpand(props.expand));
+const start = computed(() => readStart(props.start, expand.value));
 
-// `create_new` and `no_items` are what the stock Repeater shows (list.vue:224, 276).
-const addText = computed(() => readText(props.addLabel) ?? t('create_new', 'Create New'));
-const emptyText = computed(() => readText(props.placeholder) ?? t('no_items', 'No items'));
+/** One row is open at a time: opening a row closes the one which was open. */
+const single = computed(() => expand.value === 'one');
+
+const addText = computed(() => readText(props.addLabel) ?? text('add'));
+const emptyText = computed(() => readText(props.placeholder) ?? text('empty'));
 
 /**
  * `disabled` alone is a read-only field, a form which is loading, a batch
@@ -189,7 +196,8 @@ watch(
 			// restored, another user's change arrived, the page is loading, or
 			// the form now shows another item, be it with the very same rows.
 			const before = { keys: keys.value, shown: shown.value, open: [...open], item: shownOf, value: seen };
-			const after = afterOutside(before, aside, item, value, items.length, mint);
+			// A list of its own starts as the `start` option says. One which is back is as the user left it.
+			const after = afterOutside(before, aside, item, value, items.length, mint, (fresh) => startOpen(fresh, items, start.value));
 
 			aside = before.keys.length > 0 ? before : null;
 			keys.value = after.keys;
@@ -250,6 +258,17 @@ const allOpen = computed(() => openable.value.every((key) => open.has(key)));
 const hasFields = computed(() => subFields.value.length > 0);
 const atLimit = computed(() => !canAdd(reading.value.items.length, limit.value));
 const showAdd = computed(() => editable.value && hasFields.value && (reading.value.state === 'incompatible' || !atLimit.value));
+
+/** Expand All and Collapse All: with at least two rows, where the `expand` option has them. */
+const showAll = computed(() => expand.value === 'all' && rows.value.length > 1);
+
+/**
+ * How many rows there are of how many there may be, under a field which has a
+ * limit and can be changed. At the limit it is drawn as a warning: no more
+ * can be added.
+ */
+const showCount = computed(() => editable.value && hasFields.value && limit.value !== null && reading.value.state !== 'incompatible');
+const countText = computed(() => text('count', { count: String(reading.value.items.length), limit: String(limit.value ?? 0) }));
 
 /** The list as it is now: what was just written, or what the form holds. */
 function current(): Listed & { shown: string[] | null } {
@@ -326,7 +345,8 @@ function focusForm(key: string, tries = 20) {
 	const controls = panel ? [...panel.querySelectorAll<HTMLElement>(`:scope .field > .interface :is(${CONTROL})`)] : [];
 	const first = controls.find((control) => !control.matches(':disabled') && control.getClientRects().length > 0);
 
-	if (first) first.focus();
+	// A row which is pinned is kept where it is: the pin shows the control once the rows have stopped moving.
+	if (first) first.focus({ preventScroll: pinned?.key === key });
 	else if (tries > 0) requestAnimationFrame(() => focusForm(key, tries - 1));
 	else focusToggle(key);
 }
@@ -348,12 +368,116 @@ const announcement = ref('');
 // Actions                                                                    //
 //----------------------------------------------------------------------------//
 
+/**
+ * The row whose header is kept where it is in the window, and the way to let
+ * go of it.
+ *
+ * Where one row is open at a time, opening a row closes another. One which
+ * closes above takes its height away, and the row which was just opened would
+ * slide up from under the pointer, or out of the window. So while the panels
+ * move, the nearest scrolling area is scrolled by as much as the header of
+ * the opened row has moved, on every frame. At the top of that area there is
+ * nothing left to scroll by, and the row moves after all. A turn of the wheel
+ * or a finger on the page ends it: the user is scrolling then.
+ */
+let pinned: { key: string; release: () => void } | null = null;
+
+// A pin lasts while a panel of this field opens or closes: at least until the
+// page has drawn the start of that, and never longer than a second.
+const PIN_LEAST = 100;
+const PIN_MOST = 1000;
+
+function pin(key: string) {
+	pinned?.release();
+
+	const view = root.value?.ownerDocument.defaultView;
+	if (!view) return;
+
+	const started = view.performance.now();
+	const header = () => element(`${key}-toggle`);
+
+	// Where the header is now. A row which is new has none yet: it is pinned where it first appears.
+	let top = header()?.getBoundingClientRect().top ?? null;
+	let scroller: Element | null | undefined;
+	let frame = 0;
+	let over = false;
+
+	const release = () => {
+		if (over) return;
+		over = true;
+		view.cancelAnimationFrame(frame);
+		view.removeEventListener('wheel', release);
+		view.removeEventListener('touchmove', release);
+		if (pinned?.key === key) pinned = null;
+	};
+
+	const step = () => {
+		if (over) return;
+
+		const now = header()?.getBoundingClientRect().top;
+
+		if (now !== undefined && top === null) {
+			top = now;
+		} else if (now !== undefined && top !== null && Math.abs(now - top) >= 0.5) {
+			if (scroller === undefined) scroller = list.value ? scrollerOf(list.value) : null;
+			scroller?.scrollBy({ top: now - top, behavior: 'instant' });
+		}
+
+		const age = view.performance.now() - started;
+		const moving = root.value?.querySelector('.ir-expand-enter-active, .ir-expand-leave-active');
+
+		if (age < PIN_MOST && (moving || age < PIN_LEAST)) {
+			frame = view.requestAnimationFrame(step);
+			return;
+		}
+
+		release();
+
+		// The focus was put into the form of a new row without scrolling to it (see `focusForm`).
+		const active = root.value?.ownerDocument.activeElement;
+		if (active instanceof HTMLElement && element(`${key}-panel`)?.contains(active)) active.scrollIntoView({ block: 'nearest' });
+	};
+
+	pinned = { key, release };
+	view.addEventListener('wheel', release, { passive: true });
+	view.addEventListener('touchmove', release, { passive: true });
+
+	// Once as soon as the page is drawn again, before it is painted: rows which change places do so at once.
+	nextTick(step);
+}
+
+/**
+ * Before the row `key` opens: where one row is open at a time, closes the row
+ * which is open and keeps the header of `key` where it is meanwhile. Returns
+ * whether a row was closed.
+ */
+function closeOthers(key: string): boolean {
+	if (!single.value || open.size === 0) return false;
+
+	pin(key);
+	open.clear();
+	return true;
+}
+
+// The option can change under a field which is drawn, in the settings: of
+// several open rows the first stays open.
+watch(single, (now) => {
+	if (!now || open.size < 2) return;
+
+	const first = rows.value.find((row) => open.has(row.key));
+	open.clear();
+	if (first) open.add(first.key);
+	settle();
+});
+
 function toggle(key: string) {
 	if (open.has(key)) {
 		open.delete(key);
 		settle();
 	} else {
+		const closed = closeOthers(key);
 		open.add(key);
+		if (closed) settle();
 	}
 }
 
@@ -378,6 +502,7 @@ function add() {
 	}
 
 	const key = mint();
+	closeOthers(key);
 	open.add(key);
 	write(appendRow(current(), newRow(subFields.value), key));
 	later(() => focusForm(key));
@@ -385,6 +510,7 @@ function add() {
 
 function replace() {
 	const key = mint();
+	closeOthers(key);
 	open.add(key);
 	write({ items: [newRow(subFields.value)], keys: [key] });
 	later(() => focusForm(key));
@@ -433,6 +559,7 @@ function duplicate(row: Shown) {
 	if (index === -1) return;
 
 	const key = mint();
+	closeOthers(key);
 	open.add(key);
 	write(insertRow(now, index + 1, copyOf(now.items[index]), key));
 	later(() => focusForm(key));
@@ -447,7 +574,7 @@ function move(row: Shown, by: -1 | 1, from: 'toggle' | 'menu') {
 	if (index === -1 || target < 0 || target >= now.keys.length) return;
 
 	write(moveRow(now, index, target));
-	announcement.value = `${words.row(target + 1)} of ${now.keys.length}`;
+	announcement.value = text('moved', { row: words.row(target + 1), count: String(now.keys.length) });
 
 	// Moving the elements of a row in the page can cost them the focus. By the
 	// keyboard it is put back as soon as the page is drawn, before the next key
@@ -632,8 +759,7 @@ function endDrag(drop: boolean) {
 
 const report = useNestedReport();
 
-// `validationError.required` is the app's text for a required field without a value.
-const requiredText = computed(() => t('validationError.required', 'Value is required'));
+const requiredText = computed(() => text('required'));
 
 function onNested(row: Shown, fieldKey: string, list: NestedError[]) {
 	// A repeater inside a row is checked from here, closed rows included (see `missingIn`).
@@ -691,6 +817,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+	pinned?.release();
 	if (drag.value) endDrag(false);
 	if (reporting !== null) report(reporting, []);
 });
@@ -698,21 +825,12 @@ onBeforeUnmount(() => {
 
 <template>
 	<div ref="root" class="inline-repeater" :class="{ 'ir-dimmed': dimmed, 'ir-dragging': drag !== null }" @focusout="onFocusOut">
-		<v-notice v-if="!hasFields" type="warning">
-			{{ t('no_visible_fields_copy', 'This form has no visible fields.') }}
-		</v-notice>
+		<v-notice v-if="!hasFields" type="warning">{{ text('no_fields') }}</v-notice>
 
 		<template v-else>
 			<v-notice v-if="reading.state === 'empty'">{{ emptyText }}</v-notice>
 
-			<v-notice v-else-if="reading.state === 'incompatible'" type="warning">
-				{{
-					t(
-						'interfaces.list.incompatible_data',
-						'The current data is not compatible with the repeater interface and will be overridden when adding items to the repeater',
-					)
-				}}
-			</v-notice>
+			<v-notice v-else-if="reading.state === 'incompatible'" type="warning">{{ text('incompatible') }}</v-notice>
 
 			<div v-else ref="list" class="ir-list">
 				<RepeaterRow
@@ -735,6 +853,7 @@ onBeforeUnmount(() => {
 					:non-editable="nonEditable === true"
 					:direction="direction"
 					:words="words"
+					:text="text"
 					:dragged="drag?.key === row.key"
 					:sliding="drag !== null && drag.key !== row.key"
 					:shift="drag && drag.key !== row.key ? (pushed[at] ?? 0) : 0"
@@ -751,18 +870,20 @@ onBeforeUnmount(() => {
 				<div v-if="gapBox" class="ir-gap" :style="{ top: `${gapBox.start}px`, height: `${gapBox.size}px` }" />
 			</div>
 
-			<div v-if="showAdd || rows.length > 1" class="ir-bar">
+			<div v-if="showAdd || showAll || showCount" class="ir-bar">
 				<v-button v-if="showAdd" class="ir-add" @click="add">{{ addText }}</v-button>
 
-				<div v-if="rows.length > 1" class="ir-all">
-					<v-button secondary icon :disabled="!anyOpen" :tooltip="t('collapse_all', 'Collapse All')" @click="collapseAll">
+				<span v-if="showCount" class="ir-count" :class="{ 'ir-full': atLimit }">{{ countText }}</span>
+
+				<div v-if="showAll" class="ir-all">
+					<v-button secondary icon :disabled="!anyOpen" :tooltip="text('collapse_all')" @click="collapseAll">
 						<v-icon name="unfold_less" />
-						<span class="ir-hidden">{{ t('collapse_all', 'Collapse All') }}</span>
+						<span class="ir-hidden">{{ text('collapse_all') }}</span>
 					</v-button>
 
-					<v-button secondary icon :disabled="allOpen" :tooltip="t('expand_all', 'Expand All')" @click="expandAll">
+					<v-button secondary icon :disabled="allOpen" :tooltip="text('expand_all')" @click="expandAll">
 						<v-icon name="unfold_more" />
-						<span class="ir-hidden">{{ t('expand_all', 'Expand All') }}</span>
+						<span class="ir-hidden">{{ text('expand_all') }}</span>
 					</v-button>
 				</div>
 			</div>
@@ -772,18 +893,16 @@ onBeforeUnmount(() => {
 
 		<v-dialog :model-value="asking !== null" @update:model-value="asking = null" @esc="asking = null" @apply="confirm">
 			<v-card v-if="asking">
-				<v-card-title v-if="asking.about === 'remove'">Remove "{{ asking.label }}"?</v-card-title>
+				<v-card-title v-if="asking.about === 'remove'">{{ text('remove_question', { row: asking.label }) }}</v-card-title>
 
 				<template v-else>
-					<v-card-title>Replace the current value?</v-card-title>
-					<v-card-text>The field holds data which is not a list of rows. Adding a row replaces it.</v-card-text>
+					<v-card-title>{{ text('replace_question') }}</v-card-title>
+					<v-card-text>{{ text('replace_copy') }}</v-card-text>
 				</template>
 
 				<v-card-actions>
-					<v-button secondary @click="asking = null">{{ t('cancel', 'Cancel') }}</v-button>
-					<v-button kind="danger" @click="confirm">
-						{{ asking.about === 'remove' ? t('remove_item', 'Remove Item') : 'Replace' }}
-					</v-button>
+					<v-button secondary @click="asking = null">{{ text('cancel') }}</v-button>
+					<v-button kind="danger" @click="confirm">{{ text(asking.about === 'remove' ? 'remove' : 'replace') }}</v-button>
 				</v-card-actions>
 			</v-card>
 		</v-dialog>
@@ -806,6 +925,11 @@ onBeforeUnmount(() => {
 
 	.ir-all
 		Expand all and Collapse all stay at the end of the line, with or without an add button.
+
+	.ir-count
+		The number of rows beside the limit, in the colour of a note. At the limit it is the colour of an error,
+		as the count of characters left under a stock input is when there are none
+		(app/src/interfaces/input/input.vue:98-102, 148-150).
 
 	.ir-hidden
 		Text for assistive technology only.
@@ -850,6 +974,15 @@ onBeforeUnmount(() => {
 	display: flex;
 	gap: 0.5rem;
 	margin-inline-start: auto;
+}
+
+.ir-count {
+	color: var(--theme--foreground-subdued);
+	font-variant-numeric: tabular-nums;
+}
+
+.ir-full {
+	color: var(--theme--danger);
 }
 
 .ir-hidden {

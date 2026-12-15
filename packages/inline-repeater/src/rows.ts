@@ -111,16 +111,41 @@ export const NEW_ITEM = '+';
  *   was open in one saved item must never open a row of another.
  *
  * `item` is the primary key the form gives the field, `length` the number of
- * rows of the arriving list.
+ * rows of the arriving list. `start` says which rows of a list of its own are
+ * open to begin with, by their keys (see `startOpen`): none, unless the field
+ * is set otherwise. It is not asked about a list which is back.
  */
-export function afterOutside(state: SetAside, aside: SetAside | null, item: unknown, value: unknown, length: number, mint: () => string): RowState {
+export function afterOutside(
+	state: SetAside,
+	aside: SetAside | null,
+	item: unknown,
+	value: unknown,
+	length: number,
+	mint: () => string,
+	start: (keys: string[]) => string[] = () => [],
+): RowState {
 	const same = (kept: SetAside | null, of: unknown): kept is SetAside => kept !== null && kept.item === of && sameValue(value ?? null, kept.value ?? null);
 
 	// The list of this very item first: while an item loads, the form calls it
 	// a new one, so the list shown in between must not pass for the one saved.
 	const back = same(aside, item) ? aside : same(state, NEW_ITEM) ? state : same(aside, NEW_ITEM) ? aside : null;
 
-	return back ? { keys: back.keys, shown: back.shown, open: back.open } : { keys: fitKeys(state.keys, length, mint), shown: null, open: [] };
+	if (back) return { keys: back.keys, shown: back.shown, open: back.open };
+
+	const keys = fitKeys(state.keys, length, mint);
+	return { keys, shown: null, open: start(keys) };
+}
+
+/**
+ * The keys of the rows which are open when a list arrives: none, the first
+ * row or all rows. Only a row object can be open, so the first is the first
+ * of those. `keys[i]` belongs to `items[i]`.
+ */
+export function startOpen(keys: readonly string[], items: readonly unknown[], start: 'closed' | 'first' | 'all'): string[] {
+	if (start === 'closed') return [];
+
+	const openable = keys.filter((_, index) => isRow(items[index]));
+	return start === 'first' ? openable.slice(0, 1) : openable;
 }
 
 export function insertRow(list: Listed, index: number, item: unknown, key: string): Listed {

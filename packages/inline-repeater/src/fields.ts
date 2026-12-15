@@ -176,6 +176,58 @@ export function readSort(sort: unknown): string | null {
 	return typeof sort === 'string' && sort !== '' ? sort : null;
 }
 
+/**
+ * How the rows of a field open: any number of them, with Expand All and
+ * Collapse All (`all`); any number, without the two buttons (`many`); or one at
+ * a time, where opening a row closes the one which was open (`one`).
+ */
+export type Expand = 'all' | 'many' | 'one';
+
+export const EXPANDS: readonly Expand[] = ['all', 'many', 'one'];
+
+/** The `expand` option. Anything which is not one of its values is the default, `all`. */
+export function readExpand(expand: unknown): Expand {
+	return EXPANDS.find((known) => known === expand) ?? 'all';
+}
+
+/**
+ * Which rows are open when a list arrives: none (`closed`), the first one
+ * (`first`) or all of them (`all`).
+ */
+export type Start = 'closed' | 'first' | 'all';
+
+export const STARTS: readonly Start[] = ['closed', 'first', 'all'];
+
+/**
+ * The `start` option. Anything which is not one of its values is the default,
+ * `closed`. Where one row is open at a time, `all` cannot be and is `first`.
+ */
+export function readStart(start: unknown, expand: Expand): Start {
+	const known = STARTS.find((value) => value === start) ?? 'closed';
+	return known === 'all' && expand === 'one' ? 'first' : known;
+}
+
+/**
+ * The entries of the `fields` option which `readFields` leaves out: how many
+ * have no key (or are no objects at all), and the keys which were used again
+ * by a later entry, each once.
+ */
+export function droppedFields(fields: unknown): { unnamed: number; repeated: string[] } {
+	const seen = new Set<string>();
+	const repeated = new Set<string>();
+	let unnamed = 0;
+
+	for (const entry of Array.isArray(fields) ? fields : []) {
+		const key = isRow(entry) ? entry['field'] : null;
+
+		if (typeof key !== 'string' || key === '') unnamed++;
+		else if (seen.has(key)) repeated.add(key);
+		else seen.add(key);
+	}
+
+	return { unnamed, repeated: [...repeated] };
+}
+
 /** An option which is text: trimmed, and `null` when there is none. */
 export function readText(value: unknown): string | null {
 	return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;

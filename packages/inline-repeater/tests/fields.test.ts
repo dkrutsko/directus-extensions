@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canAdd, defaultOf, mergeEdit, newRow, readFields, readLimit, readSort, readText, summaryText, templateOf } from '../src/fields';
+import { canAdd, defaultOf, droppedFields, EXPANDS, mergeEdit, newRow, readExpand, readFields, readLimit, readSort, readStart, readText, STARTS, summaryText, templateOf } from '../src/fields';
 
 const stored = [
 	{ field: 'service', name: 'service', type: 'string', meta: { field: 'service', type: 'string', width: 'half', required: true, interface: 'select-dropdown' } },
@@ -205,6 +205,49 @@ describe('limit', () => {
 		expect(canAdd(2, 2)).toBe(false);
 		expect(canAdd(3, 2)).toBe(false);
 		expect(canAdd(0, 0)).toBe(false);
+	});
+});
+
+describe('readExpand', () => {
+	it('takes each of its values', () => {
+		expect(EXPANDS).toEqual(['all', 'many', 'one']);
+		for (const value of EXPANDS) expect(readExpand(value)).toBe(value);
+	});
+
+	it('is `all` for anything else', () => {
+		for (const value of [undefined, null, '', 'One', 'none', 1, true, false, {}, ['one']]) expect(readExpand(value)).toBe('all');
+	});
+});
+
+describe('readStart', () => {
+	it('takes each of its values', () => {
+		expect(STARTS).toEqual(['closed', 'first', 'all']);
+		for (const expand of ['all', 'many'] as const) for (const value of STARTS) expect(readStart(value, expand)).toBe(value);
+	});
+
+	it('is `closed` for anything else', () => {
+		for (const value of [undefined, null, '', 'open', 'All', 0, true, {}, ['first']]) expect(readStart(value, 'all')).toBe('closed');
+	});
+
+	it('opens the first row, not all, where one row is open at a time', () => {
+		expect(readStart('all', 'one')).toBe('first');
+		expect(readStart('first', 'one')).toBe('first');
+		expect(readStart('closed', 'one')).toBe('closed');
+	});
+});
+
+describe('droppedFields', () => {
+	const field = (key: unknown) => ({ field: key, meta: {} });
+
+	it('is what readFields leaves out', () => {
+		const fields = [field('a'), field(''), field('b'), field('a'), 7, field(3), field('b'), field('a')];
+
+		expect(droppedFields(fields)).toEqual({ unnamed: 3, repeated: ['a', 'b'] });
+		expect(readFields(fields).map((kept) => kept.field)).toEqual(['a', 'b']);
+	});
+
+	it('is nothing for sub-fields which are all there, and for options which hold no list', () => {
+		for (const fields of [[field('a'), field('b')], [], null, undefined, 'a', {}]) expect(droppedFields(fields)).toEqual({ unnamed: 0, repeated: [] });
 	});
 });
 

@@ -29,6 +29,8 @@ const HOURS = [
 
 const NAMED = [sub('name', { interface: 'input' })];
 
+const WALK = [sub('name', { width: 'half', interface: 'input' }), sub('length', { width: 'half', interface: 'input' }), sub('notes', { type: 'text', interface: 'input-multiline' })];
+
 const CONTACT = [sub('name', { width: 'half', required: true, interface: 'input' }), sub('email', { width: 'half', required: true, interface: 'input' }), sub('role', { interface: 'input' })];
 
 const SECTION = [
@@ -84,14 +86,46 @@ export default collection('demo_inline_repeater', {
 				value: [{ name: 'Soak the beans overnight' }, { name: 'Simmer for an hour' }],
 			}),
 			rows('podium', 'At most three rows', {
-				note: 'At the limit there is no add button and no Duplicate; both return when a row is removed.',
+				note: 'At the limit there is no add button and no Duplicate, and the count beside it is red; both return when a row is removed.',
 				options: { fields: NAMED, limit: 3 },
 				value: [{ name: 'First place' }, { name: 'Second place' }, { name: 'Third place' }],
+			}),
+			rows('shortlist', 'Two of five rows', {
+				note: 'A field with a limit says how many rows it has of how many.',
+				options: { fields: NAMED, limit: 5 },
+				value: [{ name: 'The blue one' }, { name: 'The one with the handle' }],
 			}),
 			rows('tags', 'Removed without a question', {
 				note: 'The remove button is a cross, and a click on it removes the row at once.',
 				options: { fields: NAMED, confirmRemove: false },
 				value: [{ name: 'Seasonal' }, { name: 'Local' }, { name: 'Organic' }],
+			}),
+			rows('errands', 'Without Expand All and Collapse All', {
+				note: 'The two buttons at the end of the line are gone. Any number of rows still open, each by itself.',
+				options: { fields: NAMED, expand: 'many' },
+				value: [{ name: 'Return the library books' }, { name: 'Collect the parcel' }, { name: 'Water the tomatoes' }],
+			}),
+			rows('walks', 'One row open at a time', {
+				note: 'Opening a row closes the one which was open, and the row you opened stays where it is on the page.',
+				options: { fields: WALK, template: '{{name}}', expand: 'one' },
+				value: [
+					{ name: 'Round the reservoir', length: '6 km', notes: 'Flat all the way, and the path is dry in any weather.\nThe kiosk at the dam opens at ten.' },
+					{ name: 'Up to the old quarry', length: '9 km', notes: 'Steep for the first half hour.\nTake water: there is none on the way.' },
+					{ name: 'Along the canal', length: '4 km', notes: 'Shaded, and good with a pushchair.' },
+				],
+			}),
+			rows('agenda', 'The first row open', {
+				note: 'When the item is opened, the first row is open. What you open and close afterwards stays so through a save.',
+				options: { fields: QUESTION, template: '{{question}}', start: 'first' },
+				value: [
+					{ question: 'Who brings the keys?', answer: 'Whoever locked up last time.' },
+					{ question: 'Where do we meet?', answer: 'At the side door, at nine.' },
+				],
+			}),
+			rows('packing', 'All rows open', {
+				note: 'Every row is open when the item is opened: for short lists which are read as a whole.',
+				options: { fields: NAMED, start: 'all' },
+				value: [{ name: 'Tent' }, { name: 'Stove' }],
 			}),
 			rows('ingredients', 'Own text for an empty list', {
 				note: 'The `placeholder` option is read as the stock Repeater reads it, and like there it is not in the settings.',

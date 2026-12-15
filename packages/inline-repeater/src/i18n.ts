@@ -1,15 +1,25 @@
-import { getCurrentInstance } from 'vue';
+import { computed, effectScope, getCurrentInstance, type ComputedRef } from 'vue';
+import { fill, textsFor, type Lookup, type TextName, type TextOf } from './texts';
 
 export type Translate = (key: string, fallback: string) => string;
 
 /**
- * The app's own translations, for the texts the repeater shares with it.
+ * The app's `$t`, or `null` where there is none.
  *
  * The app installs vue-i18n in composition mode, which injects `$t` globally
  * (app/src/lang/index.ts:8-18 in Directus 11.17.4), so `$t` is on the app's
  * `globalProperties` and can be read from any component an extension
  * renders. That keeps `vue-i18n` out of the imports: an app bundle may import
  * only `vue` and the extensions SDK.
+ */
+function appLookup(): Lookup | null {
+	const candidate: unknown = getCurrentInstance()?.appContext.config.globalProperties['$t'];
+	return typeof candidate === 'function' ? (candidate as Lookup) : null;
+}
+
+/**
+ * The app's own translations, by their keys: for the names of the field
+ * types in the settings, which are the app's and not ours.
  *
  * The fallback is what the caller gets when the app has no `$t` or no such
  * key, so the text still reads correctly if a later release drops the key.
@@ -17,11 +27,46 @@ export type Translate = (key: string, fallback: string) => string;
  * then tracked, and a change of language draws the text again.
  */
 export function useAppText(): Translate {
-	const candidate: unknown = getCurrentInstance()?.appContext.config.globalProperties['$t'];
-	const translate = typeof candidate === 'function' ? (candidate as (key: string) => unknown) : null;
+	const translate = appLookup();
 
 	return (key, fallback) => {
 		const text = translate?.(key);
 		return typeof text === 'string' && text !== '' && text !== key ? text : fallback;
+	};
+}
+
+const ENGLISH = textsFor(null);
+
+/**
+ * The texts in the user's language, looked up once for the whole app and
+ * again when the language or the translations change: a form may hold many
+ * fields, each with many rows. The value lives outside the component which
+ * first asks for it, so it is not lost when that one leaves the page.
+ */
+const shared = new WeakMap<Lookup, ComputedRef<Record<TextName, string>>>();
+
+function textsOf(lookup: Lookup | null): Record<TextName, string> {
+	if (!lookup) return ENGLISH;
+
+	let texts = shared.get(lookup);
+
+	if (!texts) {
+		texts = effectScope(true).run(() => computed(() => textsFor(lookup)))!;
+		shared.set(lookup, texts);
+	}
+
+	return texts.value;
+}
+
+/**
+ * The texts of the interface (texts.ts) in the user's language. Call the
+ * result while rendering or in a computed value, as with `useAppText`.
+ */
+export function useTexts(): TextOf {
+	const lookup = appLookup();
+
+	return (name, values) => {
+		const text = textsOf(lookup)[name];
+		return values ? fill(text, values) : text;
 	};
 }

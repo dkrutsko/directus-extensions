@@ -9,7 +9,7 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 
 ## Features
 
-- **Rows open in place.** A click on a row, or Enter on it, opens the form of its sub-fields under its summary. Any number of rows can be open, and Expand All and Collapse All do it for the whole list. A closed row has no form in the page, so long lists stay quick.
+- **Rows open in place.** A click on a row, or Enter on it, opens the form of its sub-fields under its summary. Any number of rows can be open, and Expand All and Collapse All do it for the whole list. A field can also do without the two buttons, or keep one row open at a time. A closed row has no form in the page, so long lists stay quick.
 - **A normal form in every row.** The stock form with the stock interfaces: labels, notes, half and full widths, required marks, hidden sub-fields and conditions on the values of the row.
 - **Nothing jumps.** What is open belongs to the row, not to its place in the list: rows around it can be added, removed, moved or sorted, and the row being worked on stays open, in place and focused.
 - **Reordering three ways.** Drag a row by its handle with a mouse, a pen or a finger; press Alt with the Up or Down key on a row; or use Move up and Move down in the menu of the row.
@@ -20,7 +20,7 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 - **Keyboard and screen readers.** Every control is a real button with a name which includes the row, the open state is announced, the app's focus ring shows everywhere, and a move by keyboard says the new position.
 - **The same data and options as the stock Repeater.** A JSON array of objects, or `null`; `fields`, `template`, `addLabel`, `sort`, `limit` and `placeholder` with the stock meaning.
 - **Looks like Directus** in light, dark and custom themes, follows right-to-left languages, and does not animate for people who ask for less motion.
-- **Self-contained.** One app extension of about 39 KB which imports only `vue` and `@directus/extensions-sdk`.
+- **Self-contained.** One app extension of about 46 KB which imports only `vue` and `@directus/extensions-sdk`.
 
 ![The same form in the dark theme](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/form-dark.png)
 
@@ -44,11 +44,90 @@ Choose one:
 | Template | `template` | the first sub-field | The summary of a row. A sub-field key in double braces stands for its value, as in `{{service}} · {{url}}`. The text between is kept as written. A value is drawn with the display of its sub-field when it has one. |
 | "Create New" Label | `addLabel` | "Create New", in the user's language | The text of the button which adds a row. |
 | Sort | `sort` | none | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. |
-| Limit | `limit` | none | The number of rows at which no more can be added. Rows above it, written elsewhere, are shown and can be removed. |
-| Edit Fields | `fields` | none | The sub-fields: the keys of a row and the form of a row. |
 | Confirm Removal | `confirmRemove` | on | Ask before a row is removed. Off, a click on the remove button removes the row at once. |
+| Opening Rows | `expand` | `all` | How rows open. "Multiple" (`all`): any number of rows, with Expand All and Collapse All under a list of two or more. "Multiple no Buttons" (`many`): the same without the two buttons. "Single" (`one`): opening a row closes the one which was open, and the page is scrolled so that the row you opened stays where it is. |
+| Starting Rows | `start` | `closed` | Which rows are open when an item is opened. "Closed" (`closed`): none. "First Open" (`first`): the first row. "All Open" (`all`): every row; not offered with "Single", where it counts as the first row. What is opened or closed afterwards stays so through a save. |
+| Limit | `limit` | none | The number of rows at which no more can be added. Rows above it, written elsewhere, are shown and can be removed. With a limit, the field says how many rows it has of how many ("2 of 3"), in red once it is full. |
+| Edit Fields | `fields` | none | The sub-fields: the keys of a row and the form of a row. |
 
 One more option is read but not offered in the settings, as with the stock Repeater: `placeholder`, the text shown while the list is empty ("No items" by default). Set it in the raw value of the field's options.
+
+### Translations
+
+The texts of the field and of the settings are English. The ones Directus has a text of its own for, such as "Create New", "Expand All", "Duplicate", "Cancel" and most labels of the settings, follow the language of the user without anybody translating them.
+
+To translate the others, or to word any of them differently, add translation strings in **Settings > Translations**: the key from the table below, the language, and the text. A translation of the project comes before the app's own text, and that before the English one. A user reads a translation once it exists for the language of that user; other languages keep what they had.
+
+- `{row}`, `{number}`, `{count}`, `{limit}`, `{fields}` and `{keys}` are places for a value: the summary of a row or its name ("Row 3"), a number, the labels of sub-fields, or keys. Keep them in the translation, wherever they belong in its sentence.
+- The names of the field types in the form of a sub-field are the app's own.
+- The name and the description of the interface in the list of interfaces are not translated.
+
+| Key | Text in English | The app's own text |
+|---|---|---|
+| `inline-repeater.add` | Create New | `create_new` |
+| `inline-repeater.empty` | No items | `no_items` |
+| `inline-repeater.expand_all` | Expand All | `expand_all` |
+| `inline-repeater.collapse_all` | Collapse All | `collapse_all` |
+| `inline-repeater.count` | {count} of {limit} |  |
+| `inline-repeater.no_fields` | This form has no visible fields. | `no_visible_fields_copy` |
+| `inline-repeater.incompatible` | The current data is not compatible with the repeater interface and will be overridden when adding items to the repeater | `interfaces.list.incompatible_data` |
+| `inline-repeater.row` | Row {number} |  |
+| `inline-repeater.actions` | Actions for {row} |  |
+| `inline-repeater.duplicate` | Duplicate | `duplicate` |
+| `inline-repeater.move_up` | Move up |  |
+| `inline-repeater.move_down` | Move down |  |
+| `inline-repeater.remove` | Remove Item | `remove_item` |
+| `inline-repeater.remove_row` | Remove {row} |  |
+| `inline-repeater.moved` | {row} of {count} |  |
+| `inline-repeater.missing` | Required value missing: {fields} |  |
+| `inline-repeater.required` | Value is required | `validationError.required` |
+| `inline-repeater.cancel` | Cancel | `cancel` |
+| `inline-repeater.remove_question` | Remove "{row}"? |  |
+| `inline-repeater.replace_question` | Replace the current value? |  |
+| `inline-repeater.replace_copy` | The field holds data which is not a list of rows. Adding a row replaces it. |  |
+| `inline-repeater.replace` | Replace |  |
+| `inline-repeater.template` | Template | `template` |
+| `inline-repeater.template_note` | The summary of a row. A sub-field key in double braces stands for its value. |  |
+| `inline-repeater.add_label` | "Create New" Label | `interfaces.list.add_label` |
+| `inline-repeater.add_label_note` | The text of the button which adds a row. |  |
+| `inline-repeater.sort` | Sort | `interfaces.list.sort` |
+| `inline-repeater.sort_manual` | Manual | `interfaces.list.sort_placeholder` |
+| `inline-repeater.sort_note` | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. |  |
+| `inline-repeater.confirm_remove` | Confirm Removal |  |
+| `inline-repeater.confirm_remove_label` | Ask before a row is removed |  |
+| `inline-repeater.confirm_remove_note` | Without it, a click on the remove button removes the row at once. |  |
+| `inline-repeater.expand` | Opening Rows |  |
+| `inline-repeater.expand_all_rows` | Multiple |  |
+| `inline-repeater.expand_many` | Multiple no Buttons |  |
+| `inline-repeater.expand_one` | Single |  |
+| `inline-repeater.expand_note` | The buttons are Expand All and Collapse All. Single closes the open row when another is opened. |  |
+| `inline-repeater.start` | Starting Rows |  |
+| `inline-repeater.start_closed` | Closed |  |
+| `inline-repeater.start_first` | First Open |  |
+| `inline-repeater.start_all` | All Open |  |
+| `inline-repeater.start_note` | Which rows are open when an item is opened. What is opened or closed afterwards stays so through a save. |  |
+| `inline-repeater.limit` | Limit | `limit` |
+| `inline-repeater.limit_none` | No limit |  |
+| `inline-repeater.limit_note` | The number of rows at which no more can be added. |  |
+| `inline-repeater.fields` | Edit Fields | `interfaces.list.edit_fields` |
+| `inline-repeater.fields_note` | The sub-fields of a row. Interfaces which need a relation are not offered. |  |
+| `inline-repeater.dropped_no_key` | Sub-fields without a key are left out of the rows: {count}. |  |
+| `inline-repeater.dropped_repeated` | A key can be used once. Only the first sub-field is kept for: {keys}. |  |
+| `inline-repeater.key` | Key | `key` |
+| `inline-repeater.key_placeholder` | Enter field name... | `field_name_placeholder` |
+| `inline-repeater.key_note` | What a row stores the value under. |  |
+| `inline-repeater.type` | Type | `type` |
+| `inline-repeater.width` | Field Width | `field_width` |
+| `inline-repeater.width_half` | Half Width | `half_width` |
+| `inline-repeater.width_full` | Full Width | `full_width` |
+| `inline-repeater.required_label` | Required | `required` |
+| `inline-repeater.requires_value` | Requires value | `requires_value` |
+| `inline-repeater.note` | Note | `note` |
+| `inline-repeater.note_placeholder` | Enter field note... | `interfaces.list.field_note_placeholder` |
+| `inline-repeater.interface` | Interface | `interface_label` |
+| `inline-repeater.interface_options` | Interface Options | `interface_options` |
+| `inline-repeater.display` | Display | `display_label` |
+| `inline-repeater.display_options` | Display Options | `display_options` |
 
 ### Sub-fields
 
@@ -57,6 +136,7 @@ A sub-field is edited as in the settings of the stock Repeater: its key, type, w
 - The label of a sub-field is its key in title case: `first_name` reads "First Name" and `url` reads "URL".
 - The value of a sub-field is whatever its interface writes: text, a number, a boolean, a list or an object.
 - These can only be written by hand, in the raw value of the options: a default value (`schema.default_value` of a definition), which a new row starts with, `meta.hidden`, `meta.readonly` and `meta.conditions`, which are checked against the values of the row. The settings form keeps them when it is used afterwards.
+- Every sub-field needs a key of its own. One without a key, or with a key which an earlier sub-field has, is left out of the rows, and the settings say so above the list.
 
 ### Recipes
 
@@ -120,10 +200,11 @@ Refusing to save an item whose rows lack a required value relies on a part of th
 - **Required sub-fields are checked only while the field is drawn in the form.** A field inside a group which is closed, or one which is hidden from the form, reports nothing, so the item is saved with a row which lacks a required value; once the group is opened the save is refused, and closing it lets it through again. The stock Translations and many-to-many interfaces have the same limit. A batch edit of several items has no such check at all.
 - **A sub-field whose conditions set "required" is not checked.** When any condition in `meta.conditions` of a sub-field sets `required`, to on or to off, the form of the row still shows or hides the asterisk as the condition says, but that sub-field never refuses the save and never marks its row: whether a condition applies to a row is worked out by Directus, out of reach of an extension. Conditions which only hide a sub-field or make it read-only change nothing.
 - **Validation rules of sub-fields are not enforced.** Only "required" is. A rule written into `meta.validation` of a sub-field is ignored.
-- A row has no id. When the value is replaced from outside while the form is open (a revision is restored, another user's change arrives), nothing says which row is which, and all rows are closed.
-- Which rows are open is not remembered: every form starts with all rows closed. They stay open through a save of the item, the first save of a new item included; they are closed again when the form shows another item, or when the list is replaced by other data from outside. The rows of a repeater inside a row are the exception: a save closes them, while the row they are in stays open.
+- A row has no id. When the value is replaced from outside while the form is open (a revision is restored, another user's change arrives), nothing says which row is which, and the rows start again as **Starting Rows** says: closed, unless the field is set otherwise.
+- Which rows are open is not remembered: every form starts as **Starting Rows** says, with all rows closed unless the field is set otherwise. They stay open through a save of the item, the first save of a new item included; they are closed again when the form shows another item, or when the list is replaced by other data from outside. The rows of a repeater inside a row are the exception: a save closes them, while the row they are in stays open.
 - All rows are in the page at once. There is no paging, which is fine for hundreds of closed rows and slow for hundreds of open ones.
-- "Move up", "Move down", the names of the buttons for assistive technology ("Remove …", "Row 3 of 5") and the two questions asked before data is lost are in English only. Everything else follows the language of the user.
+- The package ships no translations. The name and the description of the interface in the list of interfaces are English in every language; its other texts are the app's where the app has the same text, and English until the project translates them: see "Translations".
+- With **Starting Rows** set to open rows, a sub-field whose interface reports a value of its own as soon as it is drawn marks the item as edited when the item opens, where it otherwise would when its row is opened.
 - The interface is a form field only. In layouts the value is shown by the display of the field.
 
 ## Development

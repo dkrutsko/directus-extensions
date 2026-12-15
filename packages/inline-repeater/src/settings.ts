@@ -8,9 +8,11 @@
 // Repeater itself, whose rows are flat (`field`, `type`, `width`, `required`,
 // `note`, `interface`, `options`, `display`, `display_options`): what one row
 // of that editor holds is the `meta` of a definition.
-import { readFields } from './fields';
+import { droppedFields, EXPANDS, readExpand, readFields, readStart, STARTS } from './fields';
 import { isRow, sameValue, type Row } from './rows';
+import type { TextOf } from './texts';
 
+/** The app's own text under a key, or the fallback: for the names of the field types. */
 export type Translate = (key: string, fallback: string) => string;
 
 /** A field of a form, as the app's form takes it. */
@@ -51,6 +53,9 @@ export const TYPES: readonly (readonly [type: string, key: string, name: string]
  */
 export const KEPT = '$definition';
 
+/** The field of the settings form which says that sub-fields are left out. It stores nothing. */
+export const DROPPED = 'dropped';
+
 const group = (key: string, name: string, open: boolean): FormField => ({
 	field: key,
 	name,
@@ -63,25 +68,26 @@ const group = (key: string, name: string, open: boolean): FormField => ({
  * key, type, width, whether it is required, a note, and the interface and the
  * display with their options. The pickers of interfaces and displays and the
  * forms of their options are the app's own, as in the settings of any field,
- * and follow the chosen type.
+ * and follow the chosen type. `text` gives the texts of the interface, `t` the
+ * app's names of the field types.
  */
-export function subFieldForm(t: Translate): FormField[] {
+export function subFieldForm(text: TextOf, t: Translate): FormField[] {
 	return [
 		{
 			field: 'field',
-			name: t('key', 'Key'),
+			name: text('key'),
 			type: 'string',
 			meta: {
 				interface: 'input',
 				width: 'half',
 				required: true,
-				options: { dbSafe: true, font: 'monospace', placeholder: t('field_name_placeholder', 'Enter field name...') },
-				note: 'What a row stores the value under.',
+				options: { dbSafe: true, font: 'monospace', placeholder: text('key_placeholder') },
+				note: text('key_note'),
 			},
 		},
 		{
 			field: 'type',
-			name: t('type', 'Type'),
+			name: text('type'),
 			type: 'string',
 			meta: {
 				interface: 'select-dropdown',
@@ -92,15 +98,15 @@ export function subFieldForm(t: Translate): FormField[] {
 		},
 		{
 			field: 'width',
-			name: t('field_width', 'Field Width'),
+			name: text('width'),
 			type: 'string',
 			meta: {
 				interface: 'select-dropdown',
 				width: 'half',
 				options: {
 					choices: [
-						{ value: 'half', text: t('half_width', 'Half Width') },
-						{ value: 'full', text: t('full_width', 'Full Width') },
+						{ value: 'half', text: text('width_half') },
+						{ value: 'full', text: text('width_full') },
 					],
 				},
 			},
@@ -108,43 +114,43 @@ export function subFieldForm(t: Translate): FormField[] {
 		},
 		{
 			field: 'required',
-			name: t('required', 'Required'),
+			name: text('required_label'),
 			type: 'boolean',
-			meta: { interface: 'boolean', width: 'half', options: { label: t('requires_value', 'Requires value') } },
+			meta: { interface: 'boolean', width: 'half', options: { label: text('requires_value') } },
 		},
 		{
 			field: 'note',
-			name: t('note', 'Note'),
+			name: text('note'),
 			type: 'string',
 			meta: {
 				interface: 'system-input-translated-string',
 				width: 'full',
-				options: { placeholder: t('interfaces.list.field_note_placeholder', 'Enter field note...') },
+				options: { placeholder: text('note_placeholder') },
 			},
 		},
-		group('interface_group', t('interface_label', 'Interface'), true),
+		group('interface_group', text('interface'), true),
 		{
 			field: 'interface',
-			name: t('interface_label', 'Interface'),
+			name: text('interface'),
 			type: 'string',
 			meta: { interface: 'system-interface', width: 'half', group: 'interface_group', options: { typeField: 'type' } },
 		},
 		{
 			field: 'options',
-			name: t('interface_options', 'Interface Options'),
+			name: text('interface_options'),
 			type: 'json',
 			meta: { interface: 'system-interface-options', width: 'full', group: 'interface_group', options: { interfaceField: 'interface' } },
 		},
-		group('display_group', t('display_label', 'Display'), false),
+		group('display_group', text('display'), false),
 		{
 			field: 'display',
-			name: t('display_label', 'Display'),
+			name: text('display'),
 			type: 'string',
 			meta: { interface: 'system-display', width: 'half', group: 'display_group', options: { typeField: 'type' } },
 		},
 		{
 			field: 'display_options',
-			name: t('display_options', 'Display Options'),
+			name: text('display_options'),
 			type: 'json',
 			meta: { interface: 'system-display-options', width: 'full', group: 'display_group', options: { displayField: 'display' } },
 		},
@@ -152,39 +158,59 @@ export function subFieldForm(t: Translate): FormField[] {
 }
 
 /**
- * The settings form. `values` are the stored options: the sort dropdown lists
- * the sub-fields they define, and the placeholder of the template is the
- * template a row gets without one.
+ * What the settings say about sub-fields which are left out of the rows: one
+ * line for those without a key, one for the keys which are used again. Empty
+ * when every sub-field is there.
  */
-export function settingsForm(t: Translate, values: unknown): FormField[] {
-	const fields = readFields(isRow(values) ? values['fields'] : null);
+export function droppedText(text: TextOf, fields: unknown): string {
+	const { unnamed, repeated } = droppedFields(fields);
+
+	return [
+		...(unnamed > 0 ? [text('dropped_no_key', { count: String(unnamed) })] : []),
+		...(repeated.length > 0 ? [text('dropped_repeated', { keys: repeated.join(', ') })] : []),
+	].join(' ');
+}
+
+/**
+ * The settings form. `values` are the stored options: the sort dropdown lists
+ * the sub-fields they define, the placeholder of the template is the template
+ * a row gets without one, and where one row is open at a time, all rows
+ * cannot start open. The short options come first, two to a line, and the
+ * sub-fields last, since their list grows; a notice stands above them while
+ * some of them are left out.
+ */
+export function settingsForm(text: TextOf, t: Translate, values: unknown): FormField[] {
+	const stored = isRow(values) ? values : {};
+	const fields = readFields(stored['fields']);
+	const dropped = droppedText(text, stored['fields']);
+	const single = readExpand(stored['expand']) === 'one';
 
 	return [
 		{
 			field: 'template',
-			name: t('template', 'Template'),
+			name: text('template'),
 			type: 'string',
 			meta: {
 				interface: 'input',
 				width: 'half',
 				options: { font: 'monospace', placeholder: `{{${fields[0]?.field ?? 'key'}}}` },
-				note: 'The summary of a row. A sub-field key in double braces stands for its value.',
+				note: text('template_note'),
 			},
 		},
 		{
 			field: 'addLabel',
-			name: t('interfaces.list.add_label', '"Create New" Label'),
+			name: text('add_label'),
 			type: 'string',
 			meta: {
 				interface: 'system-input-translated-string',
 				width: 'half',
-				options: { placeholder: t('create_new', 'Create New') },
-				note: 'The text of the button which adds a row.',
+				options: { placeholder: text('add') },
+				note: text('add_label_note'),
 			},
 		},
 		{
 			field: 'sort',
-			name: t('interfaces.list.sort', 'Sort'),
+			name: text('sort'),
 			type: 'string',
 			meta: {
 				interface: 'select-dropdown',
@@ -192,39 +218,90 @@ export function settingsForm(t: Translate, values: unknown): FormField[] {
 				options: {
 					choices: fields.map((field) => ({ value: field.field, text: field.name })),
 					allowNone: true,
-					placeholder: t('interfaces.list.sort_placeholder', 'Manual'),
+					placeholder: text('sort_manual'),
 				},
-				note: 'Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then.',
-			},
-		},
-		{
-			field: 'limit',
-			name: t('limit', 'Limit'),
-			type: 'integer',
-			meta: {
-				interface: 'input',
-				width: 'half',
-				options: { min: 1, placeholder: 'No limit' },
-				note: 'The number of rows at which no more can be added.',
-			},
-		},
-		{
-			field: 'fields',
-			name: t('interfaces.list.edit_fields', 'Edit Fields'),
-			type: 'json',
-			meta: {
-				interface: 'list',
-				width: 'full',
-				options: { fields: subFieldForm(t), template: '{{ field }} · {{ interface }}' },
-				note: 'The sub-fields of a row. Interfaces which need a relation are not offered.',
+				note: text('sort_note'),
 			},
 		},
 		{
 			field: 'confirmRemove',
-			name: 'Confirm Removal',
+			name: text('confirm_remove'),
 			type: 'boolean',
-			meta: { interface: 'boolean', width: 'full', options: { label: 'Ask before a row is removed' } },
+			meta: {
+				interface: 'boolean',
+				width: 'half',
+				options: { label: text('confirm_remove_label') },
+				note: text('confirm_remove_note'),
+			},
 			schema: { default_value: true },
+		},
+		{
+			field: 'expand',
+			name: text('expand'),
+			type: 'string',
+			meta: {
+				interface: 'select-dropdown',
+				width: 'half',
+				options: {
+					choices: [
+						{ value: 'all', text: text('expand_all_rows') },
+						{ value: 'many', text: text('expand_many') },
+						{ value: 'one', text: text('expand_one') },
+					],
+				},
+				note: text('expand_note'),
+			},
+			schema: { default_value: 'all' },
+		},
+		{
+			field: 'start',
+			name: text('start'),
+			type: 'string',
+			meta: {
+				interface: 'select-dropdown',
+				width: 'half',
+				options: {
+					choices: [
+						{ value: 'closed', text: text('start_closed') },
+						{ value: 'first', text: text('start_first') },
+						...(single ? [] : [{ value: 'all', text: text('start_all') }]),
+					],
+				},
+				note: text('start_note'),
+			},
+			schema: { default_value: 'closed' },
+		},
+		{
+			field: 'limit',
+			name: text('limit'),
+			type: 'integer',
+			meta: {
+				interface: 'input',
+				width: 'half',
+				options: { min: 1, placeholder: text('limit_none') },
+				note: text('limit_note'),
+			},
+		},
+		...(dropped === ''
+			? []
+			: [
+					{
+						field: DROPPED,
+						name: DROPPED,
+						type: 'alias',
+						meta: { interface: 'presentation-notice', special: ['alias', 'no-data'], width: 'full', options: { color: 'warning', icon: 'warning', text: dropped } },
+					},
+				]),
+		{
+			field: 'fields',
+			name: text('fields'),
+			type: 'json',
+			meta: {
+				interface: 'list',
+				width: 'full',
+				options: { fields: subFieldForm(text, t), template: '{{ field }} · {{ interface }}' },
+				note: text('fields_note'),
+			},
 		},
 	];
 }
@@ -272,6 +349,9 @@ export function toSettings(options: unknown): Row {
 		limit: stored['limit'] ?? null,
 		fields: fields && fields.length > 0 ? fields.map(toEditorRow) : null,
 		...(typeof stored['confirmRemove'] === 'boolean' ? { confirmRemove: stored['confirmRemove'] } : {}),
+		...(EXPANDS.some((known) => known === stored['expand']) ? { expand: stored['expand'] } : {}),
+		// The start is shown as it counts: where one row is open at a time, `all` is `first`.
+		...(STARTS.some((known) => known === stored['start']) ? { start: readStart(stored['start'], readExpand(stored['expand'])) } : {}),
 	};
 }
 
@@ -288,7 +368,7 @@ export function fromSettings(options: unknown, edited: unknown): Row {
 	const given = toSettings(stored);
 
 	for (const [key, value] of Object.entries(isRow(edited) ? edited : {})) {
-		if (sameValue(value ?? null, given[key] ?? null)) continue;
+		if (key === DROPPED || sameValue(value ?? null, given[key] ?? null)) continue;
 		next[key] = key === 'fields' ? (Array.isArray(value) ? value.filter(isRow) : []).map(fromEditorRow) : value;
 	}
 

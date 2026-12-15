@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useAppText } from './i18n';
+import { useAppText, useTexts } from './i18n';
 import { fromSettings, settingsForm, toSettings } from './settings';
 
 /**
@@ -21,9 +21,10 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<{ value?: unknown }>();
 const emit = defineEmits<{ input: [value: Record<string, unknown>] }>();
 
+const text = useTexts();
 const t = useAppText();
 
-const fields = computed(() => settingsForm(t, props.value));
+const fields = computed(() => settingsForm(text, t, props.value));
 
 // The values are also the form's initial values, so that it marks no option as
 // edited. What it reports may then hold only some of its keys, which

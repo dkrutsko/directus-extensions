@@ -17,7 +17,7 @@ type Options = Parameters<typeof defineInterface>[0]['options'];
  * `template`, `addLabel`, `sort`, `limit` and `placeholder`
  * (app/src/interfaces/list/list.vue:23-41 in Directus 11.17.4), so a field
  * moves between the two interfaces in either direction with its data and its
- * options. `confirmRemove` is the one key of its own.
+ * options. `confirmRemove` and `expand` are the two keys of its own.
  *
  * The id and the option keys are stored in the schema of every project which
  * uses the interface: never rename them.

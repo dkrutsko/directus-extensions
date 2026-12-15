@@ -26,4 +26,13 @@ test('the demo builds, and every field draws its rows', async ({ page, api }) =>
 	await expect(field('read_only').locator('.ir-row')).toHaveCount(3);
 	await expect(field('read_only').locator('.ir-remove, .ir-add')).toHaveCount(0);
 	await expect(field('podium').locator('.ir-add')).toHaveCount(0);
+	await expect(field('podium').locator('.ir-all')).toHaveCount(1);
+	await expect(field('errands').locator('.ir-add')).toHaveCount(1);
+	await expect(field('errands').locator('.ir-all')).toHaveCount(0);
+	await expect(field('walks').locator('.ir-row')).toHaveCount(3);
+	await expect(field('walks').locator('.ir-all')).toHaveCount(0);
+	await expect(field('podium').locator('.ir-count.ir-full')).toHaveText('3 of 3');
+	await expect(field('shortlist').locator('.ir-count:not(.ir-full)')).toHaveText('2 of 5');
+	await expect(field('agenda').locator('.ir-panel')).toHaveCount(1);
+	await expect(field('packing').locator('.ir-panel')).toHaveCount(2);
 });

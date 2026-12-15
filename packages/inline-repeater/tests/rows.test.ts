@@ -13,6 +13,7 @@ import {
 	removeRow,
 	replaceRow,
 	sameValue,
+	startOpen,
 	toStored,
 	type Listed,
 	type RowState,
@@ -111,6 +112,24 @@ describe('row keys', () => {
 	});
 });
 
+describe('startOpen', () => {
+	const keys = ['a', 'b', 'c'];
+	const items = ['text', { name: 'x' }, { name: 'y' }];
+
+	it('opens nothing, the first row or all rows', () => {
+		expect(startOpen(keys, [{}, {}, {}], 'closed')).toEqual([]);
+		expect(startOpen(keys, [{}, {}, {}], 'first')).toEqual(['a']);
+		expect(startOpen(keys, [{}, {}, {}], 'all')).toEqual(['a', 'b', 'c']);
+	});
+
+	it('only opens what has a form: the first row object, or all of them', () => {
+		expect(startOpen(keys, items, 'first')).toEqual(['b']);
+		expect(startOpen(keys, items, 'all')).toEqual(['b', 'c']);
+		expect(startOpen(keys, [null, 3, 'x'], 'all')).toEqual([]);
+		expect(startOpen([], [], 'all')).toEqual([]);
+	});
+});
+
 describe('afterOutside: the rows after a value which the field did not write', () => {
 	const LIST = [{ name: 'a' }, { name: 'b' }, { name: 'c' }];
 
@@ -152,6 +171,21 @@ describe('afterOutside: the rows after a value which the field did not write', (
 		const state: SetAside = { item: 7, value: LIST, keys: ['k1', 'k2', 'k3'], shown: ['k2', 'k1', 'k3'], open: ['k2'] };
 		expect(afterOutside(state, null, 7, [{ name: 'x' }, { name: 'y' }], 2, keyMaker('n'))).toEqual({ keys: ['k1', 'k2'], shown: null, open: [] });
 		expect(afterOutside(state, null, 7, null, 0, keyMaker('n'))).toEqual({ keys: [], shown: null, open: [] });
+	});
+
+	describe('a field whose rows start open', () => {
+		const first = (keys: string[]) => keys.slice(0, 1);
+
+		it('opens the rows it is told to when the list is one of its own', () => {
+			expect(afterOutside(during, aside, 8, structuredClone(LIST), 3, keyMaker('n'), first)).toEqual({ keys: ['k1', 'n-1', 'n-2'], shown: null, open: ['k1'] });
+			expect(afterOutside(during, aside, 8, structuredClone(LIST), 3, keyMaker('n'), (keys) => keys).open).toEqual(['k1', 'n-1', 'n-2']);
+			expect(afterOutside(during, null, 8, null, 0, keyMaker('n'), first).open).toEqual([]);
+		});
+
+		it('leaves a list which is back as the user left it, closed rows included', () => {
+			expect(afterOutside(during, aside, 7, structuredClone(LIST), 3, keyMaker('n'), (keys) => keys).open).toEqual(['k1', 'k3']);
+			expect(afterOutside(during, { ...aside, open: [] }, 7, structuredClone(LIST), 3, keyMaker('n'), (keys) => keys).open).toEqual([]);
+		});
 	});
 
 	it('never opens a row for a list it has nothing set aside for', () => {
