@@ -31,6 +31,7 @@ export default defineInterface({
 	icon: 'view_agenda',
 	component: InterfaceComponent,
 	types: ['json'],
+	recommendedDisplays: ['inline-repeater'],
 	group: 'selection',
 	// A settings form of our own, since the sub-fields are stored in another
 	// shape than they are edited in. The app mounts a component it finds here

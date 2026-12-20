@@ -28,7 +28,8 @@ interface Text {
 }
 
 export const TEXTS = {
-	// The list in the form. `add` and `empty` are what the stock Repeater shows (list.vue:224, 276).
+	// The list in the form. `add` and `empty` are what the stock Repeater shows
+	// (app/src/interfaces/list/list.vue:224, 276 in Directus 11.17.4).
 	add: { text: 'Create New', app: 'create_new' },
 	empty: { text: 'No items', app: 'no_items' },
 	expand_all: { text: 'Expand All', app: 'expand_all' },
@@ -73,9 +74,9 @@ export const TEXTS = {
 	confirm_remove_label: { text: 'Ask before a row is removed' },
 	confirm_remove_note: { text: 'Without it, a click on the remove button removes the row at once.' },
 	expand: { text: 'Opening Rows' },
-	expand_all_rows: { text: 'Multiple' },
-	expand_many: { text: 'Multiple no Buttons' },
-	expand_one: { text: 'Single' },
+	expand_multiple: { text: 'Multiple' },
+	expand_no_buttons: { text: 'Multiple no Buttons' },
+	expand_single: { text: 'Single' },
 	expand_note: { text: 'The buttons are Expand All and Collapse All. Single closes the open row when another is opened.' },
 	start: { text: 'Starting Rows' },
 	start_closed: { text: 'Closed' },
@@ -90,7 +91,8 @@ export const TEXTS = {
 	dropped_no_key: { text: 'Sub-fields without a key are left out of the rows: {count}.' },
 	dropped_repeated: { text: 'A key can be used once. Only the first sub-field is kept for: {keys}.' },
 
-	// The display, in layouts: how many rows there are, in the plural forms of the language, and its two options.
+	// The display, in layouts: how many rows there are, in the plural forms of the language, how many are not
+	// shown, and its three options.
 	items: { text: 'No Items | One Item | {count} Items', app: 'item_count' },
 	show: { text: 'Show' },
 	show_rows: { text: 'Row Summaries' },
@@ -155,11 +157,21 @@ export function fill(text: string, values: Record<string, string>): string {
 	return text.replace(PLACE, (place, name: string) => (Object.hasOwn(values, name) ? values[name]! : place));
 }
 
+/** The app's own text under a key, or the fallback: for texts which are the app's and not ours. */
+export type Translate = (key: string, fallback: string) => string;
+
+/**
+ * What the app answered for a key, where that is a text: the app answers the
+ * key itself, or nothing, where it has none.
+ */
+export function usable(answer: unknown, key: string): string | null {
+	return typeof answer === 'string' && answer.trim() !== '' && answer !== key ? answer : null;
+}
+
 /** What the app has under a key, or `null`. The places of the text are kept, to be filled when it is used. */
 function found(lookup: Lookup, key: string): string | null {
 	try {
-		const text = lookup(key, PLACES);
-		return typeof text === 'string' && text.trim() !== '' && text !== key ? text : null;
+		return usable(lookup(key, PLACES), key);
 	} catch {
 		// A translation which the app cannot read is none.
 		return null;

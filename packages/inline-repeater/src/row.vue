@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { newRow, summaryText, type SubField } from './fields';
+import type { SubField } from './fields';
 import { provideNestedReport } from './nested-validation';
-import { missingIn, missingText, type NestedError, type Words } from './required';
-import { isRow } from './rows';
+import type { NestedError, Words } from './required';
+import type { Row } from './rows';
 import type { TextOf } from './texts';
 
 /**
@@ -25,6 +25,12 @@ const props = defineProps<{
 	rowKey: string;
 	/** The stored element: a row object, or whatever else the list holds at this place. */
 	item: unknown;
+	/** What the summary is drawn from: the row over the default values of its sub-fields (see `RowView` in fields.ts). An element which is no row has none. */
+	values: Row | undefined;
+	/** The summary as text, which names the buttons of the row. Empty where the row has none. */
+	summary: string;
+	/** What the row lacks of its required sub-fields, as text. Empty when nothing is missing. */
+	missing: string;
 	/** The place of the row on screen, from 1. */
 	position: number;
 	fields: SubField[];
@@ -67,20 +73,17 @@ const emit = defineEmits<{
 }>();
 
 /** Only a row object has a form. Anything else in the list is shown, can be moved and removed, and is left as it is. */
-const openable = computed(() => isRow(props.item));
+const openable = computed(() => props.values !== undefined);
 
-/** What the summary is drawn from: the row over the default values, as the stock Repeater draws it (list.vue:258-263). */
-const shown = computed(() => ({ ...newRow(props.fields), ...(isRow(props.item) ? props.item : {}) }));
-
-const label = computed(() => summaryText(props.template, props.item, props.fields) || props.words.row(props.position));
+const label = computed(() => props.summary || props.words.row(props.position));
 
 /** The summary can be empty, and then the toggle needs a name of its own. */
-const unnamed = computed(() => summaryText(props.template, props.item, props.fields) === '');
+const unnamed = computed(() => props.summary === '');
 
 // A row which is open shows what is missing in its form, by the asterisk and
 // the empty input. A closed row says it in its header.
-const missing = computed(() => (props.editable && !props.open ? missingText(missingIn(props.item, props.fields, props.words)) : ''));
-const missingLabel = computed(() => props.text('missing', { fields: missing.value }));
+const lacks = computed(() => (props.editable && !props.open ? props.missing : ''));
+const missingLabel = computed(() => props.text('missing', { fields: lacks.value }));
 
 // A field inside this row which reports errors of its own (a repeater in a
 // repeater) reports them to the row, which hands them to the list.
@@ -138,14 +141,14 @@ function onKey(event: KeyboardEvent) {
 				@keydown="onKey"
 			>
 				<v-icon class="ir-chevron" name="chevron_right" aria-hidden="true" />
-				<render-template class="ir-summary" :fields="fields" :item="shown" :template="template" :direction="direction" />
+				<render-template class="ir-summary" :fields="fields" :item="values" :template="template" :direction="direction" />
 			</button>
 
 			<div v-else class="ir-toggle ir-fixed">
 				<value-null />
 			</div>
 
-			<span v-if="missing" v-tooltip="missingLabel" class="ir-mark" role="img" :aria-label="missingLabel">
+			<span v-if="lacks" v-tooltip="missingLabel" class="ir-mark" role="img" :aria-label="missingLabel">
 				<v-icon name="error" small />
 			</span>
 
@@ -254,7 +257,13 @@ function onKey(event: KeyboardEvent) {
 		slides back then.
 
 	.ir-dragged
-		The dragged row follows the pointer above the others. Its transform is set by the list.
+		The dragged row follows the pointer above the others. Its transform is set by the list. The pointer is
+		over it all the while, so its rule is as strong as the one for a row under the pointer and comes later.
+
+	forced-colors
+		Under a contrast theme of the system the browser takes the shadow and the colour of the border away, which
+		are what lifts the dragged row off the others. There its border is `Highlight`, and twice as wide inside
+		the box, so nothing moves.
 -->
 <style scoped>
 .ir-row {
@@ -394,7 +403,7 @@ function onKey(event: KeyboardEvent) {
 	transition: transform var(--fast, 125ms) var(--transition, ease);
 }
 
-.ir-dragged {
+.ir-row.ir-dragged {
 	z-index: 2;
 	border-color: var(--theme--primary);
 	box-shadow: var(--theme--popover--menu--box-shadow);
@@ -403,6 +412,14 @@ function onKey(event: KeyboardEvent) {
 
 .ir-dragged > .ir-header .ir-handle {
 	cursor: grabbing;
+}
+
+@media (forced-colors: active) {
+	.ir-row.ir-dragged {
+		border-color: Highlight;
+		outline: var(--theme--border-width) solid Highlight;
+		outline-offset: calc(var(--theme--border-width) * -2);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

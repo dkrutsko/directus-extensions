@@ -2,7 +2,7 @@
 // in which row, and how that is reported to the item form. The unit tests run
 // this file in Node.
 import { defaultOf, readFields, type SubField } from './fields';
-import { isRow, type Row } from './rows';
+import { isRow, own, type Row } from './rows';
 
 /** The id of this interface: a sub-field which uses it is a repeater inside a repeater. */
 export const OWN_INTERFACE = 'inline-repeater';
@@ -43,7 +43,8 @@ export function requiredByCondition(field: SubField): boolean {
  * packages/utils/shared/generate-joi.ts turns `_nnull` into "anything but
  * null" and `_submitted` into "the key is there". A row is checked like a new
  * item, since nothing but the row itself can supply a key it does not have.
- * The stock Repeater asks the same of the row in its drawer (list.vue:64-78).
+ * The stock Repeater asks the same of the row in its drawer
+ * (app/src/interfaces/list/list.vue:64-78).
  *
  * A sub-field whose conditions can change whether it is required is left out
  * altogether: see `requiredByCondition`.
@@ -51,7 +52,7 @@ export function requiredByCondition(field: SubField): boolean {
 export function isMissing(row: Row, field: SubField): boolean {
 	if (field.meta['required'] !== true || requiredByCondition(field)) return false;
 
-	const value = row[field.field];
+	const value = own(row, field.field);
 	return value === null || (value === undefined && defaultOf(field) === undefined);
 }
 
@@ -91,7 +92,7 @@ export function missingIn(row: unknown, fields: readonly SubField[], words: Word
 			continue;
 		}
 
-		const value = row[field.field];
+		const value = own(row, field.field);
 		if (field.meta['interface'] !== OWN_INTERFACE || !Array.isArray(value)) continue;
 
 		const inner = innerFields(field);
@@ -155,8 +156,29 @@ export function rowErrors(
 	message?: string,
 	places?: readonly number[],
 ): NestedError[] {
-	return items.flatMap((item, index) =>
-		missingIn(item, fields, words).map((missing) => {
+	return errorsOf(
+		fieldKey,
+		items.map((item) => missingIn(item, fields, words)),
+		words,
+		message,
+		places,
+	);
+}
+
+/**
+ * The same errors from what is missing in each row, by its place in the
+ * stored list, for a caller which has worked that out already: the list
+ * marks each closed row with it as well.
+ */
+export function errorsOf(
+	fieldKey: string,
+	perRow: readonly (readonly Missing[])[],
+	words: Words = WORDS,
+	message?: string,
+	places?: readonly number[],
+): NestedError[] {
+	return perRow.flatMap((ofRow, index) =>
+		ofRow.map((missing) => {
 			const path = [String(index), ...missing.path];
 			const labels = [words.row(places?.[index] ?? index + 1), ...missing.labels];
 

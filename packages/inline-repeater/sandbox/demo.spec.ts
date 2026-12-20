@@ -1,14 +1,16 @@
-// The smoke test of the demo of the Inline Repeater (../demo/demo.mjs): the sandbox builds it from its definition, and
-// every field of its form draws what its value and options ask for: rows, the text of an empty list, or a notice.
+// The smoke test of the demo of the Inline Repeater (../demo/demo.mjs): the sandbox builds it from its definition,
+// every field of its forms draws what its value and options ask for (rows, the text of an empty list, or a notice),
+// and every value in the table of the display's collection is drawn by the display.
 // ../../../sandbox/README.md, "Demos", has how demos work.
 import { checkDemo } from '../../../sandbox/support/demo.ts';
 import { expect, test } from '../../../sandbox/support/fixtures.ts';
 
-test('the demo builds, and every field draws its rows', async ({ page, api }) => {
+test('the demo builds, every field draws its rows, and every column of the table the display', async ({ page, api }) => {
 	// The interface draws its box for an empty or a wrong value too, so a check of the box alone would pass on a demo
 	// none of whose rows are drawn: every field which holds rows must draw a row.
 	await checkDemo(page, api, 'inline-repeater', {
 		interfaces: { 'inline-repeater': '.inline-repeater > .ir-list > .ir-row' },
+		displays: { 'inline-repeater': '.inline-repeater-display' },
 		fields: {
 			ingredients: '.inline-repeater > .v-notice:has-text("No ingredients yet")',
 			empty: '.inline-repeater > .v-notice:has-text("No items")',
@@ -17,8 +19,29 @@ test('the demo builds, and every field draws its rows', async ({ page, api }) =>
 		},
 	});
 
-	// The rows of the demo say what they are there to show: the one without its email address is marked, the sorted
+	// The table of the display, which `checkDemo` left open: each column by its own options.
+	const cell = (name: string, column: number) =>
+		page
+			.locator('main .v-table tbody tr.table-row')
+			.filter({ has: page.getByText(name, { exact: true }) })
+			.locator('td.cell:not(.select)')
+			.nth(column);
+	await expect(cell('Coast path', 1).locator('.ird-line')).toHaveText('Harbour · one night, Lighthouse · two nights, Old quarry · one night');
+	await expect(cell('Coast path', 1).locator('.ird-more')).toHaveText('+2 more');
+	await expect(cell('Coast path', 2).locator('.ird-more')).toHaveText('+4 more');
+	await expect(cell('Coast path', 3).locator('.ird-line')).toHaveText('Harbour, Lighthouse, Old quarry, Ferry, Island');
+	await expect(cell('Coast path', 4)).toHaveText('5 Items');
+	await expect(cell('Canal loop', 5).locator('.ird-line')).toHaveText('Lock · a morning, Mill · one night');
+	await expect(cell('Canal loop', 6).locator('.display-labels')).toHaveText('In Progress');
+	await expect(cell('Not planned yet', 1).locator('.null')).toHaveCount(1);
+
+	// Back in the form of the interface, with its groups open. The rows of the demo say what they are there to show: the one without its email address is marked, the sorted
 	// field is shown as it is stored, and the read-only field has nothing to change it with.
+	await page.goto('/admin/content/demo_inline_repeater');
+	await page.locator('main .v-form .field').first().waitFor();
+	const closed = page.locator('main .group-detail > .toggle-btn:has(.v-divider:not(.active))');
+	while ((await closed.count()) > 0) await closed.first().click();
+
 	const field = (key: string) => page.locator(`main .field[data-field="${key}"]`);
 	await expect(field('contacts').locator('.ir-mark')).toHaveCount(1);
 	await expect(field('hours').locator('.ir-summary').first()).toHaveText('Saturday: 08:00 to 13:00');

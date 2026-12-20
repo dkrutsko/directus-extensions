@@ -3,7 +3,8 @@
 //
 // The stored value is the stock Repeater's (app/src/interfaces/list/list.vue
 // in Directus 11.17.4): a JSON array with one plain object per row, or `null`
-// when there are no rows (list.vue:201-207). Never an empty array.
+// when there are no rows (app/src/interfaces/list/list.vue:201-207). Never an
+// empty array.
 
 /** One row: a plain object keyed by sub-field key. */
 export type Row = Record<string, unknown>;
@@ -18,6 +19,15 @@ export type Reading = { state: 'empty' | 'rows' | 'incompatible'; items: unknown
 /** A plain object. An element of the list which is not one is shown, kept and never opened. */
 export function isRow(value: unknown): value is Row {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * What a row holds under a key of its own, or `undefined`. A key which the
+ * row only inherits, as every object does `constructor` and `toString`, is
+ * not a value of the row.
+ */
+export function own(row: Row, key: string): unknown {
+	return Object.hasOwn(row, key) ? row[key] : undefined;
 }
 
 export function readValue(value: unknown): Reading {
@@ -134,6 +144,87 @@ export function afterOutside(
 
 	const keys = fitKeys(state.keys, length, mint);
 	return { keys, shown: null, open: start(keys) };
+}
+
+/**
+ * What was written last, until the form hands it back as the value: the list,
+ * the keys which go with it, the value which was emitted for it and the order
+ * to show it in.
+ */
+export type Written = Listed & { value: unknown[] | null; shown: string[] | null };
+
+/**
+ * Everything the field keeps about the list it shows.
+ *
+ * - `items` are the rows which are drawn. The form hands the field a copy of
+ *   its value whenever any field of the item changes
+ *   (app/src/components/v-form/v-form.vue:89-95 in Directus 11.17.4), and a
+ *   copy which holds the same data is not taken: the rows stay the objects
+ *   they were, so nothing which is drawn from an untouched row is drawn again.
+ * - `item` is the primary key the list arrived with, `value` the value it was
+ *   read from.
+ * - `standIn` says that the list arrived while the page was loading: the
+ *   default value of the field, or the list which was saved under the key the
+ *   form gives an item which is still loading.
+ * - `aside` is the list which was shown before the page began to load (see
+ *   `afterOutside`).
+ */
+export type Kept = RowState & { items: unknown[]; item: unknown; value: unknown; standIn: boolean; aside: SetAside | null };
+
+/** What a field keeps before it has seen a value. */
+export const NOTHING_KEPT: Kept = { items: [], keys: [], shown: null, open: [], item: undefined, value: undefined, standIn: false, aside: null };
+
+/**
+ * What a value which arrives is, and what the field keeps after it.
+ *
+ * - `own`: what the field wrote last came back. The keys are the ones the
+ *   change was made with, and only the row which was changed is a new object.
+ * - `same`: the same data for the same item, which the form hands over again
+ *   with every change of any other field. Nothing changes, the rows included.
+ * - `outside`: the value was replaced from outside: the item loaded, a
+ *   revision was restored, another user's change arrived, the page is loading,
+ *   or the form now shows another item, be it with the very same rows. What is
+ *   open then is `afterOutside`'s to say.
+ *
+ * What the field showed before the page began to load is set aside until the
+ * page has loaded, however many values it hands over meanwhile. After a save
+ * it hands over the default value and then the saved list; a page which also
+ * waits for the permissions of the item hands the saved list over twice, the
+ * first time still under the key of an item which is loading
+ * (app/src/composables/use-item/index.ts:93 and
+ * app/src/modules/content/routes/item.vue:272-274). A list which arrived while
+ * the page was loading therefore never takes the place of what is set aside.
+ *
+ * `loading` is the form's word that the page is loading, `start` which rows of
+ * a list of its own are open to begin with.
+ */
+export function arrive(
+	kept: Kept,
+	written: Written | null,
+	value: unknown,
+	item: unknown,
+	loading: boolean,
+	mint: () => string,
+	start: (keys: string[], items: readonly unknown[]) => string[] = () => [],
+): { kind: 'own' | 'same' | 'outside'; kept: Kept } {
+	if (written && sameValue(value ?? null, written.value)) {
+		return { kind: 'own', kept: { ...kept, items: written.items, keys: written.keys, shown: written.shown, item, value, standIn: false, aside: null } };
+	}
+
+	const items = readValue(value).items;
+
+	if (item === kept.item && kept.keys.length === items.length && sameValue(value ?? null, kept.value ?? null)) {
+		return { kind: 'same', kept: { ...kept, value } };
+	}
+
+	const before: SetAside = { keys: kept.keys, shown: kept.shown, open: kept.open, item: kept.item, value: kept.value };
+	const after = afterOutside(before, kept.aside, item, value, items.length, mint, (fresh) => start(fresh, items));
+
+	// A list which is shown for real is set aside when it is replaced. A stand-in is not: what was set aside
+	// before it stays until the page has loaded, and is let go of then.
+	const aside = kept.standIn ? (loading ? kept.aside : null) : kept.keys.length > 0 ? before : null;
+
+	return { kind: 'outside', kept: { items, ...after, item, value, standIn: loading, aside } };
 }
 
 /**

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readFields } from '../src/fields';
-import { foldErrors, isMissing, missingIn, missingText, requiredByCondition, rowErrors } from '../src/required';
+import { errorsOf, foldErrors, isMissing, missingIn, missingText, requiredByCondition, rowErrors } from '../src/required';
 
 const fields = readFields([
 	{ field: 'service', meta: { required: true } },
@@ -10,33 +10,57 @@ const fields = readFields([
 const [service] = fields;
 
 describe('isMissing', () => {
-	it('is true for null and for a key the row does not have', () => {
+	test('is true for null and for a key the row does not have', () => {
 		expect(isMissing({ service: null }, service!)).toBe(true);
 		expect(isMissing({}, service!)).toBe(true);
 		expect(isMissing({ service: undefined }, service!)).toBe(true);
 	});
 
-	it('is false for a value, an empty text and an empty list included, as for a field of the item', () => {
+	test('is false for a value, an empty text and an empty list included, as for a field of the item', () => {
 		for (const value of ['video', '', 0, false, [], {}, ['a']]) expect(isMissing({ service: value }, service!), JSON.stringify(value)).toBe(false);
 	});
 
-	it('is false for a sub-field which is not required', () => {
+	test('is false for a sub-field which is not required', () => {
 		const [, url] = fields;
 		expect(isMissing({}, url!)).toBe(false);
 		expect(isMissing({ url: null }, url!)).toBe(false);
 	});
 
-	it('only takes `required: true` for required', () => {
+	test('only takes `required: true` for required', () => {
 		for (const required of ['true', 1, {}, null, false]) {
 			const [field] = readFields([{ field: 'a', meta: { required } }]);
 			expect(isMissing({}, field!)).toBe(false);
 		}
 	});
 
-	it('counts the default value the form shows for a key the row does not have, but not for null', () => {
+	test('counts the default value the form shows for a key the row does not have, but not for null', () => {
 		const [field] = readFields([{ field: 'a', meta: { required: true }, schema: { default_value: 'x' } }]);
 		expect(isMissing({}, field!)).toBe(false);
 		expect(isMissing({ a: null }, field!)).toBe(true);
+	});
+});
+
+describe('a required sub-field whose key is a name every object has', () => {
+	test('is missing in a row which has no such key of its own', () => {
+		for (const key of ['constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+			const [field] = readFields([{ field: key, meta: { required: true } }]);
+
+			expect(isMissing({}, field!), key).toBe(true);
+			expect(isMissing({ [key]: 'x' }, field!), key).toBe(false);
+		}
+	});
+});
+
+describe('errorsOf', () => {
+	test('is rowErrors for what was worked out already', () => {
+		const items = [{ service: 'video' }, {}, 'text', { service: null }];
+		const perRow = items.map((item) => missingIn(item, fields));
+
+		expect(errorsOf('links', perRow, undefined, 'Value is required', [2, 1, 3, 4])).toEqual(
+			rowErrors('links', items, fields, undefined, 'Value is required', [2, 1, 3, 4]),
+		);
+		expect(errorsOf('links', perRow)).toHaveLength(2);
+		expect(errorsOf('links', [])).toEqual([]);
 	});
 });
 
@@ -44,7 +68,7 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 	const rule = { kind: { _eq: 'simple' } };
 	const withConditions = (required: unknown, conditions: unknown) => readFields([{ field: 'detail', meta: { required, conditions } }])[0]!;
 
-	it('is never counted as missing when a condition can make it optional', () => {
+	test('is never counted as missing when a condition can make it optional', () => {
 		const field = withConditions(true, [{ name: 'Simple', rule, required: false }]);
 		expect(requiredByCondition(field)).toBe(true);
 
@@ -54,7 +78,7 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 		expect(missingText(missingIn({ kind: 'simple' }, [field]))).toBe('');
 	});
 
-	it('is never counted as missing when a condition can make it required', () => {
+	test('is never counted as missing when a condition can make it required', () => {
 		for (const required of [false, undefined, true]) {
 			const field = withConditions(required, [{ name: 'Needed', rule, required: true }]);
 			expect(requiredByCondition(field)).toBe(true);
@@ -63,7 +87,7 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 		}
 	});
 
-	it('counts as any other when its conditions only hide it or make it read-only', () => {
+	test('counts as any other when its conditions only hide it or make it read-only', () => {
 		const field = withConditions(true, [
 			{ name: 'Hidden', rule, hidden: true },
 			{ name: 'Locked', rule, readonly: true, options: { placeholder: 'x' } },
@@ -75,12 +99,19 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 		expect(rowErrors('steps', [{}], [field]).map((error) => error.field)).toEqual(['steps.0.detail']);
 	});
 
-	it('looks at every condition, and takes any value for `required` as setting it', () => {
-		expect(requiredByCondition(withConditions(true, [{ rule, hidden: true }, { rule, required: false }]))).toBe(true);
+	test('looks at every condition, and takes any value for `required` as setting it', () => {
+		expect(
+			requiredByCondition(
+				withConditions(true, [
+					{ rule, hidden: true },
+					{ rule, required: false },
+				]),
+			),
+		).toBe(true);
 		expect(requiredByCondition(withConditions(true, [{ rule, required: null }]))).toBe(true);
 	});
 
-	it('takes conditions which are not a list of objects as none', () => {
+	test('takes conditions which are not a list of objects as none', () => {
 		for (const conditions of [undefined, null, 'required', {}, { required: false }, [], [null, 'required', 3, []]]) {
 			const field = withConditions(true, conditions);
 			expect(requiredByCondition(field)).toBe(false);
@@ -88,7 +119,7 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 		}
 	});
 
-	it('leaves the other sub-fields of the row in the check', () => {
+	test('leaves the other sub-fields of the row in the check', () => {
 		const both = readFields([
 			{ field: 'kind', meta: { required: true } },
 			{ field: 'detail', meta: { required: true, conditions: [{ rule, required: false }] } },
@@ -97,9 +128,20 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 		expect(rowErrors('steps', [{}], both).map((error) => error.field)).toEqual(['steps.0.kind']);
 	});
 
-	it('holds for the sub-fields of a repeater inside a row as well', () => {
+	test('holds for the sub-fields of a repeater inside a row as well', () => {
 		const outer = readFields([
-			{ field: 'items', meta: { interface: 'inline-repeater', options: { fields: [{ field: 'label', meta: { required: true, conditions: [{ rule, required: false }] } }, { field: 'code', meta: { required: true } }] } } },
+			{
+				field: 'items',
+				meta: {
+					interface: 'inline-repeater',
+					options: {
+						fields: [
+							{ field: 'label', meta: { required: true, conditions: [{ rule, required: false }] } },
+							{ field: 'code', meta: { required: true } },
+						],
+					},
+				},
+			},
 		]);
 
 		expect(rowErrors('sections', [{ items: [{}] }], outer).map((error) => error.field)).toEqual(['sections.0.items.0.code']);
@@ -107,7 +149,7 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 });
 
 describe('rowErrors', () => {
-	it('has one error for each row which misses the value, and none for a row which has it', () => {
+	test('has one error for each row which misses the value, and none for a row which has it', () => {
 		const items = [{ service: 'video' }, { service: null }, {}, { service: '' }, { service: [] }];
 
 		expect(rowErrors('links', items, fields)).toEqual([
@@ -116,14 +158,14 @@ describe('rowErrors', () => {
 		]);
 	});
 
-	it('names the row from 1 and the sub-field by its label', () => {
+	test('names the row from 1 and the sub-field by its label', () => {
 		const labelled = readFields([{ field: 'url', meta: { required: true } }]);
 		const [error] = rowErrors('links', [{}], labelled);
 		expect(error!.field).toBe('links.0.url');
 		expect(error!.nestedNames).toEqual({ '0': 'Row 1', url: 'URL' });
 	});
 
-	it('has one error for each missing sub-field of a row', () => {
+	test('has one error for each missing sub-field of a row', () => {
 		const both = readFields([
 			{ field: 'a', meta: { required: true } },
 			{ field: 'b', meta: { required: true } },
@@ -132,18 +174,18 @@ describe('rowErrors', () => {
 		expect(rowErrors('f', [{}], both).map((error) => error.field)).toEqual(['f.0.a', 'f.0.b']);
 	});
 
-	it('has none without rows, without required sub-fields, and for elements which are not rows', () => {
+	test('has none without rows, without required sub-fields, and for elements which are not rows', () => {
 		expect(rowErrors('links', [], fields)).toEqual([]);
 		expect(rowErrors('links', [{}, {}], readFields([{ field: 'a' }]))).toEqual([]);
 		expect(rowErrors('links', [null, 'text', 3, ['a']], fields)).toEqual([]);
 	});
 
-	it('carries the message to print, when one is given', () => {
+	test('carries the message to print, when one is given', () => {
 		expect(rowErrors('links', [{}], fields, undefined, 'Value is required')[0]!.validation_message).toBe('Value is required');
 		expect(rowErrors('links', [{}], fields)[0]).not.toHaveProperty('validation_message');
 	});
 
-	it('names a row by its place on screen, and keeps its place in the stored list in the path', () => {
+	test('names a row by its place on screen, and keeps its place in the stored list in the path', () => {
 		// Stored in sorted order; on screen the third stored row is held first, where it was opened.
 		const items = [{ service: 'a' }, { service: 'b' }, { service: null }];
 		const places = [2, 3, 1];
@@ -157,14 +199,14 @@ describe('rowErrors', () => {
 		expect(rowErrors('links', items, fields)[0]!.nestedNames['2']).toBe('Row 3');
 	});
 
-	it('falls back to the stored place of a row it was given no place for', () => {
+	test('falls back to the stored place of a row it was given no place for', () => {
 		expect(rowErrors('links', [{}, {}], fields, undefined, undefined, [5]).map((error) => error.nestedNames)).toEqual([
 			{ '0': 'Row 5', service: 'Service' },
 			{ '1': 'Row 2', service: 'Service' },
 		]);
 	});
 
-	it('uses the words it is given for a row', () => {
+	test('uses the words it is given for a row', () => {
 		const [error] = rowErrors('links', [{}], fields, { row: (number) => `Zeile ${number}` });
 		expect(error!.nestedNames['0']).toBe('Zeile 1');
 	});
@@ -182,7 +224,7 @@ describe('a repeater inside a repeater', () => {
 		},
 	]);
 
-	it('reports the inner rows through the outer field, with the full path and every label', () => {
+	test('reports the inner rows through the outer field, with the full path and every label', () => {
 		const value = [{ title: 'First', items: [{ label: 'ok' }, { label: null }] }];
 
 		expect(rowErrors('sections', value, outer)).toEqual([
@@ -194,7 +236,7 @@ describe('a repeater inside a repeater', () => {
 		]);
 	});
 
-	it('reports what is missing at both levels', () => {
+	test('reports what is missing at both levels', () => {
 		const value = [{ title: 'ok', items: [{ label: 'ok' }] }, { items: [{}, { label: 'ok' }, {}] }];
 
 		expect(rowErrors('sections', value, outer).map((error) => error.field)).toEqual([
@@ -204,13 +246,15 @@ describe('a repeater inside a repeater', () => {
 		]);
 	});
 
-	it('goes as deep as the definitions go', () => {
+	test('goes as deep as the definitions go', () => {
 		const deep = readFields([
 			{
 				field: 'a',
 				meta: {
 					interface: 'inline-repeater',
-					options: { fields: [{ field: 'b', meta: { interface: 'inline-repeater', options: { fields: [{ field: 'c', meta: { required: true } }] } } }] },
+					options: {
+						fields: [{ field: 'b', meta: { interface: 'inline-repeater', options: { fields: [{ field: 'c', meta: { required: true } }] } } }],
+					},
 				},
 			},
 		]);
@@ -220,7 +264,7 @@ describe('a repeater inside a repeater', () => {
 		expect(missingText(missingIn({ a: [{ b: [{ c: 1 }, {}] }] }, deep))).toBe('A → Row 1 → B → Row 2 → C');
 	});
 
-	it('reports nothing for an inner list which is empty, not a list, or has no definitions', () => {
+	test('reports nothing for an inner list which is empty, not a list, or has no definitions', () => {
 		expect(rowErrors('sections', [{ title: 'ok', items: null }], outer)).toEqual([]);
 		expect(rowErrors('sections', [{ title: 'ok', items: 'text' }], outer)).toEqual([]);
 		expect(rowErrors('sections', [{ title: 'ok' }], outer)).toEqual([]);
@@ -229,19 +273,21 @@ describe('a repeater inside a repeater', () => {
 		expect(rowErrors('sections', [{ items: [{}] }], bare)).toEqual([]);
 	});
 
-	it('reports a required inner repeater without rows as one missing value', () => {
-		const needed = readFields([{ field: 'items', meta: { required: true, interface: 'inline-repeater', options: { fields: [{ field: 'label', meta: { required: true } }] } } }]);
+	test('reports a required inner repeater without rows as one missing value', () => {
+		const needed = readFields([
+			{ field: 'items', meta: { required: true, interface: 'inline-repeater', options: { fields: [{ field: 'label', meta: { required: true } }] } } },
+		]);
 		expect(rowErrors('sections', [{ items: null }], needed).map((error) => error.field)).toEqual(['sections.0.items']);
 	});
 
-	it('does not look into the rows of another interface', () => {
+	test('does not look into the rows of another interface', () => {
 		const stock = readFields([{ field: 'items', meta: { interface: 'list', options: { fields: [{ field: 'label', meta: { required: true } }] } } }]);
 		expect(rowErrors('sections', [{ items: [{}] }], stock)).toEqual([]);
 	});
 });
 
 describe('missingText', () => {
-	it('lists what a row misses by its labels', () => {
+	test('lists what a row misses by its labels', () => {
 		const both = readFields([
 			{ field: 'service', meta: { required: true } },
 			{ field: 'url', meta: { required: true } },
@@ -257,7 +303,7 @@ describe('foldErrors', () => {
 	const inner = [{ field: 'items.2.label', type: 'nnull', code: 'X', nestedNames: { '2': 'Row 3', label: 'Label' } }];
 	const outer = readFields([{ field: 'items', name: 'entries' }]);
 
-	it('puts the field and the row in front of the path, and adds their labels', () => {
+	test('puts the field and the row in front of the path, and adds their labels', () => {
 		expect(foldErrors('sections', 0, outer, inner)).toEqual([
 			{
 				field: 'sections.0.items.2.label',
@@ -268,21 +314,23 @@ describe('foldErrors', () => {
 		]);
 	});
 
-	it('names the row by its place on screen when it is given one', () => {
+	test('names the row by its place on screen when it is given one', () => {
 		const [folded] = foldErrors('sections', 0, outer, inner, undefined, 4);
 		expect(folded!.field).toBe('sections.0.items.2.label');
 		expect(folded!.nestedNames).toEqual({ '0': 'Row 4', items: 'Entries', '2': 'Row 3', label: 'Label' });
 	});
 
-	it('names a sub-field it has no definition for by its key', () => {
+	test('names a sub-field it has no definition for by its key', () => {
 		expect(foldErrors('sections', 4, [], inner)[0]!.nestedNames).toEqual({ '4': 'Row 5', items: 'items', '2': 'Row 3', label: 'Label' });
 	});
 
-	it('takes an error without names or type', () => {
-		expect(foldErrors('f', 1, outer, [{ field: 'items' }])).toEqual([{ field: 'f.1.items', type: 'nnull', nestedNames: { '1': 'Row 2', items: 'Entries' } }]);
+	test('takes an error without names or type', () => {
+		expect(foldErrors('f', 1, outer, [{ field: 'items' }])).toEqual([
+			{ field: 'f.1.items', type: 'nnull', nestedNames: { '1': 'Row 2', items: 'Entries' } },
+		]);
 	});
 
-	it('leaves out what is not an error with a path, and takes anything for a list', () => {
+	test('leaves out what is not an error with a path, and takes anything for a list', () => {
 		expect(foldErrors('f', 0, outer, [null, 'text', {}, { field: '' }, { field: 7 }])).toEqual([]);
 		for (const value of [null, undefined, 'text', {}]) expect(foldErrors('f', 0, outer, value)).toEqual([]);
 	});

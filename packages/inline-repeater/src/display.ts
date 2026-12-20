@@ -11,7 +11,8 @@ type Options = Parameters<typeof defineDisplay>[0]['options'];
 // this while it draws a form of its own, whose component has the app's
 // translations like any other. The published type of `options` wants the
 // field types spelled out, hence the cast.
-const options = ((context: { field?: { meta?: { options?: unknown } | null } | null }) => displayForm(useTexts(), context.field?.meta?.options ?? {})) as unknown as Options;
+const options = ((context: { field?: { meta?: { options?: unknown } | null } | null }) =>
+	displayForm(useTexts(), context.field?.meta?.options ?? {})) as unknown as Options;
 
 /**
  * The Inline Repeater display, for layouts and display templates: the

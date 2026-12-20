@@ -1,7 +1,5 @@
 import { computed, effectScope, getCurrentInstance, type ComputedRef } from 'vue';
-import { fill, plural, PREFIX, TEXTS, textsFor, type Lookup, type TextName, type TextOf } from './texts';
-
-export type Translate = (key: string, fallback: string) => string;
+import { fill, plural, PREFIX, TEXTS, textsFor, usable, type Lookup, type TextName, type TextOf, type Translate } from './texts';
 
 /**
  * The app's `$t`, or `null` where there is none.
@@ -29,10 +27,7 @@ function appLookup(): Lookup | null {
 export function useAppText(): Translate {
 	const translate = appLookup();
 
-	return (key, fallback) => {
-		const text = translate?.(key);
-		return typeof text === 'string' && text !== '' && text !== key ? text : fallback;
-	};
+	return (key, fallback) => usable(translate?.(key), key) ?? fallback;
 }
 
 const ENGLISH = textsFor(null);
@@ -61,6 +56,11 @@ function textsOf(lookup: Lookup | null): Record<TextName, string> {
 /**
  * The texts of the interface (texts.ts) in the user's language. Call the
  * result while rendering or in a computed value, as with `useAppText`.
+ *
+ * It serves the options form of the display too, which is no component of
+ * ours: the app calls for the options of a display while it draws its own
+ * form, and the component it is drawing has the app's `$t` like any other.
+ * Called where there is no component, the texts are English.
  */
 export function useTexts(): TextOf {
 	const lookup = appLookup();
@@ -72,10 +72,15 @@ export function useTexts(): TextOf {
 }
 
 /**
- * How many rows there are, in words: "3 Items". The app picks the plural form
- * of the user's language itself when it is handed the number, which the
- * lookup of the other texts cannot do: the project's translation of `items`
- * first, then the app's own `item_count`, then English.
+ * How many rows there are, in words: "3 Items". The project's translation of
+ * `items` first, then the app's own `item_count`, then English.
+ *
+ * The app picks the plural form of its own text itself when it is handed the
+ * number, which the lookup of the other texts cannot do. A text of the project
+ * it takes literally, bars and all
+ * (app/src/stores/translations.ts:49-56 in Directus 11.17.4), and only puts
+ * the number in: the form is then picked here, by the same rule (`plural`).
+ * A text which is one form already has no bar, and stays as it is.
  */
 export function useCount(): (count: number) => string {
 	const lookup = appLookup() as ((key: string, count: number) => unknown) | null;
@@ -83,13 +88,37 @@ export function useCount(): (count: number) => string {
 	return (count) => {
 		for (const key of lookup ? [PREFIX + 'items', TEXTS.items.app] : []) {
 			try {
-				const text = lookup!(key, count);
-				if (typeof text === 'string' && text.trim() !== '' && text !== key) return text;
+				const text = usable(lookup!(key, count), key);
+				if (text !== null) return plural(text, count);
 			} catch {
 				// A translation which the app cannot read is none.
 			}
 		}
 
 		return plural(TEXTS.items.text, count);
+	};
+}
+
+/**
+ * The language of the page, such as `de-DE`, which the app writes on the root
+ * element whenever the user's language changes
+ * (app/src/lang/set-language.ts:30 in Directus 11.17.4). `undefined` when
+ * there is none.
+ */
+export function pageLanguage(): string | undefined {
+	return typeof document === 'undefined' ? undefined : document.documentElement.lang || undefined;
+}
+
+/**
+ * The language text is ordered in: that of the user. vue-i18n puts `$i18n`
+ * beside `$t`, and its `locale` is tracked like a translation, so a change of
+ * language orders a sorted list again. Without it, the language of the page.
+ */
+export function useLanguage(): () => string | undefined {
+	const i18n: unknown = getCurrentInstance()?.appContext.config.globalProperties['$i18n'];
+
+	return () => {
+		const locale: unknown = typeof i18n === 'object' && i18n !== null ? (i18n as { locale?: unknown }).locale : undefined;
+		return typeof locale === 'string' && locale !== '' ? locale : pageLanguage();
 	};
 }

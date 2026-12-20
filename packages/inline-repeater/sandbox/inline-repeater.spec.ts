@@ -97,6 +97,12 @@ const VALUES = {
 	wide: ['not a row', { name: 'One' }, { name: 'Two' }],
 	solo: [{ name: 'One' }, { name: 'Two' }],
 	fresh: [{ name: 'Stored', status: 'closed', code: 'B2', secret: 'kept' }],
+	sealed: [{ name: 'One' }, { name: 'Two' }],
+	over: [{ name: 'One' }, { name: 'Two' }, { name: 'Three' }],
+	shifts: [
+		{ opens: '09:00', kind: 'early' },
+		{ opens: '12:00', kind: 'late' },
+	],
 };
 
 // The item the tests change, one which stays as it was seeded, and the two with a value which is not a list.
@@ -105,6 +111,7 @@ let still: number;
 let wrongText: number;
 let wrongObject: number;
 let parent: number;
+let parentOfMain: number;
 
 async function seed(api: Api) {
 	await api.drop(PARENTS, COLLECTION);
@@ -119,7 +126,12 @@ async function seed(api: Api) {
 			repeater('links', LINK_OPTIONS),
 			// The same sub-fields, removed without a question; lower on the page than `links`.
 			repeater('quick', { fields: LINK_FIELDS, confirmRemove: false, addLabel: 'Add a link' }),
-			repeater('hours', { fields: [text('day', { width: 'half' }), text('opens', { width: 'half' })], template: '{{day}}: {{opens}}', sort: 'opens', confirmRemove: false }),
+			repeater('hours', {
+				fields: [text('day', { width: 'half' }), text('opens', { width: 'half' })],
+				template: '{{day}}: {{opens}}',
+				sort: 'opens',
+				confirmRemove: false,
+			}),
 			repeater('limited', { fields: [text('name')], limit: 2, confirmRemove: false }),
 			repeater('locked', LINK_OPTIONS, { readonly: true }),
 			// The stock Repeater with the options of `links`; one test changes its interface to ours and back.
@@ -134,7 +146,12 @@ async function seed(api: Api) {
 						field: 'items',
 						name: 'items',
 						type: 'json',
-						meta: { field: 'items', type: 'json', interface: 'inline-repeater', options: { fields: [text('label', { required: true })], confirmRemove: false } },
+						meta: {
+							field: 'items',
+							type: 'json',
+							interface: 'inline-repeater',
+							options: { fields: [text('label', { required: true })], confirmRemove: false },
+						},
 					},
 				],
 				confirmRemove: false,
@@ -143,26 +160,84 @@ async function seed(api: Api) {
 			// `detail` is required, unless a condition on the row's own `kind` says it is not.
 			repeater('conditional', {
 				fields: [
-					{ field: 'kind', name: 'kind', type: 'string', meta: { field: 'kind', type: 'string', width: 'half', interface: 'select-dropdown', options: { choices: [{ text: 'Simple', value: 'simple' }, { text: 'Detailed', value: 'detailed' }] } } },
-					text('detail', { width: 'half', required: true, conditions: [{ name: 'Simple rows need no detail', rule: { kind: { _eq: 'simple' } }, required: false }] }),
+					{
+						field: 'kind',
+						name: 'kind',
+						type: 'string',
+						meta: {
+							field: 'kind',
+							type: 'string',
+							width: 'half',
+							interface: 'select-dropdown',
+							options: {
+								choices: [
+									{ text: 'Simple', value: 'simple' },
+									{ text: 'Detailed', value: 'detailed' },
+								],
+							},
+						},
+					},
+					text('detail', {
+						width: 'half',
+						required: true,
+						conditions: [{ name: 'Simple rows need no detail', rule: { kind: { _eq: 'simple' } }, required: false }],
+					}),
 				],
 				template: '{{kind}}',
 			}),
 			// A field with a default value: three rows in the item, one in the default.
 			repeater('preset', { fields: [text('name')], confirmRemove: false }, {}, { default_value: [{ name: 'From the default' }] }),
 			// Sorted by `n`, with a required `label`.
-			repeater('ranked', { fields: [text('n', { width: 'half' }), text('label', { width: 'half', required: true })], template: '{{n}} {{label}}', sort: 'n' }),
+			repeater('ranked', {
+				fields: [text('n', { width: 'half' }), text('label', { width: 'half', required: true })],
+				template: '{{n}} {{label}}',
+				sort: 'n',
+			}),
 			repeater('empty', { fields: [text('name')], placeholder: 'Nothing here yet' }),
 			// Any number of rows open, without Expand All and Collapse All; full with three rows.
 			repeater('plain', { fields: [text('name')], expand: 'many', limit: 3 }),
 			// One row open at a time. The form of a row is three inputs high.
 			repeater('single', { fields: [text('name'), text('place'), text('notes')], template: '{{name}}', expand: 'one', confirmRemove: false }),
 			// The same, with the rows in the order of `opens`.
-			repeater('timed', { fields: [text('day', { width: 'half' }), text('opens', { width: 'half' })], template: '{{day}}: {{opens}}', sort: 'opens', expand: 'one' }),
+			repeater('timed', {
+				fields: [text('day', { width: 'half' }), text('opens', { width: 'half' })],
+				template: '{{day}}: {{opens}}',
+				sort: 'opens',
+				expand: 'one',
+			}),
 			// The first row is open when the item opens; all rows are; and all of one at a time, which is the first.
 			repeater('opened', { fields: [text('name')], start: 'first' }),
 			repeater('wide', { fields: [text('name')], start: 'all' }),
 			repeater('solo', { fields: [text('name')], expand: 'one', start: 'all' }),
+			// Read-only and without the buttons: nothing is left for the line under the list.
+			repeater('sealed', { fields: [text('name')], expand: 'many' }, { readonly: true }),
+			// More rows than the limit allows, as another interface or an import can write them.
+			repeater('over', { fields: [text('name')], limit: 2, confirmRemove: false }),
+			// Sorted by `opens`, with a dropdown in the row, whose menu is drawn elsewhere in the page.
+			repeater('shifts', {
+				fields: [
+					text('opens', { width: 'half' }),
+					{
+						field: 'kind',
+						name: 'kind',
+						type: 'string',
+						meta: {
+							field: 'kind',
+							type: 'string',
+							width: 'half',
+							interface: 'select-dropdown',
+							options: {
+								choices: [
+									{ text: 'Early', value: 'early' },
+									{ text: 'Late', value: 'late' },
+								],
+							},
+						},
+					},
+				],
+				template: '{{opens}} {{kind}}',
+				sort: 'opens',
+			}),
 			// Sub-fields with a default value, one of them read-only, and one which is hidden.
 			repeater('fresh', {
 				fields: [
@@ -195,6 +270,7 @@ async function seed(api: Api) {
 
 	await api.post('/relations', { collection: PARENTS, field: 'child', related_collection: COLLECTION });
 	parent = (await api.post(`/items/${PARENTS}`, { child: wrongText })).id;
+	parentOfMain = (await api.post(`/items/${PARENTS}`, { child: id })).id;
 }
 
 test.beforeAll(async ({ api }) => {
@@ -205,10 +281,6 @@ test.beforeAll(async ({ api }) => {
 test.beforeEach(async ({ api }) => {
 	await api.patch(`/items/${COLLECTION}/${id}`, VALUES);
 });
-
-//----------------------------------------------------------------------------//
-// What the tests look at                                                     //
-//----------------------------------------------------------------------------//
 
 const fieldOf = (scope: Page | Locator, name: string) => scope.locator(`.field[data-field="${name}"]`).first();
 
@@ -286,10 +358,6 @@ const topOf = async (target: Locator) => (await target.boundingBox())!.y;
 
 /** Waits until no row of a field is opening or closing any more. */
 const settled = (field: Locator) => expect(field.locator('.ir-expand-enter-active, .ir-expand-leave-active')).toHaveCount(0);
-
-//----------------------------------------------------------------------------//
-// Tests                                                                      //
-//----------------------------------------------------------------------------//
 
 test('shows a closed row for each element, with the summary and its spaces, and changes nothing', async ({ page }) => {
 	await openItem(page, COLLECTION, still);
@@ -483,7 +551,12 @@ test('what is open in one item is not open in another item reached inside the ap
 	// A link from one item to another changes the route and keeps the page, and with it every interface, as it is.
 	const go = async (key: number, title: string) => {
 		await page.evaluate(
-			(path) => (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: { $router: { push: (to: string) => unknown } } } } }).__vue_app__.config.globalProperties.$router.push(path),
+			(path) =>
+				(
+					document.querySelector('#app') as unknown as {
+						__vue_app__: { config: { globalProperties: { $router: { push: (to: string) => unknown } } } };
+					}
+				).__vue_app__.config.globalProperties.$router.push(path),
 			`/content/${COLLECTION}/${key}`,
 		);
 
@@ -644,6 +717,21 @@ test('a row is dragged by its handle with the mouse: a gap shows where it lands,
 	await drag(page, first, below, false);
 	await expect(gap).toBeVisible();
 	await expect(rowsOf(links).first()).toHaveClass(/ir-dragged/);
+
+	// The dragged row has the border of what is picked up, though the pointer is over it like over any row.
+	const primary = await page.evaluate(() => {
+		const probe = document.body.appendChild(document.createElement('span'));
+		probe.style.color = 'var(--theme--primary)';
+		const value = getComputedStyle(probe).color;
+		probe.remove();
+		return value;
+	});
+	expect(
+		await rowsOf(links)
+			.first()
+			.evaluate((element) => getComputedStyle(element).borderTopColor),
+	).toBe(primary);
+
 	const list = (await links.locator('.ir-list').boundingBox())!;
 	const shown = (await gap.boundingBox())!;
 	expect(Math.round(shown.y + shown.height)).toBe(Math.round(list.y + list.height));
@@ -703,7 +791,8 @@ test('a row is dragged with a finger, and the page does not scroll under it', as
 			window.addEventListener('pointerdown', (event) => kinds.push(event.pointerType), true);
 		});
 
-		const scrolled = () => page.evaluate(() => Array.from(document.querySelectorAll('*')).reduce((sum, element) => sum + element.scrollTop, 0) + window.scrollY);
+		const scrolled = () =>
+			page.evaluate(() => Array.from(document.querySelectorAll('*')).reduce((sum, element) => sum + element.scrollTop, 0) + window.scrollY);
 		const before = await scrolled();
 
 		// The browser decides off the main thread whether a touch scrolls, from what the page last painted. A finger
@@ -782,7 +871,10 @@ test('after rows change places the form of an open row which holds a frame is dr
 				form.marked = true;
 				if (withFrame) form.appendChild(document.createElement('iframe'));
 			}, frame);
-	const marked = (row: Locator) => panelOf(row).locator('.v-form').evaluate((form: Marked) => form.marked === true);
+	const marked = (row: Locator) =>
+		panelOf(row)
+			.locator('.v-form')
+			.evaluate((form: Marked) => form.marked === true);
 
 	await mark(video(), true);
 	await mark(photos(), false);
@@ -832,7 +924,12 @@ test('the menu of a row duplicates it and moves it up and down, for those who ca
 	await menuOf(second()).click();
 	await menu(page).getByRole('button', { name: 'Duplicate' }).click();
 	await expect(rowsOf(links)).toHaveCount(4);
-	expect(await summaries(links)).toEqual(['video · https://example.com/a', 'photos · https://example.com/b', 'photos · https://example.com/b', 'code · https://example.com/c']);
+	expect(await summaries(links)).toEqual([
+		'video · https://example.com/a',
+		'photos · https://example.com/b',
+		'photos · https://example.com/b',
+		'code · https://example.com/c',
+	]);
 
 	const copy = rowsOf(links).nth(2);
 	await expect(panelOf(copy)).toBeVisible();
@@ -1156,7 +1253,7 @@ test('a related item whose value is not a list still opens in a drawer', async (
 	await expect(page.getByText('An unexpected error occurred')).toHaveCount(0);
 });
 
-test('elements of the list which are not objects are shown, cannot be opened, can be removed and are otherwise kept', async ({ page, api }) => {
+test('elements of the list which are not objects are shown, cannot be opened, can be moved and removed and are otherwise kept', async ({ page, api }) => {
 	await openItem(page, COLLECTION, id);
 
 	const mixed = fieldOf(page, 'mixed');
@@ -1177,10 +1274,18 @@ test('elements of the list which are not objects are shown, cannot be opened, ca
 	await save(page);
 	expect((await stored(api)).mixed).toEqual([{ name: 'Edited' }, null, 'some text']);
 
+	// An element which is no row is moved like one, by its menu, and cannot be copied: there is nothing to edit in a copy.
+	await menuOf(rowsOf(mixed).nth(1)).click();
+	await expect(menu(page).getByRole('button', { name: 'Duplicate' })).toBeDisabled();
+	await menu(page).getByRole('button', { name: 'Move down' }).click();
+	await expect(mixed.locator('button.ir-toggle')).toHaveCount(1);
+	await save(page);
+	expect((await stored(api)).mixed).toEqual([{ name: 'Edited' }, 'some text', null]);
+
 	await removeOf(rowsOf(mixed).nth(1)).click();
 	await expect(rowsOf(mixed)).toHaveCount(2);
 	await save(page);
-	expect((await stored(api)).mixed).toEqual([{ name: 'Edited' }, 'some text']);
+	expect((await stored(api)).mixed).toEqual([{ name: 'Edited' }, null]);
 });
 
 test('without sub-fields there is a notice and nothing to add; an empty list shows its own text, and the add button its label', async ({ page }) => {
@@ -1222,7 +1327,9 @@ test('at the limit there is no add button and no Duplicate, and both return when
 	await expect(menu(page).getByRole('button', { name: 'Duplicate' })).toBeEnabled();
 });
 
-test('without the buttons there is no Expand All and no Collapse All, any number of rows still open, and without an add button the line is gone', async ({ page }) => {
+test('without the buttons there is no Expand All and no Collapse All, any number of rows still open, and at the limit the line holds the count alone', async ({
+	page,
+}) => {
 	await openItem(page, COLLECTION, id);
 
 	const plain = fieldOf(page, 'plain');
@@ -1255,7 +1362,10 @@ test('without the buttons there is no Expand All and no Collapse All, any number
 	await expect(fieldOf(page, 'links').locator('.inline-repeater > .ir-bar .ir-all').getByRole('button')).toHaveCount(2);
 });
 
-test('where one row is open at a time, opening a row closes the one which was open: by a click, by the keyboard, by Add and by Duplicate', async ({ page, api }) => {
+test('where one row is open at a time, opening a row closes the one which was open: by a click, by the keyboard, by Add and by Duplicate', async ({
+	page,
+	api,
+}) => {
 	await openItem(page, COLLECTION, id);
 
 	const single = fieldOf(page, 'single');
@@ -1375,7 +1485,10 @@ test('where one row is open at a time, the row which is opened stays where it is
 	await expect(toggleOf(added)).toBeInViewport({ ratio: 1 });
 });
 
-test('where one row is open at a time in a sorted field, the row which closes goes to its place and the one which is opened keeps its own', async ({ page, api }) => {
+test('where one row is open at a time in a sorted field, the row which closes goes to its place and the one which is opened keeps its own', async ({
+	page,
+	api,
+}) => {
 	await openItem(page, COLLECTION, id);
 
 	const timed = fieldOf(page, 'timed');
@@ -1447,7 +1560,12 @@ test('a field with a limit says how many rows it has of how many, in the colour 
 test('a field can start with its first row open, or with all of them, and keeps what the user opened and closed through a save', async ({ page }) => {
 	const go = async (key: number, title: string) => {
 		await page.evaluate(
-			(path) => (document.querySelector('#app') as unknown as { __vue_app__: { config: { globalProperties: { $router: { push: (to: string) => unknown } } } } }).__vue_app__.config.globalProperties.$router.push(path),
+			(path) =>
+				(
+					document.querySelector('#app') as unknown as {
+						__vue_app__: { config: { globalProperties: { $router: { push: (to: string) => unknown } } } };
+					}
+				).__vue_app__.config.globalProperties.$router.push(path),
 			`/content/${COLLECTION}/${key}`,
 		);
 
@@ -1522,7 +1640,7 @@ test("a text is the project's translation, else the app's own text in the langua
 		'inline-repeater.actions': 'Aktionen für {row}',
 		'inline-repeater.remove_question': '"{row}" entfernen?',
 		'inline-repeater.expand': 'Zeilen öffnen',
-		'inline-repeater.expand_one': 'Einzeln',
+		'inline-repeater.expand_single': 'Einzeln',
 	};
 
 	const clean = async () => {
@@ -1615,7 +1733,9 @@ test('the settings say which sub-fields are left out of the rows: one without a 
 		const form = drawer.locator('.inline-repeater-options');
 		const notice = form.locator(':scope > .field[data-field="dropped"] .v-notice');
 
-		await expect(notice).toHaveText('Sub-fields without a key are left out of the rows: 1. A key can be used once. Only the first sub-field is kept for: url.');
+		await expect(notice).toHaveText(
+			'Sub-fields without a key are left out of the rows: 1. A key can be used once. Only the first sub-field is kept for: url.',
+		);
 		await expect(notice).toHaveClass(/warning/);
 
 		// It stands above the sub-fields, which still list every entry, and has no label of its own.
@@ -1641,7 +1761,10 @@ test('the settings say which sub-fields are left out of the rows: one without a 
 	await expect(drawer.locator('.inline-repeater-options > .field[data-field="dropped"]')).toHaveCount(0);
 });
 
-test('a new row starts with the default values of its sub-fields; a read-only sub-field cannot be edited and a hidden one is not in the form', async ({ page, api }) => {
+test('a new row starts with the default values of its sub-fields; a read-only sub-field cannot be edited and a hidden one is not in the form', async ({
+	page,
+	api,
+}) => {
 	await openItem(page, COLLECTION, id);
 
 	const fresh = fieldOf(page, 'fresh');
@@ -1720,7 +1843,12 @@ test('the settings of a sub-field take a default value, read by its type, and wh
 		await drawer.locator('.header-bar button:has([data-icon="check"])').first().click();
 		await expect(page.locator('#dialog-outlet .v-drawer')).toHaveCount(0);
 
-		const after = (await api.get(`/fields/${COLLECTION}/fresh`)).meta.options.fields as { field: string; type: string; meta: Record<string, unknown>; schema?: unknown }[];
+		const after = (await api.get(`/fields/${COLLECTION}/fresh`)).meta.options.fields as {
+			field: string;
+			type: string;
+			meta: Record<string, unknown>;
+			schema?: unknown;
+		}[];
 
 		expect(after.map((entry) => entry.field)).toEqual(['name', 'status', 'code', 'secret']);
 		expect(after[0]).toMatchObject({ type: 'integer', schema: { default_value: 7 }, meta: { type: 'integer', hidden: true } });
@@ -1734,6 +1862,231 @@ test('the settings of a sub-field take a default value, read by its type, and wh
 	}
 });
 
+test('the settings of a field without options take its sub-fields from the drawer, one by one, and store them in the stock shape', async ({ page, api }) => {
+	const before = (await api.get(`/fields/${COLLECTION}/bare`)).meta.options;
+
+	try {
+		await page.goto(`/admin/settings/data-model/${COLLECTION}/bare`);
+		const drawer = page.locator('#dialog-outlet .v-drawer').first();
+		await drawer.getByText('Interface', { exact: true }).first().click();
+
+		const form = drawer.locator('.inline-repeater-options');
+		const option = (key: string) => form.locator(`:scope > .field[data-field="${key}"]`);
+		const rows = option('fields').locator('.repeater .v-list-item');
+		const sub = () => page.locator('#dialog-outlet .v-drawer').last().locator('.v-form').first();
+		const done = async () => {
+			await page.locator('#dialog-outlet .v-drawer').last().locator('.header-bar button:has([data-icon="check"])').first().click();
+			await expect(page.locator('#dialog-outlet .v-drawer')).toHaveCount(1);
+		};
+
+		// Nothing is stored: every option shows its default, no sub-field is listed, and nothing is marked as edited.
+		await expect(rows).toHaveCount(0);
+		await expect(option('template').locator('input')).toHaveAttribute('placeholder', '{{key}}');
+		await expect(option('expand').locator('input')).toHaveValue('Multiple');
+		await expect(option('start').locator('input')).toHaveValue('Closed');
+		await expect(option('confirmRemove').locator('.v-checkbox')).toHaveClass(/checked/);
+		await expect(form.locator('.field-label.edited')).toHaveCount(0);
+
+		// The first sub-field: a key, and the interface from the app's own picker.
+		await option('fields').getByRole('button', { name: 'Create New' }).click();
+		await sub().locator('.field[data-field="field"] input').fill('title');
+		await expect(sub().locator('.field[data-field="type"] input')).toHaveValue('String');
+		await sub().locator('.field[data-field="interface"] .v-select').click();
+		await menu(page).getByText('Input', { exact: true }).first().click();
+		await done();
+
+		await expect(rows).toHaveCount(1);
+		await expect(rows.locator('.render-template')).toHaveText(['title · input']);
+
+		// The template a row gets without one is the first sub-field.
+		await expect(option('template').locator('input')).toHaveAttribute('placeholder', '{{title}}');
+
+		// A second one, of another type.
+		await option('fields').getByRole('button', { name: 'Create New' }).click();
+		await sub().locator('.field[data-field="field"] input').fill('count');
+		await sub().locator('.field[data-field="type"] .v-select').click();
+		await menu(page).getByText('Integer', { exact: true }).click();
+		await done();
+		await expect(rows).toHaveCount(2);
+
+		// The first is taken away again, and the second is the first then.
+		await rows.first().locator('.item-actions .v-icon').click();
+		await page.locator('#dialog-outlet .v-card-actions').last().getByRole('button', { name: 'Delete' }).click();
+		await expect(rows).toHaveCount(1);
+		await expect(option('template').locator('input')).toHaveAttribute('placeholder', '{{count}}');
+
+		await drawer.locator('.header-bar button:has([data-icon="check"])').first().click();
+		await expect(page.locator('#dialog-outlet .v-drawer')).toHaveCount(0);
+
+		// One definition in the shape of the stock Repeater, and no option which was not touched.
+		const after = (await api.get(`/fields/${COLLECTION}/bare`)).meta.options as { fields: Row[] };
+		expect(Object.keys(after)).toEqual(['fields']);
+		expect(after.fields).toHaveLength(1);
+		expect(after.fields[0]).toMatchObject({ field: 'count', name: 'count', type: 'integer', meta: { field: 'count', type: 'integer' } });
+
+		// The field draws its rows now, and can be added to.
+		await openItem(page, COLLECTION, id);
+		const bare = fieldOf(page, 'bare');
+		await expect(rowsOf(bare)).toHaveCount(1);
+		await expect(bare.locator('.inline-repeater > .v-notice')).toHaveCount(0);
+		await expect(addOf(bare)).toBeVisible();
+	} finally {
+		await api.patch(`/fields/${COLLECTION}/bare`, { meta: { options: before } });
+	}
+});
+
+test('a value which is put back from outside while the form is open closes its rows, and nothing of the old list is left', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	const links = fieldOf(page, 'links');
+	const second = rowsOf(links).nth(1);
+
+	await openRow(second);
+	await inputOf(second, 'url').fill('https://example.com/changed');
+	expect(await summaries(links)).toEqual(['video · https://example.com/a', 'photos · https://example.com/changed', 'code · https://example.com/c']);
+	await expect(edited(page)).not.toHaveCount(0);
+
+	// All changes of the item are discarded, which the app does at once while nobody else is editing the item: the
+	// field gets the list it started with, which is not the one it wrote.
+	await page.locator('.header-bar [data-icon="more_vert"]').last().click();
+	await menu(page).getByText('Discard All Changes', { exact: true }).click();
+
+	await expect(edited(page)).toHaveCount(0);
+	expect(await summaries(links)).toEqual(['video · https://example.com/a', 'photos · https://example.com/b', 'code · https://example.com/c']);
+
+	// Nothing says which row of the new list is which of the old one: all are closed, and open again as any row.
+	await expect(links.locator('.ir-panel')).toHaveCount(0);
+	await toggleOf(second).click();
+	await expect(inputOf(second, 'url')).toHaveValue('https://example.com/b');
+	await expect(edited(page)).toHaveCount(0);
+});
+
+test('in a sorted field a menu of the open row does not let it go, another field does, and so does another field of a drawer', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	const shifts = fieldOf(page, 'shifts');
+	const first = () => rowsOf(shifts).filter({ hasText: 'early' }).first();
+
+	// The early shift now opens last. Its row is open, so it stays first.
+	await openRow(first());
+	await inputOf(first(), 'opens').fill('13:00');
+	expect(await summaries(shifts)).toEqual(['13:00 early', '12:00 late']);
+
+	// The menu of its dropdown is drawn elsewhere in the page. The focus going there has not left the field.
+	await panelOf(first()).locator('.field[data-field="kind"] .v-select').click();
+	await expect(menu(page).getByText('Late', { exact: true })).toBeVisible();
+	expect(await summaries(shifts)).toEqual(['13:00 early', '12:00 late']);
+	await page.keyboard.press('Escape');
+	await expect(menu(page)).toHaveCount(0);
+	expect(await summaries(shifts)).toEqual(['13:00 early', '12:00 late']);
+
+	// Another field of the form has it, and the row goes to its sorted place, still open.
+	await fieldOf(page, 'title').locator('input').click();
+	expect(await summaries(shifts)).toEqual(['12:00 late', '13:00 early']);
+	await expect(panelOf(first())).toBeVisible();
+
+	// The same item in a drawer. Every field of a drawer is drawn where the app draws its dialogs, and one of them
+	// taking the focus has left the field all the same.
+	await page.goto('/admin/content');
+	await openItem(page, PARENTS, parentOfMain);
+	await fieldOf(page, 'child').locator('.item-actions [data-icon="edit"]').click();
+
+	const drawer = page.locator('#dialog-outlet .v-drawer');
+	const hours = fieldOf(drawer, 'hours');
+	const days = async () => (await summaries(hours)).map((summary) => summary.split(':')[0]);
+	const monday = () => rowsOf(hours).filter({ hasText: 'Monday' }).first();
+
+	await expect(rowsOf(hours)).toHaveCount(3);
+	await openRow(monday());
+	await inputOf(monday(), 'opens').fill('13:00');
+	expect(await days()).toEqual(['Monday', 'Saturday', 'Sunday']);
+
+	await fieldOf(drawer, 'title').locator('input').click();
+	expect(await days()).toEqual(['Saturday', 'Sunday', 'Monday']);
+	await expect(panelOf(monday())).toBeVisible();
+});
+
+test('a read-only field without the buttons has no line under its rows; a field with more rows than its limit says so until they are removed', async ({
+	page,
+}) => {
+	await openItem(page, COLLECTION, id);
+
+	// Nothing to add with and nothing to open all rows with: the rows, and no line.
+	const sealed = fieldOf(page, 'sealed');
+	await expect(rowsOf(sealed)).toHaveCount(2);
+	await expect(sealed.locator('.inline-repeater > .ir-bar')).toHaveCount(0);
+	await toggleOf(rowsOf(sealed).first()).click();
+	await expect(panelOf(rowsOf(sealed).first())).toBeVisible();
+
+	// Three rows of two: all are shown, none can be added or copied, and the count is that of a full field.
+	const over = fieldOf(page, 'over');
+	const count = over.locator('.ir-count');
+	await expect(rowsOf(over)).toHaveCount(3);
+	await expect(count).toHaveText('3 of 2');
+	await expect(count).toHaveClass(/ir-full/);
+	await expect(addOf(over)).toHaveCount(0);
+	await menuOf(rowsOf(over).first()).click();
+	await expect(menu(page).getByRole('button', { name: 'Duplicate' })).toBeDisabled();
+	await page.keyboard.press('Escape');
+
+	// They can be removed, and below the limit the field can be added to again.
+	await removeOf(rowsOf(over).last()).click();
+	await expect(count).toHaveText('2 of 2');
+	await expect(addOf(over)).toHaveCount(0);
+	await removeOf(rowsOf(over).last()).click();
+	await expect(count).toHaveText('1 of 2');
+	await expect(count).not.toHaveClass(/ir-full/);
+	await expect(addOf(over)).toBeVisible();
+
+	// The remove button says whether it asks first: a bin where it does, a cross where it does not.
+	await expect(removeOf(rowsOf(fieldOf(page, 'links')).first()).locator('[data-icon="delete"]')).toHaveCount(1);
+	await expect(removeOf(rowsOf(over).first()).locator('[data-icon="close"]')).toHaveCount(1);
+});
+
+test('under a contrast theme of the system the states which a colour told apart are told apart otherwise', async ({ page }) => {
+	await page.emulateMedia({ forcedColors: 'active' });
+	await openItem(page, COLLECTION, id);
+
+	const system = (name: string) =>
+		page.evaluate((colour) => {
+			const probe = document.body.appendChild(document.createElement('span'));
+			probe.style.color = colour;
+			const value = getComputedStyle(probe).color;
+			probe.remove();
+			return value;
+		}, name);
+
+	// A field which cannot be changed: its rows are in the colour of what is disabled.
+	const locked = rowsOf(fieldOf(page, 'locked')).first();
+	expect(await locked.evaluate((element) => getComputedStyle(element).color)).toBe(await system('GrayText'));
+	expect(await locked.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(await system('GrayText'));
+
+	// A full field: the count is bold, since its colour is the colour of all text here.
+	const limited = fieldOf(page, 'limited');
+	const weight = () => limited.locator('.ir-count').evaluate((element) => getComputedStyle(element).fontWeight);
+	const light = await weight();
+	await addOf(limited).click();
+	await expect(limited.locator('.ir-count')).toHaveClass(/ir-full/);
+	expect(Number(await weight())).toBeGreaterThan(Number(light));
+	expect(Number(await weight())).toBe(700);
+
+	// A dragged row and the place it would land at are in the colour of what is selected.
+	const links = fieldOf(page, 'links');
+	const first = rowsOf(links).first();
+	await links.scrollIntoViewIfNeeded();
+	const below = await middle(rowsOf(links).nth(2));
+	await drag(page, first, below.y, false);
+
+	await expect(links.locator('.ir-gap')).toHaveCount(1);
+	expect(await links.locator('.ir-gap').evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(await system('Highlight'));
+	expect(await links.locator('.ir-dragged').evaluate((element) => getComputedStyle(element).borderTopColor)).toBe(await system('Highlight'));
+	expect(await links.locator('.ir-dragged').evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('solid');
+
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	await expect(links.locator('.ir-gap')).toHaveCount(0);
+});
+
 test('fifty rows open at once within a second, and the page does not scroll sideways', async ({ page }) => {
 	await openItem(page, COLLECTION, still);
 
@@ -1741,10 +2094,16 @@ test('fifty rows open at once within a second, and the page does not scroll side
 	await expect(rowsOf(many)).toHaveCount(50);
 	await many.scrollIntoViewIfNeeded();
 
-	// The time from the click until the page has drawn all fifty forms.
+	// The time from the click until all fifty forms are in the page and it has been drawn with them.
 	const took = await many.getByRole('button', { name: 'Expand All' }).evaluate(async (button: HTMLElement) => {
+		const field = button.closest('.inline-repeater')!;
 		const started = performance.now();
 		button.click();
+
+		while (field.querySelectorAll('.ir-panel .v-form').length < 50 && performance.now() - started < 5000) {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		}
+
 		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 		return performance.now() - started;
 	});
@@ -1752,7 +2111,11 @@ test('fifty rows open at once within a second, and the page does not scroll side
 	await expect(many.locator('.ir-panel .v-form')).toHaveCount(50);
 	expect(took).toBeLessThan(1000);
 
-	expect(await page.evaluate(() => Array.from(document.querySelectorAll('html, body, main, #main-content')).every((element) => element.scrollWidth <= element.clientWidth))).toBe(true);
+	expect(
+		await page.evaluate(() =>
+			Array.from(document.querySelectorAll('html, body, main, #main-content')).every((element) => element.scrollWidth <= element.clientWidth),
+		),
+	).toBe(true);
 	await expect(edited(page)).toHaveCount(0);
 });
 
@@ -1783,8 +2146,18 @@ test('at 390 pixels the rows, an open form and the buttons fit without sideways 
 
 	// Nothing of the field is wider than the field, and the page is no wider than it is without the interface: the
 	// app's own content area is one pixel wider than the window at this width, with any fields.
-	expect(await links.evaluate((field) => [field, ...Array.from(field.querySelectorAll('.inline-repeater, .ir-row, .ir-header, .ir-panel'))].every((element) => element.scrollWidth <= element.clientWidth))).toBe(true);
-	const wider = (selector: string) => page.locator(selector).first().evaluate((element) => element.scrollWidth - element.clientWidth);
+	expect(
+		await links.evaluate((field) =>
+			[field, ...Array.from(field.querySelectorAll('.inline-repeater, .ir-row, .ir-header, .ir-panel'))].every(
+				(element) => element.scrollWidth <= element.clientWidth,
+			),
+		),
+	).toBe(true);
+	const wider = (selector: string) =>
+		page
+			.locator(selector)
+			.first()
+			.evaluate((element) => element.scrollWidth - element.clientWidth);
 	expect([await wider('html'), await wider('body'), await wider('main'), await wider('#main-content')]).toEqual([0, 0, 0, 1]);
 });
 
@@ -1886,7 +2259,11 @@ test('the settings show every option, edit the sub-fields with the stock Repeate
 		expect(await form.locator(':scope > .field').evaluateAll((fields) => fields.map((field) => field.getAttribute('data-field')))).toEqual(order);
 
 		const box = async (key: string) => (await option(key).boundingBox())!;
-		for (const [start, end] of [['template', 'addLabel'], ['sort', 'confirmRemove'], ['expand', 'start']] as const) {
+		for (const [start, end] of [
+			['template', 'addLabel'],
+			['sort', 'confirmRemove'],
+			['expand', 'start'],
+		] as const) {
 			expect((await box(start)).y).toBe((await box(end)).y);
 			expect((await box(start)).x).toBeLessThan((await box(end)).x);
 		}

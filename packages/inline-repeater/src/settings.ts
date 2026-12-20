@@ -14,10 +14,7 @@
 import { droppedFields, EXPANDS, readExpand, readFields, readStart, STARTS, templateOf } from './fields';
 import { ROWS_SHOWN } from './shown';
 import { isRow, sameValue, type Row } from './rows';
-import type { TextOf } from './texts';
-
-/** The app's own text under a key, or the fallback: for the names of the field types. */
-export type Translate = (key: string, fallback: string) => string;
+import type { TextOf, Translate } from './texts';
 
 /** A field of a form, as the app's form takes it. */
 export type FormField = { field: string; name: string; type: string; meta: Row; schema?: Row };
@@ -59,6 +56,13 @@ export const KEPT = '$definition';
 
 /** The key the sub-field editor has the default value under, as text. It is not stored: see `fromEditorRow`. */
 export const DEFAULT = 'default_value';
+
+/**
+ * The key a row of the sub-field editor carries the type under which its
+ * default value was stored, so that a change of the type is told from none.
+ * Like `KEPT`, the form keeps it and nothing stores it.
+ */
+export const TYPED = '$type';
 
 const NUMBERS = ['integer', 'bigInteger', 'float', 'decimal'];
 const PARSED = ['json', 'csv', 'geometry'];
@@ -233,8 +237,19 @@ export function droppedText(text: TextOf, fields: unknown): string {
 
 	return [
 		...(unnamed > 0 ? [text('dropped_no_key', { count: String(unnamed) })] : []),
-		...(repeated.length > 0 ? [text('dropped_repeated', { keys: repeated.join(', ') })] : []),
+		...(repeated.length > 0 ? [text('dropped_repeated', { keys: repeated.map(literal).join(', ') })] : []),
 	].join(' ');
+}
+
+/**
+ * A key as the notice prints it. The stock notice reads its text as Markdown
+ * (app/src/interfaces/presentation-notice/presentation-notice.vue:20 in
+ * Directus 11.17.4), and a key is whatever somebody wrote into the options:
+ * every sign which Markdown or HTML would read gets a backslash, so the key
+ * is shown as it is written and never as a link, as emphasis or as markup.
+ */
+function literal(key: string): string {
+	return key.replace(/[\\`*_{}[\]()#+\-.!<>|~&]/g, '\\$&');
 }
 
 /**
@@ -310,9 +325,9 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 				width: 'half',
 				options: {
 					choices: [
-						{ value: 'all', text: text('expand_all_rows') },
-						{ value: 'many', text: text('expand_many') },
-						{ value: 'one', text: text('expand_one') },
+						{ value: 'all', text: text('expand_multiple') },
+						{ value: 'many', text: text('expand_no_buttons') },
+						{ value: 'one', text: text('expand_single') },
 					],
 				},
 				note: text('expand_note'),
@@ -355,7 +370,12 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 						field: DROPPED,
 						name: DROPPED,
 						type: 'alias',
-						meta: { interface: 'presentation-notice', special: ['alias', 'no-data'], width: 'full', options: { color: 'warning', icon: 'warning', text: dropped } },
+						meta: {
+							interface: 'presentation-notice',
+							special: ['alias', 'no-data'],
+							width: 'full',
+							options: { color: 'warning', icon: 'warning', text: dropped },
+						},
 					},
 				]),
 		{
@@ -450,7 +470,7 @@ function toEditorRow(definition: Row): Row {
 		...inner,
 		field: field ?? inner['field'],
 		type: type ?? inner['type'],
-		...(text !== '' ? { [DEFAULT]: text } : {}),
+		...(text !== '' ? { [DEFAULT]: text, [TYPED]: type ?? inner['type'] } : {}),
 		...(Object.keys(kept).length > 0 ? { [KEPT]: kept } : {}),
 	};
 }
@@ -461,16 +481,18 @@ function toEditorRow(definition: Row): Row {
  * one was written by hand.
  */
 function fromEditorRow(row: Row): Row {
-	const { [KEPT]: carried, [DEFAULT]: text, ...meta } = row;
+	const { [KEPT]: carried, [DEFAULT]: text, [TYPED]: typed, ...meta } = row;
 	const { name, ...rest } = isRow(carried) ? carried : {};
 	const own = typeof meta['name'] === 'string' && meta['name'] !== '' ? meta['name'] : meta['field'];
 
-	// The default value: the one which was stored while its text is as it was
-	// shown, so that a value of another shape than its type asks for stays what
-	// it is; else what the text stands for. Without one, no key is stored, and
+	// The default value: the one which was stored while its text and the type
+	// of the sub-field are as they were shown, so that a value of another shape
+	// than its type asks for stays what it is; else what the text stands for
+	// under the type the sub-field has now. Without one, no key is stored, and
 	// no `schema` which would be empty.
 	const { default_value: before, ...schema } = schemaOf(rest);
-	const value = defaultText(before) === defaultText(text) ? before : defaultValue(text, meta['type']);
+	const untouched = defaultText(before) === defaultText(text) && (typed === undefined || typed === meta['type']);
+	const value = untouched ? before : defaultValue(text, meta['type']);
 	const stored = { ...schema, ...(value === undefined || value === null ? {} : { default_value: value }) };
 	const { schema: _, ...others } = rest;
 

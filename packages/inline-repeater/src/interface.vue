@@ -1,13 +1,32 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, useId, watch } from 'vue';
-import { landing, scrollSpeed, shifts, slot, type Box } from './drag';
-import { canAdd, mergeEdit, newRow, readExpand, readFields, readLimit, readSort, readStart, readText, summaryText, templateOf } from './fields';
-import { useTexts } from './i18n';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useId, watch } from 'vue';
+import { leftFor } from './dom';
+import { canAdd, mergeEdit, newRow, readExpand, readFields, readLimit, readSort, readStart, readText, templateOf, viewOf, type RowView } from './fields';
+import { useLanguage, useTexts } from './i18n';
 import { useNestedReport } from './nested-validation';
-import { foldErrors, OWN_INTERFACE, rowErrors, type NestedError, type Words } from './required';
+import { errorsOf, foldErrors, missingIn, missingText, OWN_INTERFACE, type NestedError, type Words } from './required';
 import RepeaterRow from './row.vue';
-import { afterOutside, appendRow, copyOf, heldOrder, insertRow, isRow, keyMaker, moveRow, readValue, removeRow, replaceRow, sameValue, startOpen, toStored, type Listed, type SetAside } from './rows';
+import {
+	appendRow,
+	arrive,
+	copyOf,
+	heldOrder,
+	insertRow,
+	isRow,
+	keyMaker,
+	moveRow,
+	NOTHING_KEPT,
+	readValue,
+	removeRow,
+	replaceRow,
+	startOpen,
+	toStored,
+	type Listed,
+	type Written,
+} from './rows';
 import { sortRows, textOrder } from './sort';
+import { useRowDrag } from './use-drag';
+import { usePin } from './use-pin';
 
 /**
  * The Inline Repeater interface: the stock Repeater with its rows edited in
@@ -22,6 +41,10 @@ import { sortRows, textOrder } from './sort';
  * (app/src/components/v-form/components/form-field-interface.vue:60-85). All
  * of it is declared below, used or not, and attributes do not fall through,
  * so nothing ends up on the root element.
+ *
+ * What a value which arrives means is decided in rows.ts (`arrive`), dragging
+ * a row is use-drag.ts, and keeping a row in place while another closes is
+ * use-pin.ts. The package's AGENTS.md, "How it works", has the rest.
  */
 defineOptions({ inheritAttrs: false });
 
@@ -67,15 +90,12 @@ const props = defineProps<{
 const emit = defineEmits<{ input: [value: unknown[] | null] }>();
 
 const text = useTexts();
+const language = useLanguage();
 const uid = useId();
 const mint = keyMaker(uid);
 
 // Called while the page is drawn, so a row is named in the language of the user.
 const words: Words = { row: (number) => text('row', { number: String(number) }) };
-
-//----------------------------------------------------------------------------//
-// Options                                                                    //
-//----------------------------------------------------------------------------//
 
 const subFields = computed(() => readFields(props.fields));
 const template = computed(() => templateOf(props.template, subFields.value));
@@ -97,8 +117,9 @@ const emptyText = computed(() => readText(props.placeholder) ?? text('empty'));
  * update it: dimmed, as every input of such a page is. With `nonEditable` it
  * is a comparison, of two revisions or of a content version with the main
  * item: the same, but drawn at full strength, as the stock Repeater draws it
- * (list.vue:241-245). Either way nothing can be changed, and nothing is ever
- * reported: the form does not always drop what a disabled field reports.
+ * (app/src/interfaces/list/list.vue:241-245). Either way nothing can be
+ * changed, and nothing is ever reported: the form does not always drop what a
+ * disabled field reports.
  */
 const editable = computed(() => !props.disabled && !props.nonEditable);
 const dimmed = computed(() => props.disabled === true && !props.nonEditable);
@@ -106,21 +127,19 @@ const dimmed = computed(() => props.disabled === true && !props.nonEditable);
 /** Rows are ordered by hand unless a sub-field orders them. */
 const movable = computed(() => editable.value && sortKey.value === null);
 
-// The app keeps the user's language on the root element. Text is ordered the
-// way that language orders it.
-const order = computed(() => textOrder(typeof document === 'undefined' ? null : document.documentElement.lang));
-
-//----------------------------------------------------------------------------//
-// The rows                                                                   //
-//----------------------------------------------------------------------------//
+/** Text is ordered the way the language of the user orders it. */
+const order = computed(() => textOrder(language()));
 
 const reading = computed(() => readValue(props.value));
 
 /**
- * The key of each stored row, by position (see `Listed` in rows.ts), and the
- * keys in the order the rows are shown in when that is not the stored order:
- * with a sort option an open row stays where it is on screen.
+ * The rows which are drawn, the key of each by its place in that list (see
+ * `Listed` in rows.ts), and the keys in the order the rows are shown in when
+ * that is not the stored order: with a sort option an open row stays where it
+ * is on screen. The rows are not read from the value directly: see `Kept` in
+ * rows.ts for why they stay the objects they were.
  */
+const items = shallowRef<unknown[]>([]);
 const keys = shallowRef<string[]>([]);
 const shown = shallowRef<string[] | null>(null);
 
@@ -128,17 +147,20 @@ const shown = shallowRef<string[] | null>(null);
 const open = reactive(new Set<string>());
 
 /**
- * What was written last, until the form hands it back as the value: the list,
- * the keys which go with it and the order to show it in. A second change in
- * the same instant starts from here, not from a value which is already old.
+ * What was written last, until the form hands it back as the value. A second
+ * change in the same instant starts from here, not from a value which is
+ * already old.
  */
-let written: (Listed & { value: unknown[] | null; shown: string[] | null }) | null = null;
+let written: Written | null = null;
 
-/** The value the keys were worked out for. */
-let seen: unknown;
+/** What else is kept about the list which is shown: the item and the value it arrived with, and what is set aside (see `Kept`). */
+let memory = { item: NOTHING_KEPT.item, value: NOTHING_KEPT.value, standIn: NOTHING_KEPT.standIn, aside: NOTHING_KEPT.aside };
 
 /** Errors which fields inside the rows reported for themselves, by row and by sub-field. */
 const reported = reactive(new Map<string, Map<string, NestedError[]>>());
+
+/** What the dialog asks about: removing a row, or replacing a value which is not a list. */
+const asking = ref<{ about: 'remove'; key: string; label: string } | { about: 'replace' } | null>(null);
 
 const root = ref<HTMLElement | null>(null);
 const list = ref<HTMLElement | null>(null);
@@ -154,28 +176,8 @@ const list = ref<HTMLElement | null>(null);
  */
 const redrawn = reactive(new Map<string, number>());
 
-/**
- * A row which is being dragged by its handle: where it came from, where it
- * would land, and where every row was when the drag started (see drag.ts).
- */
-const drag = ref<{ key: string; from: number; to: number; boxes: Box[]; gap: number } | null>(null);
-
-/**
- * The rows of the list which the field held before the one it holds now, and
- * the item they belonged to (see `afterOutside` in rows.ts).
- *
- * When an item is saved, the page loads it again, and for a moment hands the
- * field its default value, and "+" for the primary key, before it hands back
- * what was saved. Taken at its word, that would close every open row with
- * each save. So what is replaced from outside is set aside, and taken back
- * when the very same list returns to the same item. It is kept for one value
- * only: the next value from outside either is that list or replaces what is
- * set aside.
- */
-let aside: SetAside | null = null;
-
-/** The item the list which is shown belongs to: the primary key it arrived with. */
-let shownOf: unknown;
+const { drag, pushed, gapBox, grab, cancel: cancelDrag } = useRowDrag(list, movable, drop);
+const { pin, isPinned } = usePin(root);
 
 // The value and the primary key are looked at together, once both are in: the
 // page changes them in one go, and a list has to be judged with the key it
@@ -184,34 +186,24 @@ let shownOf: unknown;
 watch(
 	[() => props.value, () => props.primaryKey],
 	([value, item]) => {
-		const items = readValue(value).items;
+		const before = { items: items.value, keys: keys.value, shown: shown.value, open: [...open], ...memory };
+		const { kind, kept } = arrive(before, written, value, item, props.loading === true, mint, (fresh, arriving) => startOpen(fresh, arriving, start.value));
 
-		if (written && sameValue(value ?? null, written.value)) {
-			// Our own change came back: the keys are the ones it was made with.
-			keys.value = written.keys;
-			shown.value = written.shown;
-			aside = null;
-		} else if (item !== shownOf || keys.value.length !== items.length || !sameValue(value ?? null, seen ?? null)) {
-			// The value was replaced from outside: the item loaded, a revision was
-			// restored, another user's change arrived, the page is loading, or
-			// the form now shows another item, be it with the very same rows.
-			const before = { keys: keys.value, shown: shown.value, open: [...open], item: shownOf, value: seen };
-			// A list of its own starts as the `start` option says. One which is back is as the user left it.
-			const after = afterOutside(before, aside, item, value, items.length, mint, (fresh) => startOpen(fresh, items, start.value));
-
-			aside = before.keys.length > 0 ? before : null;
-			keys.value = after.keys;
-			shown.value = after.shown;
-			open.clear();
-			for (const key of after.open) open.add(key);
-
-			reported.clear();
-			if (drag.value) endDrag(false);
-		}
-
+		items.value = kept.items;
+		keys.value = kept.keys;
+		shown.value = kept.shown;
+		memory = { item: kept.item, value: kept.value, standIn: kept.standIn, aside: kept.aside };
 		written = null;
-		seen = value;
-		shownOf = item;
+
+		if (kind === 'outside') {
+			open.clear();
+			for (const key of kept.open) open.add(key);
+
+			// What was going on belonged to the list which is gone: nothing says which of its rows is which now.
+			reported.clear();
+			asking.value = null;
+			cancelDrag();
+		}
 
 		const present = new Set(keys.value);
 		for (const key of open) if (!present.has(key)) open.delete(key);
@@ -221,18 +213,20 @@ watch(
 	{ immediate: true },
 );
 
-type Shown = { key: string; index: number; item: unknown };
+type Shown = { key: string; index: number; item: unknown; view: RowView | null };
 
-/** The rows in the order they are shown, each with its place in the stored list. */
+/** The rows in the order they are shown, each with its place in the stored list and what is drawn of it. */
 const rows = computed<Shown[]>(() => {
-	const items = reading.value.items;
 	const at = new Map(keys.value.map((key, index) => [key, index]));
 	const held = shown.value;
-	const sequence = held && held.length === items.length && held.every((key) => at.has(key)) ? held : keys.value;
+	const sequence = held && held.length === items.value.length && held.every((key) => at.has(key)) ? held : keys.value;
 
 	return sequence.flatMap((key) => {
 		const index = at.get(key);
-		return index === undefined || index >= items.length ? [] : [{ key, index, item: items[index] }];
+		if (index === undefined || index >= items.value.length) return [];
+
+		const item = items.value[index];
+		return [{ key, index, item, view: viewOf(item, subFields.value, template.value) }];
 	});
 });
 
@@ -240,9 +234,10 @@ const rows = computed<Shown[]>(() => {
 watch(
 	() => rows.value.map((row) => row.key),
 	(now, before) => {
-		const stayed = new Set(now.filter((key) => before.includes(key)));
-		const was = before.filter((key) => stayed.has(key));
-		if (now.filter((key) => stayed.has(key)).every((key, index) => key === was[index])) return;
+		const were = new Set(before);
+		const are = new Set(now);
+		const was = before.filter((key) => are.has(key));
+		if (now.filter((key) => were.has(key)).every((key, index) => key === was[index])) return;
 
 		for (const key of open) {
 			if (root.value?.ownerDocument.getElementById(`${key}-panel`)?.querySelector('iframe')) redrawn.set(key, (redrawn.get(key) ?? 0) + 1);
@@ -251,12 +246,12 @@ watch(
 	{ flush: 'post' },
 );
 
-const openable = computed(() => rows.value.filter(({ item }) => isRow(item)).map(({ key }) => key));
+const openable = computed(() => rows.value.filter(({ view }) => view !== null).map(({ key }) => key));
 const anyOpen = computed(() => openable.value.some((key) => open.has(key)));
 const allOpen = computed(() => openable.value.every((key) => open.has(key)));
 
 const hasFields = computed(() => subFields.value.length > 0);
-const atLimit = computed(() => !canAdd(reading.value.items.length, limit.value));
+const atLimit = computed(() => !canAdd(items.value.length, limit.value));
 const showAdd = computed(() => editable.value && hasFields.value && (reading.value.state === 'incompatible' || !atLimit.value));
 
 /** Expand All and Collapse All: with at least two rows, where the `expand` option has them. */
@@ -268,11 +263,11 @@ const showAll = computed(() => expand.value === 'all' && rows.value.length > 1);
  * can be added.
  */
 const showCount = computed(() => editable.value && hasFields.value && limit.value !== null && reading.value.state !== 'incompatible');
-const countText = computed(() => text('count', { count: String(reading.value.items.length), limit: String(limit.value ?? 0) }));
+const countText = computed(() => text('count', { count: String(items.value.length), limit: String(limit.value ?? 0) }));
 
 /** The list as it is now: what was just written, or what the form holds. */
 function current(): Listed & { shown: string[] | null } {
-	return written ?? { items: reading.value.items, keys: keys.value, shown: shown.value };
+	return written ?? { items: items.value, keys: keys.value, shown: shown.value };
 }
 
 /** An order to show the rows in, or `null` when it is the stored order. */
@@ -308,10 +303,6 @@ function settle(all = false) {
 	shown.value = all ? null : unlessStored(heldOrder(shown.value, keys.value, open), keys.value);
 }
 
-//----------------------------------------------------------------------------//
-// Focus                                                                      //
-//----------------------------------------------------------------------------//
-
 /**
  * Runs once the page is drawn again and the app's dialog has let go of the
  * focus. The dialog holds the focus in a trap, which it opens one tick after
@@ -346,105 +337,29 @@ function focusForm(key: string, tries = 20) {
 	const first = controls.find((control) => !control.matches(':disabled') && control.getClientRects().length > 0);
 
 	// A row which is pinned is kept where it is: the pin shows the control once the rows have stopped moving.
-	if (first) first.focus({ preventScroll: pinned?.key === key });
+	if (first) first.focus({ preventScroll: isPinned(key) });
 	else if (tries > 0) requestAnimationFrame(() => focusForm(key, tries - 1));
 	else focusToggle(key);
 }
 
 // With a sort option, a row which is open is let go to its sorted place when
-// the focus leaves the field. A menu or a dialog of the app is drawn elsewhere
-// in the page, and the focus going there has not left: it belongs to whatever
-// opened it.
-function onFocusOut(event: FocusEvent) {
-	const next = event.relatedTarget;
-	if (!(next instanceof Element) || root.value?.contains(next)) return;
-	if (next.closest('#menu-outlet, #dialog-outlet')) return;
-	settle(true);
+// the focus goes to another field (see `leftFor`). The focus is watched in the
+// whole page and not as it leaves this field: from the menu of a dropdown in a
+// row, which is drawn elsewhere, it goes on to another field without ever
+// leaving this one.
+function onFocusIn(event: FocusEvent) {
+	if (shown.value === null || !root.value) return;
+	if (event.target instanceof Element && leftFor(root.value, event.target)) settle(true);
 }
+
+let page: Document | null = null;
+
+onMounted(() => {
+	page = root.value?.ownerDocument ?? null;
+	page?.addEventListener('focusin', onFocusIn);
+});
 
 const announcement = ref('');
-
-//----------------------------------------------------------------------------//
-// Actions                                                                    //
-//----------------------------------------------------------------------------//
-
-/**
- * The row whose header is kept where it is in the window, and the way to let
- * go of it.
- *
- * Where one row is open at a time, opening a row closes another. One which
- * closes above takes its height away, and the row which was just opened would
- * slide up from under the pointer, or out of the window. So while the panels
- * move, the nearest scrolling area is scrolled by as much as the header of
- * the opened row has moved, on every frame. At the top of that area there is
- * nothing left to scroll by, and the row moves after all. A turn of the wheel
- * or a finger on the page ends it: the user is scrolling then.
- */
-let pinned: { key: string; release: () => void } | null = null;
-
-// A pin lasts while a panel of this field opens or closes: at least until the
-// page has drawn the start of that, and never longer than a second.
-const PIN_LEAST = 100;
-const PIN_MOST = 1000;
-
-function pin(key: string) {
-	pinned?.release();
-
-	const view = root.value?.ownerDocument.defaultView;
-	if (!view) return;
-
-	const started = view.performance.now();
-	const header = () => element(`${key}-toggle`);
-
-	// Where the header is now. A row which is new has none yet: it is pinned where it first appears.
-	let top = header()?.getBoundingClientRect().top ?? null;
-	let scroller: Element | null | undefined;
-	let frame = 0;
-	let over = false;
-
-	const release = () => {
-		if (over) return;
-		over = true;
-		view.cancelAnimationFrame(frame);
-		view.removeEventListener('wheel', release);
-		view.removeEventListener('touchmove', release);
-		if (pinned?.key === key) pinned = null;
-	};
-
-	const step = () => {
-		if (over) return;
-
-		const now = header()?.getBoundingClientRect().top;
-
-		if (now !== undefined && top === null) {
-			top = now;
-		} else if (now !== undefined && top !== null && Math.abs(now - top) >= 0.5) {
-			if (scroller === undefined) scroller = list.value ? scrollerOf(list.value) : null;
-			scroller?.scrollBy({ top: now - top, behavior: 'instant' });
-		}
-
-		const age = view.performance.now() - started;
-		const moving = root.value?.querySelector('.ir-expand-enter-active, .ir-expand-leave-active');
-
-		if (age < PIN_MOST && (moving || age < PIN_LEAST)) {
-			frame = view.requestAnimationFrame(step);
-			return;
-		}
-
-		release();
-
-		// The focus was put into the form of a new row without scrolling to it (see `focusForm`).
-		const active = root.value?.ownerDocument.activeElement;
-		if (active instanceof HTMLElement && element(`${key}-panel`)?.contains(active)) active.scrollIntoView({ block: 'nearest' });
-	};
-
-	pinned = { key, release };
-	view.addEventListener('wheel', release, { passive: true });
-	view.addEventListener('touchmove', release, { passive: true });
-
-	// Once as soon as the page is drawn again, before it is painted: rows which change places do so at once.
-	nextTick(step);
-}
 
 /**
  * Before the row `key` opens: where one row is open at a time, closes the row
@@ -490,8 +405,13 @@ function collapseAll() {
 	settle();
 }
 
-/** What the dialog asks about: removing a row, or replacing a value which is not a list. */
-const asking = ref<{ about: 'remove'; key: string; label: string } | { about: 'replace' } | null>(null);
+/** Writes a list which has a new row in it, under `key`: the row is open, alone where one row is open at a time, and gets the focus once it is drawn. */
+function reveal(key: string, next: Listed) {
+	closeOthers(key);
+	open.add(key);
+	write(next);
+	later(() => focusForm(key));
+}
 
 function add() {
 	if (!showAdd.value) return;
@@ -502,18 +422,12 @@ function add() {
 	}
 
 	const key = mint();
-	closeOthers(key);
-	open.add(key);
-	write(appendRow(current(), newRow(subFields.value), key));
-	later(() => focusForm(key));
+	reveal(key, appendRow(current(), newRow(subFields.value), key));
 }
 
 function replace() {
 	const key = mint();
-	closeOthers(key);
-	open.add(key);
-	write({ items: [newRow(subFields.value)], keys: [key] });
-	later(() => focusForm(key));
+	reveal(key, { items: [newRow(subFields.value)], keys: [key] });
 }
 
 /** `row` is the row as its form was drawn from it, `emitted` what the form reported (see `mergeEdit`). */
@@ -529,12 +443,8 @@ function update(row: Shown, emitted: unknown) {
 function askRemove(row: Shown, position: number) {
 	if (!editable.value) return;
 
-	if (confirms.value) {
-		const label = summaryText(template.value, row.item, subFields.value) || words.row(position);
-		asking.value = { about: 'remove', key: row.key, label };
-	} else {
-		remove(row.key);
-	}
+	if (confirms.value) asking.value = { about: 'remove', key: row.key, label: row.view?.summary || words.row(position) };
+	else remove(row.key);
 }
 
 function remove(key: string) {
@@ -559,10 +469,7 @@ function duplicate(row: Shown) {
 	if (index === -1) return;
 
 	const key = mint();
-	closeOthers(key);
-	open.add(key);
-	write(insertRow(now, index + 1, copyOf(now.items[index]), key));
-	later(() => focusForm(key));
+	reveal(key, insertRow(now, index + 1, copyOf(now.items[index]), key));
 }
 
 function move(row: Shown, by: -1 | 1, from: 'toggle' | 'menu') {
@@ -583,6 +490,17 @@ function move(row: Shown, by: -1 | 1, from: 'toggle' | 'menu') {
 	else later(() => root.value?.querySelector<HTMLElement>(`[data-row="${row.key}"] > .ir-header .ir-more`)?.focus());
 }
 
+/**
+ * A dragged row was dropped. Rows which can be dragged are shown as they are
+ * stored, so the places of the drag are places in the list. Should the list
+ * have changed under the drag, by a key which moved or removed a row, the row
+ * is no longer where it was taken from, and the drop moves nothing.
+ */
+function drop(key: string, from: number, to: number) {
+	const now = current();
+	if (now.keys[from] === key) write(moveRow(now, from, to));
+}
+
 function go(row: Shown, to: 'previous' | 'next' | 'first' | 'last') {
 	const sequence = openable.value;
 	const at = sequence.indexOf(row.key);
@@ -598,183 +516,30 @@ function confirm() {
 	if (question?.about === 'replace') replace();
 }
 
-//----------------------------------------------------------------------------//
-// Dragging                                                                   //
-//----------------------------------------------------------------------------//
-
-// Pointer events cover the mouse, a pen and a finger alike. The handle
-// captures the pointer, so the drag goes on outside the list and the window.
-// The value is written once, when the row is dropped.
-
-// What the drag needs and the page does not draw.
-let grip: {
-	handle: HTMLElement;
-	row: HTMLElement;
-	pointer: number;
-	y: number;
-	offset: number;
-	scroller: Element | null;
-	frame: number;
-} | null = null;
-
-const pushed = computed(() => (drag.value ? shifts(drag.value.boxes, drag.value.from, drag.value.to, drag.value.gap) : []));
-const gapBox = computed(() => (drag.value ? slot(drag.value.boxes, drag.value.from, drag.value.to) : null));
-
-/** The nearest element around the list which scrolls: the page's content, or that of a drawer. */
-function scrollerOf(start: Element): Element | null {
-	for (let parent = start.parentElement; parent; parent = parent.parentElement) {
-		const overflow = getComputedStyle(parent).overflowY;
-		if ((overflow === 'auto' || overflow === 'scroll') && parent.scrollHeight > parent.clientHeight) return parent;
-	}
-
-	return start.ownerDocument.scrollingElement;
-}
-
-function grab(row: Shown, event: PointerEvent) {
-	if (!movable.value || drag.value || !list.value) return;
-	if (event.pointerType === 'mouse' && event.button !== 0) return;
-
-	const handle = event.currentTarget as HTMLElement;
-	const dragged = handle.closest<HTMLElement>('.ir-row');
-	if (!dragged) return;
-
-	// No text is selected and the focus stays where it is.
-	event.preventDefault();
-
-	const origin = list.value.getBoundingClientRect().top;
-	const elements = [...list.value.querySelectorAll<HTMLElement>(':scope > .ir-row')];
-
-	const boxes = elements.map((element) => {
-		const box = element.getBoundingClientRect();
-		return { start: box.top - origin, size: box.height };
-	});
-
-	const from = elements.indexOf(dragged);
-	if (from === -1) return;
-
-	const gap = boxes[1] ? boxes[1].start - (boxes[0]!.start + boxes[0]!.size) : 0;
-
-	grip = {
-		handle,
-		row: dragged,
-		pointer: event.pointerId,
-		y: event.clientY,
-		offset: event.clientY - origin - boxes[from]!.start,
-		scroller: scrollerOf(list.value),
-		frame: 0,
-	};
-
-	drag.value = { key: row.key, from, to: from, boxes, gap };
-
-	handle.setPointerCapture(event.pointerId);
-	handle.addEventListener('pointermove', onDragMove);
-	handle.addEventListener('pointerup', onDragUp);
-	handle.addEventListener('pointercancel', onDragCancel);
-	handle.addEventListener('lostpointercapture', onDragCancel);
-	window.addEventListener('keydown', onDragKey, true);
-
-	grip.frame = requestAnimationFrame(dragFrame);
-}
-
-/** Puts the dragged row under the pointer, and works out where it would land. */
-function follow() {
-	if (!grip || !drag.value || !list.value) return;
-
-	const { boxes, from } = drag.value;
-	const box = boxes[from]!;
-	const end = boxes[boxes.length - 1]!;
-	const pointer = grip.y - list.value.getBoundingClientRect().top;
-
-	// The row stays within the list.
-	const start = Math.max(0, Math.min(pointer - grip.offset, end.start + end.size - box.size));
-	grip.row.style.transform = `translateY(${start - box.start}px)`;
-
-	const to = landing(Math.max(0, Math.min(pointer, end.start + end.size)), boxes, from);
-	if (to !== drag.value.to) drag.value = { ...drag.value, to };
-}
-
-/** Scrolls while the pointer is near an edge of the scrolling area, on every frame of the drag. */
-function dragFrame() {
-	if (!grip) return;
-
-	if (grip.scroller) {
-		const box = grip.scroller.getBoundingClientRect();
-		const speed = scrollSpeed(grip.y, Math.max(0, box.top), Math.min(window.innerHeight, box.bottom));
-
-		if (speed !== 0) {
-			grip.scroller.scrollBy(0, speed);
-			follow();
-		}
-	}
-
-	grip.frame = requestAnimationFrame(dragFrame);
-}
-
-function onDragMove(event: PointerEvent) {
-	if (!grip || event.pointerId !== grip.pointer) return;
-	grip.y = event.clientY;
-	follow();
-}
-
-function onDragUp(event: PointerEvent) {
-	if (grip && event.pointerId === grip.pointer) endDrag(true);
-}
-
-function onDragCancel() {
-	endDrag(false);
-}
-
-// Escape puts the row back. The key is taken before the app sees it, or it
-// would also close the drawer the field may be in.
-function onDragKey(event: KeyboardEvent) {
-	if (event.key !== 'Escape') return;
-	event.preventDefault();
-	event.stopPropagation();
-	endDrag(false);
-}
-
-function endDrag(drop: boolean) {
-	const state = drag.value;
-	const held = grip;
-	if (!state || !held) return;
-
-	drag.value = null;
-	grip = null;
-
-	cancelAnimationFrame(held.frame);
-	held.handle.removeEventListener('pointermove', onDragMove);
-	held.handle.removeEventListener('pointerup', onDragUp);
-	held.handle.removeEventListener('pointercancel', onDragCancel);
-	held.handle.removeEventListener('lostpointercapture', onDragCancel);
-	window.removeEventListener('keydown', onDragKey, true);
-	if (held.handle.hasPointerCapture(held.pointer)) held.handle.releasePointerCapture(held.pointer);
-	held.row.style.transform = '';
-
-	if (drop && state.to !== state.from) write(moveRow(current(), state.from, state.to));
-}
-
-//----------------------------------------------------------------------------//
-// Required sub-fields                                                        //
-//----------------------------------------------------------------------------//
-
 const report = useNestedReport();
 
 const requiredText = computed(() => text('required'));
 
-function onNested(row: Shown, fieldKey: string, list: NestedError[]) {
+/**
+ * What is missing in each row, by its place in the stored list (see
+ * `missingIn`). It is worked out once: a closed row is marked with it, and
+ * the item form is told. Only the copy of the field which can be edited has
+ * any: a read-only field and the panes of a comparison cannot be put right.
+ */
+const missing = computed(() => (editable.value ? items.value.map((item) => missingIn(item, subFields.value, words)) : []));
+
+function onNested(row: Shown, fieldKey: string, errors: NestedError[]) {
 	// A repeater inside a row is checked from here, closed rows included (see `missingIn`).
 	if (subFields.value.find((field) => field.field === fieldKey)?.meta['interface'] === OWN_INTERFACE) return;
 
 	const ofRow = reported.get(row.key) ?? new Map<string, NestedError[]>();
-	ofRow.set(fieldKey, list);
+	ofRow.set(fieldKey, errors);
 	reported.set(row.key, ofRow);
 }
 
 /**
  * Everything which stops the item from being saved: a required value missing
- * in any row, and what fields inside the rows reported. Only the copy of the
- * field which can be edited has any: a read-only field and the panes of a
- * comparison cannot be put right there.
+ * in any row, and what fields inside the rows reported.
  */
 const errors = computed<NestedError[]>(() => {
 	const fieldKey = props.field;
@@ -785,10 +550,10 @@ const errors = computed<NestedError[]>(() => {
 	const places: number[] = [];
 	rows.value.forEach(({ index }, at) => (places[index] = at + 1));
 
-	const own = rowErrors(fieldKey, reading.value.items, subFields.value, words, requiredText.value, places);
+	const own = errorsOf(fieldKey, missing.value, words, requiredText.value, places);
 
 	const inner = rows.value.flatMap(({ key, index }, at) =>
-		[...(reported.get(key)?.values() ?? [])].flatMap((list) => foldErrors(fieldKey, index, subFields.value, list, words, at + 1)),
+		[...(reported.get(key)?.values() ?? [])].flatMap((ofField) => foldErrors(fieldKey, index, subFields.value, ofField, words, at + 1)),
 	);
 
 	return [...own, ...inner];
@@ -802,14 +567,14 @@ let reporting: string | null = null;
 
 watch(
 	[errors, () => props.field],
-	([list, fieldKey]) => {
-		if (reporting !== null && (reporting !== fieldKey || list.length === 0)) {
+	([found, fieldKey]) => {
+		if (reporting !== null && (reporting !== fieldKey || found.length === 0)) {
 			report(reporting, []);
 			reporting = null;
 		}
 
-		if (fieldKey && list.length > 0) {
-			report(fieldKey, list);
+		if (fieldKey && found.length > 0) {
+			report(fieldKey, found);
 			reporting = fieldKey;
 		}
 	},
@@ -817,14 +582,13 @@ watch(
 );
 
 onBeforeUnmount(() => {
-	pinned?.release();
-	if (drag.value) endDrag(false);
+	page?.removeEventListener('focusin', onFocusIn);
 	if (reporting !== null) report(reporting, []);
 });
 </script>
 
 <template>
-	<div ref="root" class="inline-repeater" :class="{ 'ir-dimmed': dimmed, 'ir-dragging': drag !== null }" @focusout="onFocusOut">
+	<div ref="root" class="inline-repeater" :class="{ 'ir-dimmed': dimmed, 'ir-dragging': drag !== null }">
 		<v-notice v-if="!hasFields" type="warning">{{ text('no_fields') }}</v-notice>
 
 		<template v-else>
@@ -838,6 +602,9 @@ onBeforeUnmount(() => {
 					:key="row.key"
 					:row-key="row.key"
 					:item="row.item"
+					:values="row.view?.values"
+					:summary="row.view?.summary ?? ''"
+					:missing="missingText(missing[row.index] ?? [])"
 					:position="at + 1"
 					:fields="subFields"
 					:template="template"
@@ -863,8 +630,8 @@ onBeforeUnmount(() => {
 					@duplicate="duplicate(row)"
 					@move="(by, from) => move(row, by, from)"
 					@go="go(row, $event)"
-					@grab="grab(row, $event)"
-					@nested="(fieldKey, list) => onNested(row, fieldKey, list)"
+					@grab="grab(row.key, $event)"
+					@nested="(fieldKey, found) => onNested(row, fieldKey, found)"
 				/>
 
 				<div v-if="gapBox" class="ir-gap" :style="{ top: `${gapBox.start}px`, height: `${gapBox.size}px` }" />
@@ -915,7 +682,8 @@ onBeforeUnmount(() => {
 
 	.ir-dimmed
 		Read-only: the look of a disabled stock input (app/src/components/v-input.vue:487-493 in Directus
-		11.17.4), as the stock Repeater gives its rows (list.vue:339-341). A comparison of versions is not dimmed.
+		11.17.4), as the stock Repeater gives its rows (app/src/interfaces/list/list.vue:339-341). A comparison of
+		versions is not dimmed.
 
 	.ir-dragging
 		While a row is dragged nothing is selected, and the pointer keeps its look outside the handle.
@@ -933,6 +701,12 @@ onBeforeUnmount(() => {
 
 	.ir-hidden
 		Text for assistive technology only.
+
+	forced-colors
+		Under a contrast theme of the system the browser takes every colour which is not a system colour away. The
+		states which only a colour told apart are then told apart otherwise: the place a dragged row would land at
+		has a border in `Highlight`, a field which is full has its count in bold, and the rows of a field which
+		cannot be changed are in `GrayText`, as the browser paints what is disabled.
 -->
 <style scoped>
 .ir-list {
@@ -992,5 +766,20 @@ onBeforeUnmount(() => {
 	overflow: hidden;
 	white-space: nowrap;
 	clip-path: inset(50%);
+}
+
+@media (forced-colors: active) {
+	.ir-dimmed :deep(.ir-row) {
+		color: GrayText;
+		border-color: GrayText;
+	}
+
+	.ir-gap {
+		border-color: Highlight;
+	}
+
+	.ir-full {
+		font-weight: 700;
+	}
 }
 </style>

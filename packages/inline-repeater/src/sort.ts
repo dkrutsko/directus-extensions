@@ -1,6 +1,6 @@
 // The `sort` option, without Vue, DOM or Directus: rows in ascending order of
 // one sub-field. The unit tests run this file in Node.
-import { isRow, type Listed } from './rows';
+import { isRow, own, type Listed } from './rows';
 
 /** Compares two texts the way the user's language does, with "10" after "9". */
 export type TextOrder = (a: string, b: string) => number;
@@ -51,11 +51,9 @@ export function compareValues(a: unknown, b: unknown, order: TextOrder): number 
  * without one, keep the order they had.
  */
 export function sortRows(list: Listed, key: string, order: TextOrder): Listed {
-	const valueOf = (item: unknown) => (isRow(item) ? item[key] : undefined);
+	const valueOf = (item: unknown) => (isRow(item) ? own(item, key) : undefined);
 
-	const positions = list.items
-		.map((_, index) => index)
-		.sort((a, b) => compareValues(valueOf(list.items[a]), valueOf(list.items[b]), order) || a - b);
+	const positions = list.items.map((_, index) => index).sort((a, b) => compareValues(valueOf(list.items[a]), valueOf(list.items[b]), order) || a - b);
 
 	return { items: positions.map((index) => list.items[index]), keys: positions.map((index) => list.keys[index]!) };
 }

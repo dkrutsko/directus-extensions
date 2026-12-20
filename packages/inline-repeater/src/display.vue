@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { readFields } from './fields';
 import { useCount, useTexts } from './i18n';
-import { BETWEEN, shownOf, shownTemplate, shownText } from './shown';
+import { BETWEEN, shownOf, shownText } from './shown';
 
 /**
  * The Inline Repeater display: one line in a layout, the summaries of the
@@ -41,12 +40,7 @@ const props = defineProps<{
 const text = useTexts();
 const count = useCount();
 
-const own = computed(() => ({ show: props.show, format: props.format, limit: props.limit }));
-const shown = computed(() => shownOf(props.value, own.value, props.interfaceOptions));
-
-// What the template renderer needs beside a row: the sub-fields, with their displays, and the template.
-const fields = computed(() => readFields((props.interfaceOptions as { fields?: unknown } | null | undefined)?.fields));
-const template = computed(() => shownTemplate(own.value, props.interfaceOptions));
+const shown = computed(() => shownOf(props.value, { show: props.show, format: props.format, limit: props.limit }, props.interfaceOptions));
 
 const rowName = (place: number) => text('row', { number: String(place) });
 const line = computed(() => shownText(shown.value, rowName, count));
@@ -61,7 +55,7 @@ const more = computed(() => (shown.value.kind === 'rows' && shown.value.rest > 0
 			<template v-for="(summary, index) in shown.summaries" :key="index">
 				<span v-if="index > 0" v-text="BETWEEN" />
 				<span v-if="summary === null" v-text="rowName(shown.places[index]!)" />
-				<render-template v-else class="ird-row" :fields="fields" :item="shown.items[index]" :template="template" />
+				<render-template v-else class="ird-row" :fields="shown.fields" :item="shown.items[index]" :template="shown.template" />
 			</template>
 		</span>
 

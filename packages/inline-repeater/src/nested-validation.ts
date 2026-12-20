@@ -28,9 +28,7 @@ export function useNestedReport(): Report {
 	const context = inject<unknown>(KEY, null);
 
 	const update =
-		typeof context === 'object' && context !== null
-			? (context as { updateNestedValidationErrors?: unknown }).updateNestedValidationErrors
-			: null;
+		typeof context === 'object' && context !== null ? (context as { updateNestedValidationErrors?: unknown }).updateNestedValidationErrors : null;
 
 	if (typeof update !== 'function') return () => {};
 

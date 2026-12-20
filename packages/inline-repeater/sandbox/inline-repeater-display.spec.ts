@@ -2,10 +2,14 @@
 // table and a calendar show of a field of rows, by the options of the field's interface and by the display's own,
 // and the options form of the display.
 import { expect, test, type Api } from '../../../sandbox/support/fixtures.ts';
+import { BASE_URL } from '../../../sandbox/support/sandbox.ts';
 
 type Page = Parameters<Parameters<typeof test>[2]>[0]['page'];
 
 const COLLECTION = 'sandbox_inline_repeater_shown';
+
+// A collection whose items point to one of the first, to show the display inside a template of a related item.
+const OWNERS = 'sandbox_inline_repeater_shown_owners';
 const DAY = '2026-03-12';
 
 const sub = (key: string, meta: object = {}) => ({ field: key, name: key, type: 'string', meta: { field: key, type: 'string', interface: 'input', ...meta } });
@@ -35,9 +39,11 @@ const LINKS = [
 ];
 
 let calendar: number;
+let narrow: number;
+let cards: number;
 
 async function seed(api: Api) {
-	await api.drop(COLLECTION);
+	await api.drop(OWNERS, COLLECTION);
 
 	await api.post('/collections', {
 		collection: COLLECTION,
@@ -98,12 +104,37 @@ async function seed(api: Api) {
 			bookmark: 'Calendar',
 			layout: 'calendar',
 			layout_options: {
-				calendar: { template: '{{title}}: {{links}} | {{counted}} | {{own}} | {{unnamed}} | {{capped}} | {{tasks}}', startDateField: 'day', viewInfo: { type: 'dayGridMonth', startDateStr: DAY } },
+				calendar: {
+					template: '{{title}}: {{links}} | {{counted}} | {{own}} | {{unnamed}} | {{capped}} | {{tasks}}',
+					startDateField: 'day',
+					viewInfo: { type: 'dayGridMonth', startDateStr: DAY },
+				},
 			},
 		})
 	).id;
 
-	await api.post(`/items/${COLLECTION}`, {
+	// The same table with a column too narrow for one summary and the rest after it.
+	narrow = (
+		await api.post('/presets', {
+			collection: COLLECTION,
+			bookmark: 'Narrow',
+			layout: 'tabular',
+			layout_query: { tabular: { fields: ['title', 'long'], sort: ['id'] } },
+			layout_options: { tabular: { widths: { long: 150 } } },
+		})
+	).id;
+
+	cards = (
+		await api.post('/presets', {
+			collection: COLLECTION,
+			bookmark: 'Cards',
+			layout: 'cards',
+			layout_query: { cards: { sort: ['id'] } },
+			layout_options: { cards: { title: '{{title}}', subtitle: '{{capped}}' } },
+		})
+	).id;
+
+	const full = await api.post(`/items/${COLLECTION}`, {
 		title: 'Full',
 		day: DAY,
 		links: LINKS,
@@ -121,8 +152,60 @@ async function seed(api: Api) {
 		],
 	});
 
-	await api.post(`/items/${COLLECTION}`, { title: 'One', day: DAY, links: LINKS.slice(0, 1), counted: LINKS.slice(0, 1), own: null, stock: null, plain: null, unnamed: null, wrong: null, capped: null, long: null, tasks: null });
-	await api.post(`/items/${COLLECTION}`, { title: 'None', day: DAY, links: [], counted: [], own: [], stock: [], plain: [], unnamed: [], wrong: [], capped: [], long: [], tasks: [] });
+	await api.post(`/items/${COLLECTION}`, {
+		title: 'One',
+		day: DAY,
+		links: LINKS.slice(0, 1),
+		counted: LINKS.slice(0, 1),
+		own: null,
+		stock: null,
+		plain: null,
+		unnamed: null,
+		wrong: null,
+		capped: null,
+		long: null,
+		tasks: null,
+	});
+	// Items which point to the full one, and a table which shows it by a template of its fields.
+	await api.post('/collections', {
+		collection: OWNERS,
+		meta: { icon: 'link' },
+		schema: {},
+		fields: [
+			{ field: 'id', type: 'integer', schema: { is_primary_key: true, has_auto_increment: true }, meta: { hidden: true } },
+			{ field: 'name', type: 'string', schema: {}, meta: { interface: 'input' } },
+			{
+				field: 'trip',
+				type: 'integer',
+				schema: {},
+				meta: { interface: 'select-dropdown-m2o', special: ['m2o'], display: 'related-values', display_options: { template: '{{title}}: {{capped}}' } },
+			},
+		],
+	});
+
+	await api.post('/relations', { collection: OWNERS, field: 'trip', related_collection: COLLECTION });
+	await api.post('/presets', {
+		collection: OWNERS,
+		layout: 'tabular',
+		layout_query: { tabular: { fields: ['name', 'trip'], sort: ['id'] } },
+		layout_options: { tabular: { widths: { trip: 420 } } },
+	});
+	await api.post(`/items/${OWNERS}`, { name: 'Owner', trip: full.id });
+
+	await api.post(`/items/${COLLECTION}`, {
+		title: 'None',
+		day: DAY,
+		links: [],
+		counted: [],
+		own: [],
+		stock: [],
+		plain: [],
+		unnamed: [],
+		wrong: [],
+		capped: [],
+		long: [],
+		tasks: [],
+	});
 }
 
 test.beforeAll(async ({ api }) => {
@@ -130,7 +213,7 @@ test.beforeAll(async ({ api }) => {
 });
 
 test.afterAll(async ({ api }) => {
-	await api.drop(COLLECTION);
+	await api.drop(OWNERS, COLLECTION);
 });
 
 /** The cell of a field in the row of an item, in the table layout. */
@@ -147,7 +230,9 @@ test('the display shows the summaries of the rows in the table layout, or their 
 	await expect(cell(page, 'Full', 'title')).toHaveText('Full');
 
 	// By the options of the interface alone: its template, one summary after the other.
-	await expect(cell(page, 'Full', 'links').locator('.inline-repeater-display')).toHaveText('video · https://example.com/a, photos · https://example.com/b, code · https://example.com/c');
+	await expect(cell(page, 'Full', 'links').locator('.inline-repeater-display')).toHaveText(
+		'video · https://example.com/a, photos · https://example.com/b, code · https://example.com/c',
+	);
 	await expect(cell(page, 'One', 'links').locator('.inline-repeater-display')).toHaveText('video · https://example.com/a');
 
 	// The number of rows, in the app's own words.
@@ -155,7 +240,9 @@ test('the display shows the summaries of the rows in the table layout, or their 
 	await expect(cell(page, 'One', 'counted').locator('.inline-repeater-display')).toHaveText('One Item');
 
 	// The display's own template.
-	await expect(cell(page, 'Full', 'own').locator('.inline-repeater-display')).toHaveText('https://example.com/a, https://example.com/b, https://example.com/c');
+	await expect(cell(page, 'Full', 'own').locator('.inline-repeater-display')).toHaveText(
+		'https://example.com/a, https://example.com/b, https://example.com/c',
+	);
 
 	// A field of the stock Repeater, whose options the display reads as it reads ours.
 	await expect(cell(page, 'Full', 'stock').locator('.inline-repeater-display')).toHaveText('video · https://example.com/a, photos · https://example.com/b');
@@ -191,7 +278,8 @@ test('the display shows the summaries of the rows in the table layout, or their 
 	expect(Math.abs((await part('.ird-more')).y - (await part('.ird-line')).y)).toBeLessThanOrEqual(1);
 
 	// No rows: the app's own sign for no value, for `null` and for an empty list alike.
-	for (const field of ['own', 'stock', 'plain', 'unnamed', 'wrong', 'capped', 'long', 'tasks']) await expect(cell(page, 'One', field).locator('.null')).toHaveCount(1);
+	for (const field of ['own', 'stock', 'plain', 'unnamed', 'wrong', 'capped', 'long', 'tasks'])
+		await expect(cell(page, 'One', field).locator('.null')).toHaveCount(1);
 	for (const field of COLUMNS.slice(1)) {
 		await expect(cell(page, 'None', field).locator('.null')).toHaveCount(1);
 		await expect(cell(page, 'None', field).locator('.inline-repeater-display')).toHaveCount(0);
@@ -206,10 +294,16 @@ test('the display shows the summaries of the rows in the table layout, or their 
 	expect(await line.evaluate((element) => getComputedStyle(element).textOverflow)).toBe('ellipsis');
 	expect(await line.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
 	const edges = async (target: typeof line) => (await target.boundingBox())!;
-	expect((await edges(line)).x + (await edges(line)).width).toBeLessThanOrEqual((await edges(cell(page, 'Full', 'links'))).x + (await edges(cell(page, 'Full', 'links'))).width);
+	expect((await edges(line)).x + (await edges(line)).width).toBeLessThanOrEqual(
+		(await edges(cell(page, 'Full', 'links'))).x + (await edges(cell(page, 'Full', 'links'))).width,
+	);
 
 	// A text which fits is as wide as it is, and nothing of it is cut off.
-	expect(await cell(page, 'One', 'counted').locator('.ird-line').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(false);
+	expect(
+		await cell(page, 'One', 'counted')
+			.locator('.ird-line')
+			.evaluate((element) => element.scrollWidth > element.clientWidth),
+	).toBe(false);
 });
 
 test('a summary is drawn with the displays of the sub-fields, as the header of a row in the form is', async ({ page }) => {
@@ -242,11 +336,142 @@ test('a summary is drawn with the displays of the sub-fields, as the header of a
 	expect((await cell(page, 'Full', 'tasks').boundingBox())!.height).toBe((await cell(page, 'None', 'tasks').boundingBox())!.height);
 
 	// The form draws the same: the header of the first row of the item.
-	await page.locator('table tbody tr.table-row').filter({ has: page.getByText('Full', { exact: true }) }).click();
+	await page
+		.locator('table tbody tr.table-row')
+		.filter({ has: page.getByText('Full', { exact: true }) })
+		.click();
 	const header = page.locator('main .field[data-field="tasks"] .ir-row').first().locator('.ir-summary');
 	await expect(header.locator('.display-labels')).toHaveText('In Progress');
 	await expect(header.locator('.v-icon')).toHaveCount(1);
 	await expect(header).toContainText('Ada');
+});
+
+test('in a column too narrow for it the summaries give way, and how many rows are left out stays', async ({ page }) => {
+	await page.goto(`/admin/content/${COLLECTION}?bookmark=${narrow}`);
+	await expect(page.locator('table tbody tr.table-row')).toHaveCount(3);
+
+	const column = ['title', 'long'];
+	const cellOf = (title: string) =>
+		page
+			.locator('table tbody tr.table-row')
+			.filter({ has: page.getByText(title, { exact: true }) })
+			.locator('td.cell:not(.select)')
+			.nth(column.indexOf('long'));
+
+	const line = cellOf('Full').locator('.ird-line');
+	const more = cellOf('Full').locator('.ird-more');
+	await expect(more).toHaveText('+2 more');
+
+	// The three summaries do not fit and are cut with an ellipsis.
+	expect(await line.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+	expect(await line.evaluate((element) => getComputedStyle(element).textOverflow)).toBe('ellipsis');
+
+	// The rest is whole, on the same line, and inside its cell.
+	expect(await more.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+	const box = async (target: typeof more) => (await target.boundingBox())!;
+	const cell = await box(cellOf('Full'));
+	const rest = await box(more);
+	expect(rest.x).toBeGreaterThanOrEqual((await box(line)).x + (await box(line)).width);
+	expect(rest.x + rest.width).toBeLessThanOrEqual(cell.x + cell.width);
+	expect(rest.width).toBeGreaterThan(30);
+});
+
+test('in a template, of a related item or of a card, each row is shown by its summary, on the line the template is on', async ({ page }) => {
+	// The table of the items which point to the full one: a template with a field of that item. The app hands a
+	// display in a template the rows of a list one by one, so each is a display of its own, and neither the limit of
+	// two which this field has nor a number of rows can show there.
+	await page.goto(`/admin/content/${OWNERS}`);
+	await expect(page.locator('table tbody tr.table-row')).toHaveCount(1);
+
+	const related = page.locator('table tbody tr.table-row td.cell:not(.select)').nth(1);
+	const shown = related.locator('.inline-repeater-display');
+	await expect(shown).toHaveText(['video', 'photos', 'code']);
+	await expect(related.locator('.ird-more')).toHaveCount(0);
+	await expect(related).toContainText('Full:');
+
+	// Never the raw value, which is what a display shows which does not know a single row.
+	await expect(related).not.toContainText('{');
+
+	// One line: the three stand side by side at one height, in a cell no higher than any other.
+	const boxes = await shown.evaluateAll((elements) =>
+		elements.map((element) => element.getBoundingClientRect()).map((box) => ({ top: Math.round(box.top), left: box.left, right: box.right })),
+	);
+	expect(Math.abs(boxes[0]!.top - boxes[2]!.top)).toBeLessThanOrEqual(1);
+	expect(boxes[1]!.left).toBeGreaterThanOrEqual(boxes[0]!.right);
+	expect(boxes[2]!.left).toBeGreaterThanOrEqual(boxes[1]!.right);
+	expect((await related.boundingBox())!.height).toBeLessThan(60);
+
+	// The subtitle of a card is such a template too.
+	await page.goto(`/admin/content/${COLLECTION}?bookmark=${cards}`);
+	const card = page.locator('.card', { hasText: 'Full' }).first();
+	await expect(card.locator('.inline-repeater-display')).toHaveText(['video', 'photos', 'code']);
+	await expect(card).not.toContainText('{');
+});
+
+test("the number of rows and the rest are said in the user's language: by the app's plural forms, or by the project's", async ({ browser, api }) => {
+	const WHO = { email: 'repeater-display-reader@example.com', password: 'sandbox-translator' };
+	const LANGUAGE = 'de-DE';
+
+	const clean = async () => {
+		for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${WHO.email}&fields=id`)) await api.delete(`/users/${user.id}`);
+		for (const entry of await api.get<{ id: string }[]>('/translations?filter[key][_in]=inline-repeater.items,inline-repeater.more&fields=id&limit=-1')) {
+			await api.delete(`/translations/${entry.id}`);
+		}
+	};
+
+	await clean();
+
+	const context = await browser.newContext({ baseURL: BASE_URL });
+
+	try {
+		const { role } = await api.get<{ role: string }>('/users/me?fields=role');
+		await api.post('/users', { ...WHO, role, language: LANGUAGE });
+
+		await context.addCookies([{ name: 'license-banner-dismissed', value: 'true', url: BASE_URL }]);
+		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
+
+		const german = await context.newPage();
+		const errors: string[] = [];
+		german.on('pageerror', (error) => errors.push(String(error)));
+
+		const counted = (title: string) =>
+			german
+				.locator('table tbody tr.table-row')
+				.filter({ has: german.getByText(title, { exact: true }) })
+				.locator('td.cell:not(.select)')
+				.nth(COLUMNS.indexOf('counted'));
+		const capped = () =>
+			german
+				.locator('table tbody tr.table-row')
+				.filter({ has: german.getByText('Full', { exact: true }) })
+				.locator('td.cell:not(.select)')
+				.nth(COLUMNS.indexOf('capped'));
+
+		// Without a translation of the project the number is the app's own text, in the plural form of the language.
+		await german.goto(`/admin/content/${COLLECTION}`);
+		await expect(german.locator('html')).toHaveAttribute('lang', LANGUAGE);
+		await expect(counted('Full').locator('.inline-repeater-display')).toHaveText('3 Elemente');
+		await expect(counted('One').locator('.inline-repeater-display')).toHaveText('Ein Element');
+
+		// The rest has no text of the app: English until the project translates it.
+		await expect(capped().locator('.ird-more')).toHaveText('+1 more');
+
+		// The project's own texts: the forms of the number divided by bars, and the rest.
+		await api.post('/translations', [
+			{ key: 'inline-repeater.items', language: LANGUAGE, value: 'Keine Zeilen | Eine Zeile | {count} Zeilen' },
+			{ key: 'inline-repeater.more', language: LANGUAGE, value: 'und {count} weitere' },
+		]);
+
+		await german.reload();
+		await expect(counted('Full').locator('.inline-repeater-display')).toHaveText('3 Zeilen');
+		await expect(counted('One').locator('.inline-repeater-display')).toHaveText('Eine Zeile');
+		await expect(capped().locator('.ird-more')).toHaveText('und 1 weitere');
+
+		expect(errors).toEqual([]);
+	} finally {
+		await context.close();
+		await clean();
+	}
 });
 
 test('the display as plain text is the same line, in the titles of the calendar layout', async ({ page }) => {
