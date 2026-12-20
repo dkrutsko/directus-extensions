@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
+import { panelId, toggleId } from './dom';
 import type { SubField } from './fields';
 import { provideNestedReport } from './nested-validation';
 import type { NestedError, Words } from './required';
@@ -90,6 +91,28 @@ const missingLabel = computed(() => props.text('missing', { fields: lacks.value 
 provideNestedReport((fieldKey, errors) => emit('nested', fieldKey, errors));
 
 const menuButton = ref<HTMLButtonElement | null>(null);
+const menu = ref<{ activate: () => void } | null>(null);
+
+/**
+ * Whether the menu of the row was asked for yet. Until then its button stands
+ * alone, and the app's menu is drawn behind it with the first click: a list of
+ * many rows would otherwise hold a menu for every row, with all the app hangs
+ * on one, though hardly any is ever opened.
+ */
+const menuUsed = ref(false);
+
+function openMenu(event: MouseEvent) {
+	const button = event.currentTarget as HTMLElement;
+	const focused = button === button.ownerDocument.activeElement;
+
+	menuUsed.value = true;
+
+	// The button is now the one inside the menu. It opens once this click is over, which would else close it again.
+	nextTick(() => {
+		if (focused) menuButton.value?.focus();
+		setTimeout(() => menu.value?.activate(), 0);
+	});
+}
 
 // The menu is told not to hand the focus back when it closes: its way of
 // doing so comes a moment later and would take the focus away from where an
@@ -131,11 +154,11 @@ function onKey(event: KeyboardEvent) {
 
 			<button
 				v-if="openable"
-				:id="`${rowKey}-toggle`"
+				:id="toggleId(rowKey)"
 				class="ir-toggle"
 				type="button"
 				:aria-expanded="open"
-				:aria-controls="open ? `${rowKey}-panel` : undefined"
+				:aria-controls="open ? panelId(rowKey) : undefined"
 				:aria-label="unnamed ? label : undefined"
 				@click="emit('toggle')"
 				@keydown="onKey"
@@ -153,7 +176,7 @@ function onKey(event: KeyboardEvent) {
 			</span>
 
 			<template v-if="editable">
-				<v-menu placement="bottom-end" show-arrow no-focus-return @update:model-value="onMenu">
+				<v-menu v-if="menuUsed" ref="menu" placement="bottom-end" show-arrow no-focus-return @update:model-value="onMenu">
 					<template #activator="{ toggle: toggleMenu, active }">
 						<button
 							ref="menuButton"
@@ -189,6 +212,18 @@ function onKey(event: KeyboardEvent) {
 				</v-menu>
 
 				<button
+					v-else
+					class="ir-action ir-more"
+					type="button"
+					aria-haspopup="menu"
+					aria-expanded="false"
+					:aria-label="text('actions', { row: label })"
+					@click="openMenu"
+				>
+					<v-icon name="more_vert" />
+				</button>
+
+				<button
 					v-tooltip="text('remove')"
 					class="ir-action ir-remove"
 					type="button"
@@ -201,7 +236,7 @@ function onKey(event: KeyboardEvent) {
 		</div>
 
 		<Transition name="ir-expand">
-			<div v-if="open && openable" :id="`${rowKey}-panel`" class="ir-panel" role="region" :aria-labelledby="`${rowKey}-toggle`">
+			<div v-if="open && openable" :id="panelId(rowKey)" class="ir-panel" role="region" :aria-labelledby="toggleId(rowKey)">
 				<div class="ir-clip">
 					<div class="ir-form">
 						<v-form
@@ -417,7 +452,9 @@ function onKey(event: KeyboardEvent) {
 @media (forced-colors: active) {
 	.ir-row.ir-dragged {
 		border-color: Highlight;
-		outline: var(--theme--border-width) solid Highlight;
+		outline-color: Highlight;
+		outline-style: solid;
+		outline-width: var(--theme--border-width);
 		outline-offset: calc(var(--theme--border-width) * -2);
 	}
 }

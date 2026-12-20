@@ -31,29 +31,62 @@ function rank(value: unknown): number {
 	return typeof value === 'string' || typeof value === 'boolean' ? COMPARABLE : OTHER;
 }
 
+// A number as the app writes it into text: digits, with a sign and a fraction or without.
+const NUMBER = /^-?\d+(?:\.\d+)?$/;
+const WHOLE = /^-?\d+$/;
+
+const isAmount = (value: unknown) => (typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && NUMBER.test(value));
+
+/**
+ * Which of two numbers comes first, each a number or the text of one, or
+ * `null` when either is neither. Two whole numbers as text are compared in
+ * full, so those which are too large for a JavaScript number keep their order.
+ */
+function byAmount(a: unknown, b: unknown): number | null {
+	if (!isAmount(a) || !isAmount(b)) return null;
+
+	if (typeof a === 'string' && typeof b === 'string' && WHOLE.test(a) && WHOLE.test(b)) {
+		const [left, right] = [BigInt(a), BigInt(b)];
+		return left < right ? -1 : left > right ? 1 : 0;
+	}
+
+	return Number(a) - Number(b);
+}
+
 /**
  * Which of two sort values comes first: negative when `a` does, positive when
  * `b` does, zero when they are equal. Numbers are compared as numbers and
  * booleans as off before on; everything else which can be compared is text.
+ *
+ * With `numbers`, text which is a number counts as that number. The app edits
+ * a `bigInteger` and a `decimal` as text, so that no digit is lost
+ * (app/src/constants.ts:170-173 in Directus 11.17.4), and as text "-10" would
+ * come after "-2" and "1.25" after "1.5". It is asked for by the type of the
+ * sub-field and not by the look of the values: "1.10" in a sub-field of text
+ * may well be a version, which comes after "1.9".
  */
-export function compareValues(a: unknown, b: unknown, order: TextOrder): number {
+export function compareValues(a: unknown, b: unknown, order: TextOrder, numbers = false): number {
 	const difference = rank(a) - rank(b);
 	if (difference !== 0 || rank(a) !== COMPARABLE) return difference;
 
-	if (typeof a === 'number' && typeof b === 'number') return a - b;
+	if (typeof a === 'number' && typeof b === 'number') return a < b ? -1 : a > b ? 1 : 0;
 	if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
-	return order(String(a), String(b));
+
+	return (numbers ? byAmount(a, b) : null) ?? order(String(a), String(b));
 }
 
 /**
  * The list in ascending order of the sub-field `key`, with the keys of the
  * rows moved along. The sort is stable: rows with equal values, and rows
- * without one, keep the order they had.
+ * without one, keep the order they had. `numbers` says that the sub-field
+ * holds numbers (see `compareValues`).
  */
-export function sortRows(list: Listed, key: string, order: TextOrder): Listed {
+export function sortRows(list: Listed, key: string, order: TextOrder, numbers = false): Listed {
 	const valueOf = (item: unknown) => (isRow(item) ? own(item, key) : undefined);
 
-	const positions = list.items.map((_, index) => index).sort((a, b) => compareValues(valueOf(list.items[a]), valueOf(list.items[b]), order) || a - b);
+	const positions = list.items
+		.map((_, index) => index)
+		.sort((a, b) => compareValues(valueOf(list.items[a]), valueOf(list.items[b]), order, numbers) || a - b);
 
 	return { items: positions.map((index) => list.items[index]), keys: positions.map((index) => list.keys[index]!) };
 }

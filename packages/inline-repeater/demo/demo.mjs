@@ -50,6 +50,18 @@ const TICKET = [
 	sub('source', { interface: 'input', hidden: true }),
 ];
 
+// A default of every kind: text, a number, a decimal (which the app holds as text), a boolean and a list.
+const PURCHASE = [
+	sub('item', { width: 'half', interface: 'input' }),
+	{ ...sub('unit', { width: 'half', ...dropdown('Piece', 'Box', 'Pallet') }), schema: { default_value: 'piece' } },
+	{ ...sub('amount', { type: 'integer', width: 'half', interface: 'input' }), schema: { default_value: 1 } },
+	{ ...sub('price', { type: 'decimal', width: 'half', interface: 'input' }), schema: { default_value: '9.50' } },
+	{ ...sub('taxed', { type: 'boolean', width: 'half', interface: 'boolean' }), schema: { default_value: true } },
+	{ ...sub('labels', { type: 'json', width: 'half', interface: 'tags' }), schema: { default_value: ['new'] } },
+];
+
+const VENUE = [sub('name', { interface: 'input' }), sub('address', { type: 'json', interface: 'input-code', options: { language: 'JSON' } })];
+
 const WALK = [
 	sub('name', { width: 'half', interface: 'input' }),
 	sub('length', { width: 'half', interface: 'input' }),
@@ -110,7 +122,7 @@ const demo = collection('demo_inline_repeater', {
 					],
 				}),
 				rows('hours', 'Opening hours, sorted', {
-					note: 'The rows stay in the order of one sub-field. A row which is open keeps its place until it is closed.',
+					note: 'The rows stay in the order of one sub-field. A row which is open keeps its place until it is closed or another field takes the focus.',
 					options: { fields: HOURS, template: '{{days}}: {{opens}} to {{closes}}', sort: 'opens' },
 					value: [
 						{ days: 'Saturday', opens: '08:00', closes: '13:00' },
@@ -121,13 +133,13 @@ const demo = collection('demo_inline_repeater', {
 			],
 		),
 
-		group('options', 'Options', { icon: 'tune', text: 'What the settings of the interface offer besides the sub-fields.' }, [
+		group('options', 'Options', { icon: 'tune', text: 'Every option of the interface, and what a sub-field can be set to.' }, [
 			rows('steps', 'Own text on the add button', {
 				options: { fields: NAMED, addLabel: 'Add a step' },
 				value: [{ name: 'Soak the beans overnight' }, { name: 'Simmer for an hour' }],
 			}),
 			rows('podium', 'At most three rows', {
-				note: 'At the limit there is no add button and no Duplicate, and the count is red; both return when a row is removed.',
+				note: 'At the limit the add button is gone, Duplicate is switched off and the count is red, until a row is removed.',
 				options: { fields: NAMED, limit: 3 },
 				value: [{ name: 'First place' }, { name: 'Second place' }, { name: 'Third place' }],
 			}),
@@ -143,12 +155,12 @@ const demo = collection('demo_inline_repeater', {
 			}),
 			rows('errands', 'Without Expand All and Collapse All', {
 				note: 'The two buttons at the end of the line are gone. Any number of rows still open, each by itself.',
-				options: { fields: NAMED, expand: 'many' },
+				options: { fields: NAMED, expand: 'no-buttons' },
 				value: [{ name: 'Return the library books' }, { name: 'Collect the parcel' }, { name: 'Water the tomatoes' }],
 			}),
 			rows('walks', 'One row open at a time', {
 				note: 'Opening a row closes the one which was open, and the row you opened stays where it is on the page.',
-				options: { fields: WALK, template: '{{name}}', expand: 'one' },
+				options: { fields: WALK, template: '{{name}}', expand: 'single' },
 				value: [
 					{
 						name: 'Round the reservoir',
@@ -173,9 +185,22 @@ const demo = collection('demo_inline_repeater', {
 				value: [{ name: 'Tent' }, { name: 'Stove' }],
 			}),
 			rows('tickets', 'Sub-fields with a default, read-only and hidden', {
-				note: 'A new row starts with a status and a reference. The reference cannot be edited, and a third sub-field is stored but not in the form.',
+				note: 'A new row starts with a status and a reference. The reference cannot be edited, and `source` is stored but is not in the form.',
 				options: { fields: TICKET, template: '{{title}}' },
 				value: [{ title: 'The gate does not close', status: 'open', reference: 'T-100', source: 'import' }],
+			}),
+			rows('purchases', 'Default values of every type', {
+				note: 'A new row starts with a unit, an amount, a price, a tick and a label. The settings take each default as text and store it by the type of its sub-field.',
+				options: { fields: PURCHASE, template: '{{amount}} × {{item}}' },
+				value: [{ item: 'Seed trays', unit: 'box', amount: 4, price: '12.00', taxed: true, labels: ['garden'] }],
+			}),
+			rows('venues', 'A summary from inside a value', {
+				note: 'A placeholder can be a path: `address.city` is the city of the object the sub-field `address` holds.',
+				options: { fields: VENUE, template: '{{name}} · {{address.city}}' },
+				value: [
+					{ name: 'Town hall', address: { street: '1 Market Square', city: 'Ashford' } },
+					{ name: 'Old station', address: { street: '8 Rail Yard', city: 'Welby' } },
+				],
 			}),
 			rows('orders', 'A sub-field which a condition shows', {
 				note: 'Conditions are written into the raw options of the field: here the address is only asked for when the order is sent.',
@@ -236,6 +261,11 @@ const demo = collection('demo_inline_repeater', {
 			rows('empty', 'Empty', {
 				options: { fields: NAMED },
 				value: null,
+			}),
+			rows('mixed', 'Elements which are not rows', {
+				note: 'A list written by something else can hold text, a number or nothing where a row should be. Such an element is a dash: it can be moved and removed, and is stored as it is.',
+				options: { fields: NAMED },
+				value: [{ name: 'A row like any other' }, 'a line of text', 42, null],
 			}),
 			rows('not_a_list', 'A value which is not a list', {
 				note: 'The field holds an object. It is left alone, and the add button asks before it replaces it.',
@@ -316,11 +346,11 @@ const layouts = collection('demo_inline_repeater_layouts', {
 	about:
 		'The **Inline Repeater** display in the table: the summaries of the first rows of a field and how many more there are, or the number of rows. ' +
 		'It reads the sub-fields and the template of the interface, so it needs no options of its own. The columns show the same rows with different options; ' +
-		'the note under each field of the form says which.',
+		'the note under each field of the form says which. The items differ in how many rows they hold: five, two and none.',
 	template: '{{name}}',
 
 	fields: [
-		field('name', 'Name', { interface: 'input', describe: false }),
+		field('name', 'Item', { interface: 'input', describe: false, note: 'How many rows the fields of this item hold.' }),
 		shown('stops', 'By the options of the interface', {
 			note: 'Nothing of its own: three summaries made with the template of the interface, then how many more rows there are.',
 			options: STOPS,
@@ -331,7 +361,7 @@ const layouts = collection('demo_inline_repeater_layouts', {
 			display_options: { limit: 1 },
 		}),
 		shown('places', 'A template of its own', {
-			note: 'A shorter summary for the table than the header of a row in the form has, and room for five of them.',
+			note: 'A shorter summary for the table than the header of a row in the form has, and up to five of them.',
 			options: STOPS,
 			display_options: { format: '{{place}}', limit: 5 },
 		}),
@@ -354,8 +384,8 @@ const layouts = collection('demo_inline_repeater_layouts', {
 
 	// The summaries are cut where a column ends, so every column has a width.
 	presets: [
-		table(['name', 'stops', 'first', 'places', 'counted', 'stock', 'tasks'], {
-			widths: { name: 150, stops: 270, first: 170, places: 210, counted: 170, stock: 230, tasks: 270 },
+		table(['name', 'stops', 'tasks', 'first', 'counted', 'places', 'stock'], {
+			widths: { name: 150, stops: 270, tasks: 270, first: 170, counted: 170, places: 210, stock: 230 },
 		}),
 	],
 });

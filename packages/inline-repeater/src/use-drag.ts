@@ -1,6 +1,21 @@
-import { computed, onBeforeUnmount, ref, type Ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue';
 import { scrollerOf } from './dom';
 import { landing, scrollSpeed, shifts, slot, type Box } from './drag';
+
+/** The row which is being dragged: where it came from, where it would land, and where every row was when the drag started. */
+export type Dragged = { key: string; from: number; to: number; boxes: Box[]; gap: number };
+
+export type Drag = {
+	drag: Ref<Dragged | null>;
+	/** How far each row is pushed aside for the dragged one. */
+	pushed: ComputedRef<number[]>;
+	/** The box of the place the dragged row would land at. */
+	gapBox: ComputedRef<Box | null>;
+	/** Starts a drag of the row `key`, from a `pointerdown` on its handle. */
+	grab: (key: string, event: PointerEvent) => void;
+	/** Ends the drag without a drop: the row goes back. */
+	cancel: () => void;
+};
 
 /**
  * Dragging a row by its handle to another place in the list.
@@ -17,9 +32,8 @@ import { landing, scrollSpeed, shifts, slot, type Box } from './drag';
  * `list` is the element whose children are the rows (`.ir-row`), and `movable`
  * whether rows can be moved at all.
  */
-export function useRowDrag(list: Ref<HTMLElement | null>, movable: Ref<boolean>, drop: (key: string, from: number, to: number) => void) {
-	/** The row which is being dragged: where it came from, where it would land, and where every row was when the drag started. */
-	const drag = ref<{ key: string; from: number; to: number; boxes: Box[]; gap: number } | null>(null);
+export function useDrag(list: Ref<HTMLElement | null>, movable: Ref<boolean>, drop: (key: string, from: number, to: number) => void): Drag {
+	const drag = ref<Dragged | null>(null);
 
 	// What the drag needs and the page does not draw.
 	let grip: {
@@ -32,7 +46,6 @@ export function useRowDrag(list: Ref<HTMLElement | null>, movable: Ref<boolean>,
 		frame: number;
 	} | null = null;
 
-	/** How far each row is pushed aside for the dragged one, and the box of the place it would land at. */
 	const pushed = computed(() => (drag.value ? shifts(drag.value.boxes, drag.value.from, drag.value.to, drag.value.gap) : []));
 	const gapBox = computed(() => (drag.value ? slot(drag.value.boxes, drag.value.from, drag.value.to) : null));
 
@@ -164,6 +177,12 @@ export function useRowDrag(list: Ref<HTMLElement | null>, movable: Ref<boolean>,
 
 		if (dropped && state.to !== state.from) drop(state.key, state.from, state.to);
 	}
+
+	// A field which can no longer be changed, by a lock of another user for one, takes the handle out from under
+	// the pointer: the browser then says nothing more about it, and the row is put back here.
+	watch(movable, (still) => {
+		if (!still) end(false);
+	});
 
 	onBeforeUnmount(() => end(false));
 

@@ -103,6 +103,17 @@ const VALUES = {
 		{ opens: '09:00', kind: 'early' },
 		{ opens: '12:00', kind: 'late' },
 	],
+	priced: [
+		{ item: 'a', price: '-2' },
+		{ item: 'b', price: '0.25' },
+		{ item: 'c', price: '0.5' },
+		{ item: 'd', price: '10.5' },
+	],
+	chapters: [
+		{ heading: 'One', parts: [{ label: 'a' }, { label: 'b' }, { label: 'c' }, { label: 'd' }] },
+		{ heading: 'Two', parts: [{ label: 'e' }] },
+	],
+	boxed: [{ name: 'In the box', note: 'kept' }],
 };
 
 // The item the tests change, one which stays as it was seeded, and the two with a value which is not a list.
@@ -195,22 +206,22 @@ async function seed(api: Api) {
 			}),
 			repeater('empty', { fields: [text('name')], placeholder: 'Nothing here yet' }),
 			// Any number of rows open, without Expand All and Collapse All; full with three rows.
-			repeater('plain', { fields: [text('name')], expand: 'many', limit: 3 }),
+			repeater('plain', { fields: [text('name')], expand: 'no-buttons', limit: 3 }),
 			// One row open at a time. The form of a row is three inputs high.
-			repeater('single', { fields: [text('name'), text('place'), text('notes')], template: '{{name}}', expand: 'one', confirmRemove: false }),
+			repeater('single', { fields: [text('name'), text('place'), text('notes')], template: '{{name}}', expand: 'single', confirmRemove: false }),
 			// The same, with the rows in the order of `opens`.
 			repeater('timed', {
 				fields: [text('day', { width: 'half' }), text('opens', { width: 'half' })],
 				template: '{{day}}: {{opens}}',
 				sort: 'opens',
-				expand: 'one',
+				expand: 'single',
 			}),
 			// The first row is open when the item opens; all rows are; and all of one at a time, which is the first.
 			repeater('opened', { fields: [text('name')], start: 'first' }),
 			repeater('wide', { fields: [text('name')], start: 'all' }),
-			repeater('solo', { fields: [text('name')], expand: 'one', start: 'all' }),
+			repeater('solo', { fields: [text('name')], expand: 'single', start: 'all' }),
 			// Read-only and without the buttons: nothing is left for the line under the list.
-			repeater('sealed', { fields: [text('name')], expand: 'many' }, { readonly: true }),
+			repeater('sealed', { fields: [text('name')], expand: 'no-buttons' }, { readonly: true }),
 			// More rows than the limit allows, as another interface or an import can write them.
 			repeater('over', { fields: [text('name')], limit: 2, confirmRemove: false }),
 			// Sorted by `opens`, with a dropdown in the row, whose menu is drawn elsewhere in the page.
@@ -249,6 +260,39 @@ async function seed(api: Api) {
 				template: '{{name}}',
 				confirmRemove: false,
 			}),
+			// Sorted by a sub-field of decimals, which are stored as numbers or as text.
+			repeater('priced', {
+				fields: [
+					text('item', { width: 'half' }),
+					{ field: 'price', name: 'price', type: 'decimal', meta: { field: 'price', type: 'decimal', width: 'half', interface: 'input' } },
+				],
+				template: '{{price}} {{item}}',
+				sort: 'price',
+				confirmRemove: false,
+			}),
+			// A repeater in each row, drawn in the header of the row by the display of this package: two of its rows at most.
+			repeater('chapters', {
+				fields: [
+					text('heading'),
+					{
+						field: 'parts',
+						name: 'parts',
+						type: 'json',
+						meta: {
+							field: 'parts',
+							type: 'json',
+							interface: 'inline-repeater',
+							display: 'inline-repeater',
+							display_options: { limit: 2 },
+							options: { fields: [text('label')] },
+						},
+					},
+				],
+				template: '{{heading}}: {{parts}}',
+			}),
+			// A group which starts closed, with a field in it.
+			{ field: 'box', type: 'alias', meta: { interface: 'group-detail', special: ['alias', 'no-data', 'group'], options: { start: 'closed' } } },
+			repeater('boxed', { fields: [text('name', { required: true }), text('note')], template: '{{note}}', confirmRemove: false }, { group: 'box' }),
 		],
 	});
 
@@ -2322,8 +2366,303 @@ test('the settings show every option, edit the sub-fields with the stock Repeate
 
 		// The options of the stock Repeater, sub-fields in its shape, and the two keys of our own.
 		const after = (await api.get(`/fields/${COLLECTION}/links`)).meta.options;
-		expect(after).toEqual({ ...LINK_OPTIONS, limit: 5, sort: 'url', confirmRemove: false, expand: 'one', start: 'first' });
+		expect(after).toEqual({ ...LINK_OPTIONS, limit: 5, sort: 'url', confirmRemove: false, expand: 'single', start: 'first' });
 	} finally {
 		await api.patch(`/fields/${COLLECTION}/links`, { meta: { options: before } });
 	}
+});
+
+test('rows sorted by a sub-field of numbers are in the order of the numbers, whether they are stored as numbers or as text', async ({ page, api }) => {
+	await openItem(page, COLLECTION, id);
+
+	const priced = fieldOf(page, 'priced');
+	const items = async () => (await summaries(priced)).map((summary) => summary.split(' ')[1]);
+
+	expect(await items()).toEqual(['a', 'b', 'c', 'd']);
+
+	// 1.25 is more than 0.5, 2 is less than 10.5 and -10 is less than -2: read as text, none of them would be.
+	for (const [item, price] of [
+		['e', '1.25'],
+		['f', '-10'],
+		['g', '2'],
+	] as const) {
+		await addOf(priced).click();
+		const added = rowsOf(priced).last();
+		await inputOf(added, 'item').fill(item);
+		await inputOf(added, 'price').fill(price);
+	}
+
+	// The rows which are open keep their places until the focus leaves the field.
+	expect(await items()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+	await fieldOf(page, 'title').locator('input').click();
+	expect(await items()).toEqual(['f', 'a', 'b', 'c', 'e', 'g', 'd']);
+
+	await save(page);
+
+	const after = (await stored(api)).priced!;
+	expect(after.map((row) => row['item'])).toEqual(['f', 'a', 'b', 'c', 'e', 'g', 'd']);
+	expect(after.map((row) => Number(row['price']))).toEqual([-10, -2, 0.25, 0.5, 1.25, 2, 10.5]);
+});
+
+test('a row of a sorted field which is closed with the keyboard takes the focus along to its place', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	const hours = fieldOf(page, 'hours');
+	const days = async () => (await summaries(hours)).map((summary) => summary.split(':')[0]);
+	const monday = () => rowsOf(hours).filter({ hasText: 'Monday' }).first();
+
+	await toggleOf(monday()).focus();
+	await page.keyboard.press('Enter');
+	await expect(panelOf(monday())).toBeVisible();
+	await inputOf(monday(), 'opens').fill('13:00');
+	expect(await days()).toEqual(['Monday', 'Saturday', 'Sunday']);
+
+	// Closed from its header, the row goes to the end of the list, and the header is still what the keyboard is on.
+	await toggleOf(monday()).focus();
+	await page.keyboard.press('Enter');
+	expect(await days()).toEqual(['Saturday', 'Sunday', 'Monday']);
+	await expect(panelOf(monday())).toHaveCount(0);
+	await expect(toggleOf(monday())).toBeFocused();
+
+	await page.keyboard.press('Enter');
+	await expect(panelOf(monday())).toBeVisible();
+	await expect(toggleOf(monday())).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('the settings say when the rows are sorted by a sub-field which is not there, in the words it was written with', async ({ page, api }) => {
+	const before = (await api.get(`/fields/${COLLECTION}/hours`)).meta.options;
+
+	try {
+		// A key which Markdown would read as a link, were it printed as it is.
+		await api.patch(`/fields/${COLLECTION}/hours`, { meta: { options: { ...before, sort: '[closes](https://example.com)' } } });
+
+		await page.goto(`/admin/settings/data-model/${COLLECTION}/hours`);
+		const drawer = page.locator('#dialog-outlet .v-drawer').first();
+		await drawer.getByText('Interface', { exact: true }).first().click();
+
+		const form = drawer.locator('.inline-repeater-options');
+		const notice = form.locator(':scope > .field[data-field="dropped"] .v-notice');
+
+		await expect(notice).toHaveText(
+			'The rows are sorted by [closes](https://example.com), which is not one of the sub-fields. Choose a sub-field, or Manual to move rows by hand.',
+		);
+		await expect(notice.locator('a')).toHaveCount(0);
+		await expect(form.locator(':scope > .field[data-field="sort"] input')).toHaveAttribute('placeholder', 'Manual');
+
+		// With a sub-field chosen there is nothing left to say.
+		await form.locator(':scope > .field[data-field="sort"] .v-select').click();
+		await menu(page).getByText('Opens', { exact: true }).click();
+		await expect(form.locator(':scope > .field[data-field="dropped"]')).toHaveCount(0);
+	} finally {
+		await api.patch(`/fields/${COLLECTION}/hours`, { meta: { options: before } });
+	}
+});
+
+test('a repeater inside a row is drawn in the header of the row by its display, with no more of its rows than the display shows', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	const chapters = rowsOf(fieldOf(page, 'chapters'));
+	const shown = (row: Locator) => row.locator(':scope > .ir-header .ir-summary .inline-repeater-display');
+
+	// Four rows inside, and the display is set to two: the app draws one display for each element it is handed.
+	await expect(shown(chapters.first())).toHaveCount(2);
+	await expect(shown(chapters.first())).toHaveText(['a', 'b']);
+	await expect(shown(chapters.nth(1))).toHaveText(['e']);
+
+	// The rows themselves are all there.
+	await openRow(chapters.first());
+	await expect(rowsOf(panelOf(chapters.first()).locator('.field[data-field="parts"]'))).toHaveCount(4);
+});
+
+test('a field in a group is checked while the group is open, and reports nothing while it is closed', async ({ page, api }) => {
+	await openItem(page, COLLECTION, id);
+
+	const box = page.locator('main .group-detail');
+	const boxed = fieldOf(page, 'boxed');
+	const notice = page.locator('main .validation-errors');
+
+	// The group starts closed, and a closed group does not draw its fields.
+	await expect(boxed).toHaveCount(0);
+	await box.locator('.toggle-btn').click();
+	await expect(rowsOf(boxed)).toHaveCount(1);
+
+	// A row without its name: the save is refused, and the error names the way to the value.
+	await addOf(boxed).click();
+	await inputOf(rowsOf(boxed).last(), 'note').fill('no name');
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect(notice).toContainText('Boxed → Row 2 → Name');
+	expect((await stored(api)).boxed).toHaveLength(1);
+
+	// Closed again, the field is gone from the form and with it what it reported. This is the limit the README
+	// names: the item is saved with the row as it is.
+	await box.locator('.toggle-btn').click();
+	await expect(boxed).toHaveCount(0);
+	await save(page);
+	expect((await stored(api)).boxed).toEqual([{ name: 'In the box', note: 'kept' }, { note: 'no name' }]);
+
+	// Open, the row is marked, and any other change of the item is refused until it has its name.
+	await box.locator('.toggle-btn').click();
+	await expect(rowsOf(boxed).last().locator('.ir-mark')).toBeVisible();
+	await fieldOf(page, 'title').locator('input').fill('Another title');
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect(notice).toContainText('Boxed → Row 2 → Name');
+	expect((await api.get(`/items/${COLLECTION}/${id}`)).title).toBe('An item');
+});
+
+test('in the drawer of a related item a required sub-field without a value stops the drawer from being saved, also after it was closed and opened again', async ({
+	page,
+	api,
+}) => {
+	await openItem(page, PARENTS, parentOfMain);
+
+	const drawer = page.locator('#dialog-outlet .v-drawer');
+	const links = fieldOf(drawer, 'links');
+	const notice = drawer.locator('.validation-errors-list');
+	const done = drawer.locator('.header-bar button:has([data-icon="check"])').first();
+	const open = async () => {
+		await fieldOf(page, 'child').locator('.item-actions [data-icon="edit"]').click();
+		await expect(rowsOf(links)).toHaveCount(3);
+	};
+
+	await open();
+	await addOf(links).click();
+	await done.click();
+	await expect(notice).toContainText('Links → Row 4 → Service');
+	await expect(drawer).toHaveCount(1);
+
+	// Closed without its changes, the drawer forgets what was reported to it. Opened again it is told again.
+	await drawer.locator('.cancel').first().click();
+	await expect(drawer).toHaveCount(0);
+
+	await open();
+	await expect(notice).toHaveCount(0);
+	await addOf(links).click();
+	await done.click();
+	await expect(notice).toContainText('Links → Row 4 → Service');
+	await expect(drawer).toHaveCount(1);
+
+	// With the value the drawer closes, and the item is saved with the row.
+	const added = rowsOf(links).last();
+	await panelOf(added).locator('.field[data-field="service"] .v-select').click();
+	await menu(page).getByText('Code', { exact: true }).click();
+	await expect(toggleOf(added)).toContainText('code');
+	await done.click();
+	await expect(drawer).toHaveCount(0);
+
+	await save(page);
+	expect((await stored(api)).links).toEqual([...LINKS, { service: 'code' }]);
+});
+
+test('somebody who is not an administrator edits and saves the rows, and the rows which were open stay open', async ({ browser, api }) => {
+	const WHO = { email: 'repeater-editor@example.com', password: 'sandbox-editor' };
+	const NAME = 'Inline Repeater editor';
+
+	const clean = async () => {
+		for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${WHO.email}&fields=id`)) await api.delete(`/users/${user.id}`);
+		for (const role of await api.get<{ id: string }[]>(`/roles?filter[name][_eq]=${NAME}&fields=id`)) await api.delete(`/roles/${role.id}`);
+		for (const policy of await api.get<{ id: string }[]>(`/policies?filter[name][_eq]=${NAME}&fields=id`)) await api.delete(`/policies/${policy.id}`);
+	};
+
+	await clean();
+
+	const context = await browser.newContext({ baseURL: BASE_URL });
+
+	try {
+		// May use the app, and read and change the items of this one collection: nothing more.
+		const policy = await api.post<{ id: string }>('/policies', {
+			name: NAME,
+			icon: 'edit',
+			admin_access: false,
+			app_access: true,
+			permissions: ['read', 'update'].map((action) => ({ collection: COLLECTION, action, fields: ['*'], permissions: {}, validation: {} })),
+		});
+
+		const role = await api.post<{ id: string }>('/roles', { name: NAME, icon: 'edit', policies: [{ policy: policy.id }] });
+		await api.post('/users', { ...WHO, role: role.id });
+
+		await context.addCookies([{ name: 'license-banner-dismissed', value: 'true', url: BASE_URL }]);
+		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
+
+		const editor = await context.newPage();
+		const errors: string[] = [];
+		editor.on('pageerror', (error) => errors.push(String(error)));
+
+		await openItem(editor, COLLECTION, id);
+
+		const links = fieldOf(editor, 'links');
+		const second = rowsOf(links).nth(1);
+
+		await openRow(second);
+		await inputOf(second, 'url').fill('https://example.com/edited');
+		await addOf(links).click();
+		const added = rowsOf(links).last();
+		await panelOf(added).locator('.field[data-field="service"] .v-select').click();
+		await menu(editor).getByText('Code', { exact: true }).click();
+		await expect(toggleOf(added)).toContainText('code');
+		await expect(menu(editor)).toHaveCount(0);
+
+		await editor.keyboard.press('ControlOrMeta+s');
+		await expect(edited(editor)).toHaveCount(0);
+		await expect
+			.poll(async () => (await stored(api)).links)
+			.toEqual([LINKS[0], { ...LINKS[1], url: 'https://example.com/edited' }, LINKS[2], { service: 'code' }]);
+
+		// The page loads the item again after the save. The two rows are as they were left.
+		await expect(rowsOf(links)).toHaveCount(4);
+		await expect(links.locator('.ir-panel')).toHaveCount(2);
+		await expect(inputOf(second, 'url')).toHaveValue('https://example.com/edited');
+		await expect(panelOf(added)).toBeVisible();
+
+		// A second save, of a change in a row which was open all along.
+		await inputOf(second, 'url').fill('https://example.com/again');
+		await editor.keyboard.press('ControlOrMeta+s');
+		await expect(edited(editor)).toHaveCount(0);
+		await expect.poll(async () => (await stored(api)).links?.[1]?.['url']).toBe('https://example.com/again');
+		await expect(links.locator('.ir-panel')).toHaveCount(2);
+
+		expect(errors).toEqual([]);
+	} finally {
+		await context.close();
+		await clean();
+	}
+});
+
+test('with reduced motion asked for, a row opens at once and nothing slides', async ({ page }) => {
+	await openItem(page, COLLECTION, id);
+
+	const links = fieldOf(page, 'links');
+	const first = rowsOf(links).first();
+	const moving = (target: Locator) => target.evaluate((element) => getComputedStyle(element).transitionProperty);
+
+	// As the app moves unless told otherwise: the border of a row, and the arrow of its header.
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	expect(await moving(first)).not.toBe('none');
+	expect(await moving(first.locator('.ir-chevron'))).not.toBe('none');
+
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	expect(await moving(first)).toBe('none');
+	expect(await moving(first.locator('.ir-chevron'))).toBe('none');
+
+	// A row is as high as it will be as soon as it is open.
+	await toggleOf(first).click();
+	await expect(panelOf(first)).toBeVisible();
+	const height = (await panelOf(first).boundingBox())!.height;
+	expect(await panelOf(first).evaluate((element) => element.getAnimations().length)).toBe(0);
+	await page.waitForTimeout(300);
+	expect((await panelOf(first).boundingBox())!.height).toBe(height);
+	expect(height).toBeGreaterThan(40);
+	await toggleOf(first).click();
+	await expect(panelOf(first)).toHaveCount(0);
+
+	// The rows a dragged row passes make room without sliding there.
+	await links.scrollIntoViewIfNeeded();
+	const below = await middle(rowsOf(links).nth(2));
+	await drag(page, first, below.y, false);
+	await expect(links.locator('.ir-gap')).toHaveCount(1);
+	await expect(links.locator('.ir-sliding')).not.toHaveCount(0);
+	expect(await moving(links.locator('.ir-sliding').first())).toBe('none');
+
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	await expect(links.locator('.ir-gap')).toHaveCount(0);
 });

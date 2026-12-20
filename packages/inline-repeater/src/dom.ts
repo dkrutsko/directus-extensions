@@ -1,4 +1,17 @@
 /**
+ * The ids of a row's toggle and of its panel, made from the key of the row.
+ * The two name each other for assistive technology (row.vue), and the list
+ * finds a row in the page by them.
+ */
+export const toggleId = (key: string) => `${key}-toggle`;
+export const panelId = (key: string) => `${key}-panel`;
+
+/** The element with an id, in the page `root` is in. */
+export function inPage(root: Element | null, id: string): HTMLElement | null {
+	return root?.ownerDocument.getElementById(id) ?? null;
+}
+
+/**
  * The nearest element around `start` which scrolls: the content of the page,
  * or that of a drawer. Without one, the page itself.
  */

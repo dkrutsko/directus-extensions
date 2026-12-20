@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { english, fill, plural, PREFIX, TEXT_NAMES, TEXTS, textsFor, type Lookup } from '../src/texts';
+import { answered, english, fill, plural, PREFIX, TEXT_NAMES, TEXTS, textsFor, usable, type Lookup } from '../src/texts';
 
 /** A stand-in for the app's `$t`: what it has under a key, with the values in their places, else the key itself. */
 function app(messages: Record<string, string>): Lookup {
@@ -45,6 +45,23 @@ describe('plural', () => {
 
 	test('is what the display says in English', () => {
 		expect(plural(TEXTS.items.text, 3)).toBe('3 Items');
+	});
+});
+
+describe('what the app answers for a key', () => {
+	test('is a text where it is one, and none where it is the key, empty or no text', () => {
+		expect(usable('Speichern', 'save')).toBe('Speichern');
+		for (const answer of ['save', '', '   ', undefined, null, 3, {}]) expect(usable(answer, 'save')).toBeNull();
+	});
+
+	test('is none where asking fails', () => {
+		expect(answered(() => 'Speichern', 'save')).toBe('Speichern');
+		expect(answered(() => 'save', 'save')).toBeNull();
+		expect(
+			answered(() => {
+				throw new Error('a translation which cannot be read');
+			}, 'save'),
+		).toBeNull();
 	});
 });
 
@@ -175,7 +192,6 @@ describe('the names of the texts', () => {
 				'replace_question',
 				'required',
 				'required_label',
-				'requires_value',
 				'row',
 				'rows_shown',
 				'rows_shown_note',
@@ -185,6 +201,7 @@ describe('the names of the texts', () => {
 				'show_rows',
 				'sort',
 				'sort_manual',
+				'sort_missing',
 				'sort_note',
 				'start',
 				'start_all',
@@ -194,6 +211,7 @@ describe('the names of the texts', () => {
 				'template',
 				'template_note',
 				'type',
+				'value_required',
 				'width',
 				'width_full',
 				'width_half',

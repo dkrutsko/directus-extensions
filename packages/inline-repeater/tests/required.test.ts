@@ -1,6 +1,23 @@
 import { describe, expect, test } from 'vitest';
 import { readFields } from '../src/fields';
-import { errorsOf, foldErrors, isMissing, missingIn, missingText, requiredByCondition, rowErrors } from '../src/required';
+import { errorsOf, foldErrors, isMissing, missingIn, missingText, requiredByCondition, type Words } from '../src/required';
+
+/** The errors of a whole list, as the field reports them: what is missing in each row first, then the errors of that. */
+const rowErrors = (
+	fieldKey: string,
+	items: readonly unknown[],
+	of: Parameters<typeof missingIn>[1],
+	words?: Words,
+	message?: string,
+	places?: readonly number[],
+) =>
+	errorsOf(
+		fieldKey,
+		items.map((item) => missingIn(item, of, words)),
+		words,
+		message,
+		places,
+	);
 
 const fields = readFields([
 	{ field: 'service', meta: { required: true } },
@@ -52,13 +69,14 @@ describe('a required sub-field whose key is a name every object has', () => {
 });
 
 describe('errorsOf', () => {
-	test('is rowErrors for what was worked out already', () => {
+	test('takes what is missing in each row, by its place in the list', () => {
 		const items = [{ service: 'video' }, {}, 'text', { service: null }];
 		const perRow = items.map((item) => missingIn(item, fields));
 
-		expect(errorsOf('links', perRow, undefined, 'Value is required', [2, 1, 3, 4])).toEqual(
-			rowErrors('links', items, fields, undefined, 'Value is required', [2, 1, 3, 4]),
-		);
+		expect(errorsOf('links', perRow, undefined, 'Value is required', [2, 1, 3, 4]).map((error) => error.field)).toEqual([
+			'links.1.service',
+			'links.3.service',
+		]);
 		expect(errorsOf('links', perRow)).toHaveLength(2);
 		expect(errorsOf('links', [])).toEqual([]);
 	});
@@ -148,7 +166,7 @@ describe('a sub-field whose conditions decide whether it is required', () => {
 	});
 });
 
-describe('rowErrors', () => {
+describe('the errors of a whole list', () => {
 	test('has one error for each row which misses the value, and none for a row which has it', () => {
 		const items = [{ service: 'video' }, { service: null }, {}, { service: '' }, { service: [] }];
 

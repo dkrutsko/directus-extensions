@@ -1,5 +1,5 @@
 import { computed, effectScope, getCurrentInstance, type ComputedRef } from 'vue';
-import { fill, plural, PREFIX, TEXTS, textsFor, usable, type Lookup, type TextName, type TextOf, type Translate } from './texts';
+import { answered, fill, plural, PREFIX, TEXTS, textsFor, type Lookup, type TextName, type TextOf, type Translate } from './texts';
 
 /**
  * The app's `$t`, or `null` where there is none.
@@ -27,7 +27,7 @@ function appLookup(): Lookup | null {
 export function useAppText(): Translate {
 	const translate = appLookup();
 
-	return (key, fallback) => usable(translate?.(key), key) ?? fallback;
+	return (key, fallback) => answered(() => translate?.(key), key) ?? fallback;
 }
 
 const ENGLISH = textsFor(null);
@@ -87,12 +87,8 @@ export function useCount(): (count: number) => string {
 
 	return (count) => {
 		for (const key of lookup ? [PREFIX + 'items', TEXTS.items.app] : []) {
-			try {
-				const text = usable(lookup!(key, count), key);
-				if (text !== null) return plural(text, count);
-			} catch {
-				// A translation which the app cannot read is none.
-			}
+			const text = answered(() => lookup!(key, count), key);
+			if (text !== null) return plural(text, count);
 		}
 
 		return plural(TEXTS.items.text, count);

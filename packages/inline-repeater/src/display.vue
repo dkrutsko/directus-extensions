@@ -75,7 +75,7 @@ const more = computed(() => (shown.value.kind === 'rows' && shown.value.rest > 0
 	.ird-row
 		The stock template renderer of one row. By itself it is a block which cuts its own text; here it is a run of
 		text in the line, as the app makes a renderer inside a renderer
-		(app/src/views/private/components/render-template.vue:176-178 in Directus 11.17.4), so the rows follow each
+		(app/src/views/private/components/render-template.vue:194-196 in Directus 11.17.4), so the rows follow each
 		other and the line cuts them as one.
 
 	.ird-more

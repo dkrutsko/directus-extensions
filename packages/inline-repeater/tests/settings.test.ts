@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'vitest';
+import { asText } from '../src/rows';
 import {
 	DEFAULT,
-	defaultText,
 	defaultValue,
 	displayForm,
 	DROPPED,
 	droppedText,
 	fromSettings,
 	KEPT,
+	literal,
+	lostSortText,
 	settingsForm,
 	subFieldForm,
 	toSettings,
@@ -62,7 +64,7 @@ describe('toSettings', () => {
 
 	test('leaves the way rows open out when it was never set, or is none it knows, so the form shows its default', () => {
 		expect(toSettings(stored)).not.toHaveProperty('expand');
-		for (const expand of ['all', 'many', 'one']) expect(toSettings({ expand })['expand']).toBe(expand);
+		for (const expand of ['multiple', 'no-buttons', 'single']) expect(toSettings({ expand })['expand']).toBe(expand);
 		for (const expand of ['two', '', false, 1, null]) expect(toSettings({ expand })).not.toHaveProperty('expand');
 	});
 
@@ -121,14 +123,14 @@ describe('fromSettings', () => {
 	});
 
 	test('stores the way rows open when it is chosen, and the default when it is chosen again', () => {
-		expect(fromSettings(stored, { expand: 'one' })['expand']).toBe('one');
-		expect(fromSettings({ ...stored, expand: 'one' }, { expand: 'all' })['expand']).toBe('all');
+		expect(fromSettings(stored, { expand: 'single' })['expand']).toBe('single');
+		expect(fromSettings({ ...stored, expand: 'single' }, { expand: 'multiple' })['expand']).toBe('multiple');
 		expect(fromSettings(stored, {})).not.toHaveProperty('expand');
 	});
 
 	test('keeps a way to open rows which it does not know, until another is chosen', () => {
 		expect(fromSettings({ ...stored, expand: 'two' }, { limit: 4 })['expand']).toBe('two');
-		expect(fromSettings({ ...stored, expand: 'two' }, { expand: 'many' })['expand']).toBe('many');
+		expect(fromSettings({ ...stored, expand: 'two' }, { expand: 'no-buttons' })['expand']).toBe('no-buttons');
 	});
 });
 
@@ -139,12 +141,12 @@ describe('the default value of a sub-field', () => {
 		(fromSettings(options, { fields: [{ ...row(options), ...edit }] })['fields'] as Record<string, unknown>[])[0]!;
 
 	test('is text in the editor: text as it is, anything else as JSON, nothing as no key', () => {
-		expect(defaultText('video')).toBe('video');
-		expect(defaultText(3)).toBe('3');
-		expect(defaultText(false)).toBe('false');
-		expect(defaultText(['a', 1])).toBe('["a",1]');
-		expect(defaultText(null)).toBe('');
-		expect(defaultText(undefined)).toBe('');
+		expect(asText('video')).toBe('video');
+		expect(asText(3)).toBe('3');
+		expect(asText(false)).toBe('false');
+		expect(asText(['a', 1])).toBe('["a",1]');
+		expect(asText(null)).toBe('');
+		expect(asText(undefined)).toBe('');
 
 		expect(row(typed('string', { default_value: 'video' }))[DEFAULT]).toBe('video');
 		expect(row(typed('integer', { default_value: 3 }))[DEFAULT]).toBe('3');
@@ -157,13 +159,25 @@ describe('the default value of a sub-field', () => {
 		expect(defaultValue('3', 'string')).toBe('3');
 		expect(defaultValue(' 3 ', 'integer')).toBe(3);
 		expect(defaultValue('2.5', 'float')).toBe(2.5);
-		expect(defaultValue('-4', 'decimal')).toBe(-4);
+		expect(defaultValue('-4', 'float')).toBe(-4);
 		expect(defaultValue('TRUE', 'boolean')).toBe(true);
 		expect(defaultValue('false', 'boolean')).toBe(false);
 		expect(defaultValue('["a", "b"]', 'json')).toEqual(['a', 'b']);
 		expect(defaultValue('{"a": 1}', 'json')).toEqual({ a: 1 });
 		expect(defaultValue('["a"]', 'csv')).toEqual(['a']);
 		expect(defaultValue('2026-01-01', 'date')).toBe('2026-01-01');
+	});
+
+	test('keeps the number of a big integer and of a decimal as text, as the app holds their values', () => {
+		expect(defaultValue('-4', 'decimal')).toBe('-4');
+		expect(defaultValue(' 1.50 ', 'decimal')).toBe('1.50');
+		expect(defaultValue('9007199254740993', 'bigInteger')).toBe('9007199254740993');
+		expect(defaultValue('soon', 'bigInteger')).toBe('soon');
+
+		expect(after(typed('bigInteger'), { [DEFAULT]: '9007199254740993' })['schema']).toEqual({ default_value: '9007199254740993' });
+		// One which was written by hand as a number stays one while nobody retypes it.
+		expect(after(typed('decimal', { default_value: 1.5 }), { width: 'half' })['schema']).toEqual({ default_value: 1.5 });
+		expect(after(typed('integer', { default_value: 5 }), { type: 'decimal' })['schema']).toEqual({ default_value: '5' });
 	});
 
 	test('keeps as text what does not read as its type asks, and takes no text for no default', () => {
@@ -304,16 +318,59 @@ describe('droppedText', () => {
 		const text = (key: string) => droppedText(english, [field(key), field(key)]);
 
 		expect(text('first_name')).toBe('A key can be used once. Only the first sub-field is kept for: first\\_name.');
-		expect(text('[x](https://example.com)')).toContain('\\[x\\]\\(https://example\\.com\\)');
+		expect(text('[x](https://example.com)')).toContain('\\[x\\]\\(https\\:\\/\\/example\\.com\\)');
 		expect(text('__draft__')).toContain('\\_\\_draft\\_\\_');
-		expect(text('<b>a</b>')).toContain('\\<b\\>a\\</b\\>');
-		expect(text('a&amp;b')).toContain('a\\&amp;b');
+		expect(text('<b>a</b>')).toContain('\\<b\\>a\\<\\/b\\>');
+		expect(text('a&amp;b')).toContain('a\\&amp\\;b');
 		expect(text('plain')).toContain('kept for: plain.');
+	});
+
+	test('gives every sign of punctuation a backslash, so an address is no link either, and keeps a key on one line', () => {
+		expect(literal('http://example.com/x')).toBe('http\\:\\/\\/example\\.com\\/x');
+		expect(literal('www.example.com')).toBe('www\\.example\\.com');
+		expect(literal('a@example.com')).toBe('a\\@example\\.com');
+		expect(literal('a\n\n    b  \n\tc')).toBe('a b c');
+		expect(literal('back\\slash')).toBe('back\\\\slash');
+		expect(literal('Größe 2')).toBe('Größe 2');
+
+		// Every sign of punctuation of ASCII, and none of its letters and digits.
+		const signs = Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index)).filter((sign) => /[^A-Za-z0-9 ]/.test(sign));
+		expect(signs).toHaveLength(32);
+		for (const sign of signs) expect(literal(sign)).toBe(`\\${sign}`);
+		expect(literal('azAZ09')).toBe('azAZ09');
 	});
 
 	test('names each key which is used again, once', () => {
 		expect(droppedText(english, [field('a'), field('b'), field('a'), field('a'), field('b')])).toBe(
 			'A key can be used once. Only the first sub-field is kept for: a, b.',
+		);
+	});
+});
+
+describe('lostSortText', () => {
+	test('is empty without a sort, and for one which names a sub-field', () => {
+		for (const sort of [undefined, null, '', 3, 'service', 'url']) expect(lostSortText(english, { ...stored, sort })).toBe('');
+		for (const options of [null, undefined, 'x', []]) expect(lostSortText(english, options)).toBe('');
+	});
+
+	test('names the key which is no sub-field, as it is written', () => {
+		expect(lostSortText(english, { ...stored, sort: 'opens_at' })).toBe(
+			'The rows are sorted by opens\\_at, which is not one of the sub-fields. Choose a sub-field, or Manual to move rows by hand.',
+		);
+		expect(lostSortText(english, { sort: 'url' })).toContain('sorted by url,');
+	});
+
+	test('stands in the notice of the settings form, after what is said about sub-fields which are left out', () => {
+		const noticeOf = (options: object) => {
+			const notice = settingsForm(english, plain, options).find((field) => field.field === DROPPED);
+			return notice ? (notice.meta['options'] as { text: string }).text : null;
+		};
+
+		expect(noticeOf(stored)).toBeNull();
+		expect(noticeOf({ ...stored, sort: 'url' })).toBeNull();
+		expect(noticeOf({ ...stored, sort: 'gone' })).toBe(lostSortText(english, { ...stored, sort: 'gone' }));
+		expect(noticeOf({ fields: [...stored.fields, stored.fields[0]], sort: 'gone' })).toBe(
+			`${droppedText(english, [...stored.fields, stored.fields[0]])} ${lostSortText(english, { ...stored, sort: 'gone' })}`,
 		);
 	});
 });
@@ -326,15 +383,15 @@ describe('the start is shown as it counts', () => {
 	});
 
 	test('shows the first row open for all rows open where one row is open at a time', () => {
-		expect(toSettings({ expand: 'one', start: 'all' })['start']).toBe('first');
-		expect(toSettings({ expand: 'one', start: 'closed' })['start']).toBe('closed');
+		expect(toSettings({ expand: 'single', start: 'all' })['start']).toBe('first');
+		expect(toSettings({ expand: 'single', start: 'closed' })['start']).toBe('closed');
 	});
 
 	test('keeps what is stored until another start is chosen, so it is back when several rows open again', () => {
-		const single = { ...stored, expand: 'one', start: 'all' };
+		const single = { ...stored, expand: 'single', start: 'all' };
 
 		expect(fromSettings(single, { start: 'first', limit: 3 })['start']).toBe('all');
-		expect(fromSettings(single, { expand: 'all' })).toMatchObject({ expand: 'all', start: 'all' });
+		expect(fromSettings(single, { expand: 'multiple' })).toMatchObject({ expand: 'multiple', start: 'all' });
 		expect(fromSettings(single, { start: 'closed' })['start']).toBe('closed');
 	});
 
@@ -419,7 +476,7 @@ describe('the forms', () => {
 		const defaults = Object.fromEntries(
 			settingsForm(english, plain, stored).flatMap((field) => (field.schema ? [[field.field, field.schema['default_value']]] : [])),
 		);
-		expect(defaults).toEqual({ confirmRemove: true, expand: 'all', start: 'closed' });
+		expect(defaults).toEqual({ confirmRemove: true, expand: 'multiple', start: 'closed' });
 	});
 
 	test('are in the language of the user: the texts of the interface by their names', () => {
@@ -435,7 +492,11 @@ describe('the forms', () => {
 
 	test('offer the three ways to open rows, the default first', () => {
 		const expand = settingsForm(english, plain, stored).find((field) => field.field === 'expand')!;
-		expect((expand.meta['options'] as { choices: { value: string }[] }).choices.map((choice) => choice.value)).toEqual(['all', 'many', 'one']);
+		expect((expand.meta['options'] as { choices: { value: string }[] }).choices.map((choice) => choice.value)).toEqual([
+			'multiple',
+			'no-buttons',
+			'single',
+		]);
 	});
 
 	const startChoices = (options: unknown) => {
@@ -445,11 +506,11 @@ describe('the forms', () => {
 
 	test('offer the three ways to start, the default first', () => {
 		expect(startChoices(stored)).toEqual(['closed', 'first', 'all']);
-		expect(startChoices({ ...stored, expand: 'many' })).toEqual(['closed', 'first', 'all']);
+		expect(startChoices({ ...stored, expand: 'no-buttons' })).toEqual(['closed', 'first', 'all']);
 	});
 
 	test('do not offer all rows open where one row is open at a time', () => {
-		expect(startChoices({ ...stored, expand: 'one' })).toEqual(['closed', 'first']);
+		expect(startChoices({ ...stored, expand: 'single' })).toEqual(['closed', 'first']);
 	});
 
 	test('have no notice while every sub-field is there', () => {

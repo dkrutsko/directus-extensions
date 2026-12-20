@@ -11,9 +11,21 @@
 // are keys of the `meta` as well. The default value of a sub-field is not: it
 // is `schema.default_value` of the definition, and the editor has it as text
 // under `default_value`.
-import { droppedFields, EXPANDS, readExpand, readFields, readStart, STARTS, templateOf } from './fields';
-import { ROWS_SHOWN } from './shown';
-import { isRow, sameValue, type Row } from './rows';
+import {
+	droppedFields,
+	EXPANDS,
+	NUMBER_TYPES,
+	oneOf,
+	readExpand,
+	readFields,
+	readSort,
+	readStart,
+	ROWS_SHOWN,
+	STARTS,
+	templateHint,
+	TEXT_NUMBER_TYPES,
+} from './fields';
+import { asText, isRow, sameValue, type Row } from './rows';
 import type { TextOf, Translate } from './texts';
 
 /** A field of a form, as the app's form takes it. */
@@ -64,22 +76,20 @@ export const DEFAULT = 'default_value';
  */
 export const TYPED = '$type';
 
-const NUMBERS = ['integer', 'bigInteger', 'float', 'decimal'];
 const PARSED = ['json', 'csv', 'geometry'];
-
-/** A default value as the text the editor shows: text as it is, anything else as JSON, and nothing as no text. */
-export function defaultText(value: unknown): string {
-	if (value === null || value === undefined) return '';
-	return typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
-}
 
 /**
  * The default value which a text of the editor stands for, by the type of
  * the sub-field: a number for the number types, `true` or `false` for a
  * boolean, what the JSON says for the types which hold a list or an object,
- * and the text itself for every other type. Text which does not read as what
- * the type asks for is kept as text, so nothing which was typed is lost. No
- * text is no default.
+ * and the text itself for every other type. A `bigInteger` and a `decimal`
+ * keep their number as text, as the app holds a value of theirs (see
+ * `TEXT_NUMBER_TYPES`): a new row then starts with what the input of the
+ * sub-field would write, and a number too large for JavaScript loses no
+ * digit. Text which does not read as what the type asks for is kept as text,
+ * so nothing which was typed is lost. No text is no default.
+ *
+ * The editor shows a default as `asText` writes it.
  */
 export function defaultValue(text: unknown, type: unknown): unknown {
 	if (typeof text !== 'string') return text ?? undefined;
@@ -92,7 +102,8 @@ export function defaultValue(text: unknown, type: unknown): unknown {
 		if (trimmed.toLowerCase() === 'false') return false;
 	}
 
-	if (NUMBERS.includes(type as string) && Number.isFinite(Number(trimmed))) return Number(trimmed);
+	if (NUMBER_TYPES.includes(type as string) && Number.isFinite(Number(trimmed)))
+		return TEXT_NUMBER_TYPES.includes(type as string) ? trimmed : Number(trimmed);
 
 	if (PARSED.includes(type as string)) {
 		try {
@@ -118,9 +129,9 @@ const group = (key: string, name: string, open: boolean): FormField => ({
 /**
  * The form of one sub-field, which the stock Repeater opens in a drawer: its
  * key, type, width, default value, whether it is required, read-only or
- * hidden, a note, and the interface and the display with their options. The pickers of interfaces and displays and the
- * forms of their options are the app's own, as in the settings of any field,
- * and follow the chosen type. `text` gives the texts of the interface, `t` the
+ * hidden, a note, and the interface and the display with their options. The
+ * pickers of interfaces and displays and the forms of their options are the
+ * app's own, as in the settings of any field, and follow the chosen type. `text` gives the texts of the interface, `t` the
  * app's names of the field types.
  */
 export function subFieldForm(text: TextOf, t: Translate): FormField[] {
@@ -172,9 +183,9 @@ export function subFieldForm(text: TextOf, t: Translate): FormField[] {
 		},
 		{
 			field: 'required',
-			name: text('required_label'),
+			name: text('required'),
 			type: 'boolean',
-			meta: { interface: 'boolean', width: 'half', options: { label: text('requires_value') } },
+			meta: { interface: 'boolean', width: 'half', options: { label: text('required_label') } },
 		},
 		{
 			field: 'readonly',
@@ -242,14 +253,29 @@ export function droppedText(text: TextOf, fields: unknown): string {
 }
 
 /**
+ * What the settings say about a `sort` option which names no sub-field: the
+ * key was renamed or removed, and the rows can then neither be put in order
+ * nor moved by hand. Empty when the option is not set or names a sub-field.
+ */
+export function lostSortText(text: TextOf, options: unknown): string {
+	const stored = isRow(options) ? options : {};
+	const sort = readSort(stored['sort']);
+
+	if (sort === null || readFields(stored['fields']).some((field) => field.field === sort)) return '';
+	return text('sort_missing', { key: literal(sort) });
+}
+
+/**
  * A key as the notice prints it. The stock notice reads its text as Markdown
  * (app/src/interfaces/presentation-notice/presentation-notice.vue:20 in
- * Directus 11.17.4), and a key is whatever somebody wrote into the options:
- * every sign which Markdown or HTML would read gets a backslash, so the key
- * is shown as it is written and never as a link, as emphasis or as markup.
+ * Directus 11.17.4), and a key is whatever somebody wrote into the options.
+ * Every sign of punctuation gets a backslash, which Markdown takes for the
+ * sign itself, and a run of spaces or line ends becomes one space: the key is
+ * shown as it is written and never as a link (not one which is merely an
+ * address either), as emphasis, as markup or as a block of its own.
  */
-function literal(key: string): string {
-	return key.replace(/[\\`*_{}[\]()#+\-.!<>|~&]/g, '\\$&');
+export function literal(key: string): string {
+	return key.replace(/\s+/g, ' ').replace(/[!-/:-@[-`{-~]/g, '\\$&');
 }
 
 /**
@@ -257,14 +283,15 @@ function literal(key: string): string {
  * the sub-fields they define, the placeholder of the template is the template
  * a row gets without one, and where one row is open at a time, all rows
  * cannot start open. The short options come first, two to a line, then the
- * limit on a line of its own, and the sub-fields last, since their list grows; a notice stands above them while
- * some of them are left out.
+ * limit on a line of its own, and the sub-fields last, since their list
+ * grows. A notice stands above them while some of them are left out, or the
+ * rows are sorted by a key which is none of them.
  */
 export function settingsForm(text: TextOf, t: Translate, values: unknown): FormField[] {
 	const stored = isRow(values) ? values : {};
 	const fields = readFields(stored['fields']);
-	const dropped = droppedText(text, stored['fields']);
-	const single = readExpand(stored['expand']) === 'one';
+	const dropped = [droppedText(text, stored['fields']), lostSortText(text, stored)].filter(Boolean).join(' ');
+	const single = readExpand(stored['expand']) === 'single';
 
 	return [
 		{
@@ -274,7 +301,7 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 			meta: {
 				interface: 'input',
 				width: 'half',
-				options: { font: 'monospace', placeholder: `{{${fields[0]?.field ?? 'key'}}}` },
+				options: { font: 'monospace', placeholder: templateHint(null, fields) },
 				note: text('template_note'),
 			},
 		},
@@ -325,14 +352,14 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 				width: 'half',
 				options: {
 					choices: [
-						{ value: 'all', text: text('expand_multiple') },
-						{ value: 'many', text: text('expand_no_buttons') },
-						{ value: 'one', text: text('expand_single') },
+						{ value: 'multiple', text: text('expand_multiple') },
+						{ value: 'no-buttons', text: text('expand_no_buttons') },
+						{ value: 'single', text: text('expand_single') },
 					],
 				},
 				note: text('expand_note'),
 			},
-			schema: { default_value: 'all' },
+			schema: { default_value: 'multiple' },
 		},
 		{
 			field: 'start',
@@ -395,15 +422,13 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 /**
  * The options form of the display: what it shows, and for the summaries a
  * template of its own and how many of them are shown, neither of which is
- * asked for while the rows are counted. The
- * template is stored as `format`, the key of the stock Formatted JSON value
- * display (see shown.ts).
+ * asked for while the rows are counted. The template is stored as `format`,
+ * the key of the stock Formatted JSON value display (see shown.ts).
  * `inherited` are the options of the field's interface, whose template is the
  * one a summary is made with unless the display has its own.
  */
 export function displayForm(text: TextOf, inherited: unknown): FormField[] {
 	const field = isRow(inherited) ? inherited : {};
-	const template = templateOf(field['template'], readFields(field['fields']));
 
 	return [
 		{
@@ -430,7 +455,7 @@ export function displayForm(text: TextOf, inherited: unknown): FormField[] {
 			meta: {
 				interface: 'input',
 				width: 'half',
-				options: { font: 'monospace', placeholder: template === '' ? '{{key}}' : template },
+				options: { font: 'monospace', placeholder: templateHint(field['template'], readFields(field['fields'])) },
 				note: text('display_template_note'),
 				conditions: [{ rule: { show: { _eq: 'count' } }, hidden: true }],
 			},
@@ -464,7 +489,7 @@ function toEditorRow(definition: Row): Row {
 	const { field, type, meta, name, ...rest } = definition;
 	const inner = isRow(meta) ? meta : {};
 	const kept = { ...(typeof name === 'string' && name !== '' && name !== field ? { name } : {}), ...rest };
-	const text = defaultText(schemaOf(definition)['default_value']);
+	const text = asText(schemaOf(definition)['default_value']);
 
 	return {
 		...inner,
@@ -491,7 +516,7 @@ function fromEditorRow(row: Row): Row {
 	// under the type the sub-field has now. Without one, no key is stored, and
 	// no `schema` which would be empty.
 	const { default_value: before, ...schema } = schemaOf(rest);
-	const untouched = defaultText(before) === defaultText(text) && (typed === undefined || typed === meta['type']);
+	const untouched = asText(before) === asText(text) && (typed === undefined || typed === meta['type']);
 	const value = untouched ? before : defaultValue(text, meta['type']);
 	const stored = { ...schema, ...(value === undefined || value === null ? {} : { default_value: value }) };
 	const { schema: _, ...others } = rest;
@@ -511,9 +536,9 @@ export function toSettings(options: unknown): Row {
 		limit: stored['limit'] ?? null,
 		fields: fields && fields.length > 0 ? fields.map(toEditorRow) : null,
 		...(typeof stored['confirmRemove'] === 'boolean' ? { confirmRemove: stored['confirmRemove'] } : {}),
-		...(EXPANDS.some((known) => known === stored['expand']) ? { expand: stored['expand'] } : {}),
+		...(oneOf(EXPANDS, stored['expand']) ? { expand: stored['expand'] } : {}),
 		// The start is shown as it counts: where one row is open at a time, `all` is `first`.
-		...(STARTS.some((known) => known === stored['start']) ? { start: readStart(stored['start'], readExpand(stored['expand'])) } : {}),
+		...(oneOf(STARTS, stored['start']) ? { start: readStart(stored['start'], readExpand(stored['expand'])) } : {}),
 	};
 }
 

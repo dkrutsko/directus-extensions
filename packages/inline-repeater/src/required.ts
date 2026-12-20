@@ -3,6 +3,7 @@
 // this file in Node.
 import { defaultOf, readFields, type SubField } from './fields';
 import { isRow, own, type Row } from './rows';
+import { english } from './texts';
 
 /** The id of this interface: a sub-field which uses it is a repeater inside a repeater. */
 export const OWN_INTERFACE = 'inline-repeater';
@@ -67,7 +68,8 @@ export type Missing = { path: string[]; labels: string[] };
 /** The words which need the user's language. */
 export type Words = { row: (number: number) => string };
 
-export const WORDS: Words = { row: (number) => `Row ${number}` };
+/** The words in English: for the unit tests, and for a caller which has no language. */
+export const WORDS: Words = { row: (number) => english('row', { number: String(number) }) };
 
 /** The sub-fields of a repeater which is itself a sub-field. */
 function innerFields(field: SubField): SubField[] {
@@ -136,7 +138,9 @@ function named(path: readonly string[], labels: readonly string[]): Record<strin
 
 /**
  * The errors of a whole field: one for each missing value of each row, as
- * `<field>.<position>.<sub-field>`.
+ * `<field>.<position>.<sub-field>`. `perRow` is what is missing in each row,
+ * by its place in the stored list (see `missingIn`): the list works that out
+ * once, and marks each closed row with it as well.
  *
  * The path holds the place of the row in the stored list, from 0. The label
  * says which row the user sees, from 1: `places[i]` is the place on screen of
@@ -147,28 +151,6 @@ function named(path: readonly string[], labels: readonly string[]): Record<strin
  *
  * `message`, when given, is printed instead of the app's text for `nnull`,
  * "Value can't be null", which says little about a value nobody entered.
- */
-export function rowErrors(
-	fieldKey: string,
-	items: readonly unknown[],
-	fields: readonly SubField[],
-	words: Words = WORDS,
-	message?: string,
-	places?: readonly number[],
-): NestedError[] {
-	return errorsOf(
-		fieldKey,
-		items.map((item) => missingIn(item, fields, words)),
-		words,
-		message,
-		places,
-	);
-}
-
-/**
- * The same errors from what is missing in each row, by its place in the
- * stored list, for a caller which has worked that out already: the list
- * marks each closed row with it as well.
  */
 export function errorsOf(
 	fieldKey: string,
@@ -197,7 +179,7 @@ export function errorsOf(
  * the repeater: the path gets the repeater's field and the row in front, and
  * the labels get the row and the sub-field. `index` is the place of the row in
  * the stored list, from 0, and `place` its place on screen, from 1 (see
- * `rowErrors`). An inner error without a usable path is left out.
+ * `errorsOf`). An inner error without a usable path is left out.
  */
 export function foldErrors(
 	fieldKey: string,

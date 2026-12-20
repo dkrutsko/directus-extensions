@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/directus-extension-inline-repeater)](https://www.npmjs.com/package/directus-extension-inline-repeater)
 [![license](https://img.shields.io/npm/l/directus-extension-inline-repeater)](https://opensource.org/licenses/MIT)
 
-A repeater interface for JSON fields in [Directus](https://directus.io) whose rows are edited in place. The field holds a list of small records of the same shape, such as links, questions and answers or opening hours. Each record is a row which opens where it is, like an accordion, and shows a normal Directus form of its sub-fields, so several rows can be open and compared at once and nothing has to be opened in a drawer. It stores exactly what the stock Repeater stores and reads the same options, so a field can change between the two interfaces in either direction and loses nothing.
+A repeater interface for JSON fields in [Directus](https://directus.io) whose rows are edited in place, and a display which shows the rows in layouts. The field holds a list of small records of the same shape, such as links, questions and answers or opening hours. Each record is a row which opens where it is, like an accordion, and shows a normal Directus form of its sub-fields, so several rows can be open and compared at once and nothing has to be opened in a drawer. It stores exactly what the stock Repeater stores and reads the same options, so a field can change between the two interfaces in either direction and loses nothing.
 
 ![An item form with three repeater fields: a list of links with one row open, questions with a long answer, and opening hours sorted by time](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/form-light.png)
 
@@ -13,7 +13,7 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 - **A normal form in every row.** The stock form with the stock interfaces: labels, notes, half and full widths, required marks, hidden sub-fields and conditions on the values of the row.
 - **Nothing jumps.** What is open belongs to the row, not to its place in the list: rows around it can be added, removed, moved or sorted, and the row being worked on stays open, in place and focused.
 - **Reordering three ways.** Drag a row by its handle with a mouse, a pen or a finger; press Alt with the Up or Down key on a row; or use Move up and Move down in the menu of the row.
-- **Sorting which waits.** Rows can be kept in ascending order of one sub-field. A row whose sort value is being edited stays where it is on screen and takes its place when it is closed.
+- **Sorting which waits.** Rows can be kept in ascending order of one sub-field, numbers by their amount and text in the order of the user's language. A row whose sort value is being edited stays where it is on screen and takes its place when it is closed.
 - **Required sub-fields which are enforced.** While the field is shown in the form, a row which lacks a required value keeps the item from being saved, the notice says which row and which sub-field ("Links → Row 3 → Service"), and a closed row shows a mark in its header. Where the check does not reach is listed under Limitations.
 - **Duplicate, limit, confirmation.** A row can be copied from its menu, the number of rows can be limited, with a count beside the add button, and removing a row asks first unless it is told not to.
 - **Read-only done properly.** In a read-only field and in the comparison of revisions the rows still open, so their content can be read, and nothing can be changed.
@@ -22,7 +22,7 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 - **Looks like Directus** in light, dark and custom themes, follows right-to-left languages, keeps its states apart under a contrast theme of the system, and does not animate for people who ask for less motion.
 - **A display for layouts.** In tables and other layouts a field shows the summaries of its first rows on one line and how many more there are, or the number of rows alone, from the same template as the form and with the displays of the sub-fields.
 - **Translatable.** Every text is the app's own where the app has one, and can be translated or reworded in Settings, Translations.
-- **Self-contained.** One app bundle of about 55 KB, with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
+- **Self-contained.** One app bundle of about 57 KB, with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
 
 ![The same form in the dark theme](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/form-dark.png)
 
@@ -32,29 +32,29 @@ Choose one:
 
 - **Marketplace.** In Directus go to Settings, Marketplace, search for `inline-repeater` and install. App-only extensions such as this one are listed under the default `MARKETPLACE_TRUST` setting.
 - **npm.** In the project that runs Directus run `npm install directus-extension-inline-repeater`. Directus discovers extensions listed in the root `package.json` on startup.
-- **Local folder.** Run `npm pack directus-extension-inline-repeater`, unpack the archive into `<EXTENSIONS_PATH>/directus-extension-inline-repeater` (`EXTENSIONS_PATH` defaults to `./extensions`) with `tar -xzf directus-extension-inline-repeater-*.tgz --strip-components 1 -C <that folder>`, then restart Directus. The archive holds `package.json` and `dist/`, which is all Directus needs at run time.
+- **Local folder.** Run `npm pack directus-extension-inline-repeater`, unpack the archive into `<EXTENSIONS_PATH>/directus-extension-inline-repeater` (`EXTENSIONS_PATH` defaults to `./extensions`) with `tar -xzf directus-extension-inline-repeater-*.tgz --strip-components 1 -C <that folder>`, then restart Directus. The archive holds `package.json` and `dist/`, which is all Directus needs at run time, beside this README and the license.
 
 ## Usage
 
 1. Restart Directus if you installed via npm or a local folder, and reload the Data Studio, which fetches extensions once when it starts.
 2. Settings, Extensions: confirm **directus-extension-inline-repeater** is enabled. It is a bundle of two entries, the interface and the display.
-3. Settings, Data Model, open a collection and create a field. Choose **Inline Repeater**, in the "Selection" group. The field is stored as JSON. To use it for a field which already has the stock Repeater, open the field and set **Interface** to **Inline Repeater**: its sub-fields, template, sort, add label, limit and the text for an empty list carry over. Choosing the interface for a new field also suggests the display of the same name (see "In layouts").
+3. Settings, Data Model, open a collection and create a field. Choose **Inline Repeater**, in the "Selection" group. The field is stored as JSON. To use it for a field which already has the stock Repeater, open the field and set **Interface** to **Inline Repeater**: its sub-fields, template, sort, add label, limit and the text for an empty list carry over. Choosing the interface for a new field also suggests the display of the same name (see "The display").
 4. Define the sub-fields under **Edit Fields**, and set the options below.
 
 | Option | Key | Default | Description |
 |---|---|---|---|
 | Template | `template` | the first sub-field | The summary of a row. A sub-field key in double braces stands for its value, as in `{{service}} · {{url}}`, and a path with dots for a value inside an object, as in `{{address.city}}`. The text between is kept as written. A value is drawn with the display of its sub-field when it has one. |
 | "Create New" Label | `addLabel` | "Create New", in the user's language | The text of the button which adds a row. |
-| Sort | `sort` | none | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. |
+| Sort | `sort` | none | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. Should the sub-field be renamed or removed later, the rows are neither sorted nor movable, and the settings say so until another one, or none, is chosen. |
 | Confirm Removal | `confirmRemove` | on | Ask before a row is removed. Off, a click on the remove button removes the row at once. |
-| Opening Rows | `expand` | `all` | How rows open. "Multiple" (`all`): any number of rows, with Expand All and Collapse All under a list of two or more. "Multiple no Buttons" (`many`): the same without the two buttons. "Single" (`one`): opening a row closes the one which was open, and the page is scrolled so that the row you opened stays where it is. It has no Expand All and Collapse All either. |
+| Opening Rows | `expand` | `multiple` | How rows open. "Multiple" (`multiple`): any number of rows, with Expand All and Collapse All under a list of two or more. "Multiple no Buttons" (`no-buttons`): the same without the two buttons. "Single" (`single`): opening a row closes the one which was open, and the page is scrolled so that the row you opened stays where it is. It has no Expand All and Collapse All either. |
 | Starting Rows | `start` | `closed` | Which rows are open when an item is opened. "Closed" (`closed`): none. "First Open" (`first`): the first row. "All Open" (`all`): every row; not offered with "Single", where it counts as the first row. What is opened or closed afterwards stays so through a save. |
-| Limit | `limit` | none | The number of rows at which no more can be added. Rows above it, written elsewhere, are shown and can be removed. With a limit, the field says how many rows it has of how many ("2 of 3"), in red once it is full, and Duplicate is not offered at the limit. |
+| Limit | `limit` | none | The number of rows at which no more can be added. Rows above it, written elsewhere, are shown and can be removed. With a limit, the field says how many rows it has of how many ("2 of 3"), in red once it is full, and Duplicate in the menu of a row is switched off at the limit. |
 | Edit Fields | `fields` | none | The sub-fields: the keys of a row and the form of a row. |
 
 One more option is read but not offered in the settings, as with the stock Repeater: `placeholder`, the text shown while the list is empty ("No items" by default). Set it in the raw value of the field's options.
 
-![The settings of a field: the template, the label of the add button, the sort, the confirmation, how rows open and start, the limit, and the list of sub-fields](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/settings-light.png)
+![The settings of a field: the template, the label of the add button, the sort, the confirmation, how rows open and start, the limit, and the list of its two sub-fields](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/settings-light.png)
 
 ![Two fields with a limit: one with three rows of three, whose count is red and which has no add button, and one with two rows of five](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/limit-light.png)
 
@@ -64,7 +64,7 @@ The texts of the field and of the settings are English. The ones Directus has a 
 
 To translate the others, or to word any of them differently, add translation strings in **Settings > Translations**: the key from the table below, the language, and the text. A translation of the project comes before the app's own text, and that before the English one. A user reads a translation once it exists for the language of that user; other languages keep what they had.
 
-- `{row}`, `{number}`, `{count}`, `{limit}`, `{fields}` and `{keys}` are places for a value: the summary of a row or its name ("Row 3"), a number, the labels of sub-fields, or keys. Keep them in the translation, wherever they belong in its sentence.
+- `{row}`, `{number}`, `{count}`, `{limit}`, `{fields}`, `{keys}` and `{key}` are places for a value: the summary of a row or its name ("Row 3"), a number, the labels of sub-fields, or keys. Keep them in the translation, wherever they belong in its sentence.
 - `inline-repeater.items` holds three forms divided by bars: for no rows, for one, and for more. A translation with two forms is read as one and more, and one without a bar serves all.
 - The names of the field types in the form of a sub-field are the app's own.
 - The names and the descriptions of the interface and of the display in the lists of Data Model are not translated.
@@ -87,7 +87,7 @@ To translate the others, or to word any of them differently, add translation str
 | `inline-repeater.remove_row` | Remove {row} |  |
 | `inline-repeater.moved` | {row} of {count} |  |
 | `inline-repeater.missing` | Required value missing: {fields} |  |
-| `inline-repeater.required` | Value is required | `validationError.required` |
+| `inline-repeater.value_required` | Value is required | `validationError.required` |
 | `inline-repeater.cancel` | Cancel | `cancel` |
 | `inline-repeater.remove_question` | Remove "{row}"? |  |
 | `inline-repeater.replace_question` | Replace the current value? |  |
@@ -100,6 +100,7 @@ To translate the others, or to word any of them differently, add translation str
 | `inline-repeater.sort` | Sort | `interfaces.list.sort` |
 | `inline-repeater.sort_manual` | Manual | `interfaces.list.sort_placeholder` |
 | `inline-repeater.sort_note` | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. |  |
+| `inline-repeater.sort_missing` | The rows are sorted by {key}, which is not one of the sub-fields. Choose a sub-field, or Manual to move rows by hand. |  |
 | `inline-repeater.confirm_remove` | Confirm Removal |  |
 | `inline-repeater.confirm_remove_label` | Ask before a row is removed |  |
 | `inline-repeater.confirm_remove_note` | Without it, a click on the remove button removes the row at once. |  |
@@ -139,8 +140,8 @@ To translate the others, or to word any of them differently, add translation str
 | `inline-repeater.width_full` | Full Width | `full_width` |
 | `inline-repeater.default_value` | Default Value | `default_value` |
 | `inline-repeater.default_value_note` | What a new row starts with. A number as it is, true or false, and JSON for a list or an object. |  |
-| `inline-repeater.required_label` | Required | `required` |
-| `inline-repeater.requires_value` | Requires value | `requires_value` |
+| `inline-repeater.required` | Required | `required` |
+| `inline-repeater.required_label` | Requires value | `requires_value` |
 | `inline-repeater.readonly` | Readonly | `readonly` |
 | `inline-repeater.readonly_label` | Show the value without editing it |  |
 | `inline-repeater.hidden` | Hidden | `hidden` |
@@ -156,14 +157,80 @@ To translate the others, or to word any of them differently, add translation str
 
 A sub-field is edited as in the settings of the stock Repeater, in a drawer: its key, type, width, a default value, whether it is required, read-only or hidden, a note, and an interface and a display with their options. Every interface which stores its value in the field itself can be used, those of other extensions included, and this interface as well: a row can hold a repeater of its own.
 
-- The label of a sub-field is its key in title case: `first_name` reads "First Name" and `url` reads "URL". A `name` written into the raw options of a sub-field is used in its place.
+- The label of a sub-field is its key in title case: `first_name` reads "First Name" and `url` reads "URL". A `name` which differs from the key, written into the raw options of a sub-field, is used in its place, in title case as well.
 - The value of a sub-field is whatever its interface writes: text, a number, a boolean, a list or an object.
-- **Default Value** is what a new row starts with. It is typed as text and read by the type of the sub-field: a number for the number types, `true` or `false` for a boolean, JSON for the types which hold a list or an object, and the text itself for the others. Change the type, and the same text is read by the new one. It is stored as `schema.default_value` of the sub-field.
+- **Default Value** is what a new row starts with. It is typed as text and read by the type of the sub-field: a number for Integer and Float, the digits as text for Big Integer and Decimal, which Directus hands over as text so that no digit is lost, `true` or `false` for a boolean, JSON for the types which hold a list or an object, and the text itself for the others. Change the type, and the same text is read by the new one. It is stored as `schema.default_value` of the sub-field. A row which was stored before a sub-field had its default takes the default with its first edit.
 - **Readonly** shows the value in the form of a row without letting it be edited, and **Hidden** keeps the sub-field out of that form while its value stays in the row. They are stored as `meta.readonly` and `meta.hidden`.
 - Conditions can only be written by hand, in the raw value of the options: `meta.conditions` of a sub-field, which are checked against the values of the row. The settings form keeps them when it is used afterwards.
 - Every sub-field needs a key of its own. One without a key, or with a key which an earlier sub-field has, is left out of the rows, and the settings say so above the list.
 
-### In layouts
+![The drawer of a sub-field: its key and type, width and default value, the three switches, a note, and the interface and the display with their options](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/subfield-light.png)
+
+### The options as stored
+
+To set a field up through the API or in a schema file, write this into the `meta` of the field. It is what the settings above store, and the shape the stock Repeater stores its sub-fields in:
+
+```json
+{
+  "interface": "inline-repeater",
+  "display": "inline-repeater",
+  "special": ["cast-json"],
+  "options": {
+    "template": "{{service}} · {{url}}",
+    "sort": "service",
+    "limit": 5,
+    "confirmRemove": false,
+    "expand": "single",
+    "start": "first",
+    "fields": [
+      {
+        "field": "service",
+        "name": "service",
+        "type": "string",
+        "meta": {
+          "field": "service",
+          "type": "string",
+          "interface": "select-dropdown",
+          "width": "half",
+          "required": true,
+          "options": {
+            "choices": [
+              { "text": "Video", "value": "video" },
+              { "text": "Photos", "value": "photos" }
+            ]
+          }
+        },
+        "schema": { "default_value": "video" }
+      },
+      {
+        "field": "url",
+        "name": "url",
+        "type": "string",
+        "meta": { "field": "url", "type": "string", "interface": "input", "width": "half" }
+      }
+    ]
+  },
+  "display_options": { "show": "rows", "format": "{{service}}", "limit": 2 }
+}
+```
+
+- Every option can be left out, and the settings store none which was not set. One with a value it does not know counts as its default.
+- `expand` is `multiple`, `no-buttons` or `single`, and `start` is `closed`, `first` or `all`.
+- A sub-field repeats its key and its type in `meta`, as the stock Repeater writes them. Its `meta` also takes `readonly`, `hidden`, `note`, `conditions`, and `display` with `display_options`; `schema` is only there for a default value.
+- `placeholder`, the text of an empty list, has no input in the settings and is only set here: `"placeholder": "No links yet"`.
+- `display_options` belongs to the display (see "The display"), which needs none of them.
+
+### Recipes
+
+**A list of links.** Two sub-fields side by side, `service` with the Dropdown interface and `url` with Input, both half width, and the template `{{service}} · {{url}}`.
+
+**Questions and answers.** `question` with Input and `answer` with Textarea, and the template `{{question}}`: the closed rows read like a table of contents, and the answer shows when a row is opened.
+
+**Opening hours in order.** `days`, `opens` and `closes`, the template `{{days}}: {{opens}} to {{closes}}`, and **Sort** set to `opens`.
+
+**A list in a list.** A sub-field `items` of type JSON whose interface is Inline Repeater again, with sub-fields of its own.
+
+## The display
 
 To show the rows in the table, the cards and the other layouts, open the field in Settings, Data Model and choose **Inline Repeater** under **Display**. It works without any of its options being set: it reads the sub-fields and the template of the field's interface, so it also serves a field of the stock Repeater.
 
@@ -178,19 +245,10 @@ To show the rows in the table, the cards and the other layouts, open the field i
 - A summary is drawn as the header of a row in the form is: each value through the display of its sub-field, so a choice shows its label and a boolean its icon.
 - Elements of the list which are not objects have no summary. They are left out of the summaries and of "+2 more", and counted by "Number of Rows".
 - A value which is not a list is shown as the text it is.
-- **In a template** (the display template of a collection, of a related item, or the title of a card) Directus hands a display the rows of a list one at a time. Each row is then shown by its summary, one after the other; the limit and "Number of Rows" do not apply there, since no row knows of the others.
+- **In a template** (the display template of a collection, of a related item, or the title of a card) Directus hands a display the rows of a list one at a time. Each row is then shown by its summary, one after the other; "Number of Rows" and "+2 more" do not apply there, since no row knows of the others, and neither does **Rows Shown**.
+- **In the header of a row** of this interface, a repeater inside the row which has this display stops after as many of its rows as **Rows Shown** says, without saying how many it left out.
 
-![The table layout with a column of summaries which ends in "+2 more", one summary alone, short summaries, the number of rows, and labels and ticks drawn by the displays of the sub-fields](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/display-light.png)
-
-### Recipes
-
-**A list of links.** Two sub-fields side by side, `service` with the Dropdown interface and `url` with Input, both half width, and the template `{{service}} · {{url}}`.
-
-**Questions and answers.** `question` with Input and `answer` with Textarea, and the template `{{question}}`: the closed rows read like a table of contents, and the answer shows when a row is opened.
-
-**Opening hours in order.** `days`, `opens` and `closes`, the template `{{days}}: {{opens}} to {{closes}}`, and **Sort** set to `opens`.
-
-**A list in a list.** A sub-field `items` of type JSON whose interface is Inline Repeater again, with sub-fields of its own.
+![The table layout with a column of summaries which ends in "+2 more", a column of labels and ticks drawn by the displays of the sub-fields, one summary alone, and the number of rows](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/display-light.png)
 
 ## Working with rows
 
@@ -201,11 +259,11 @@ To show the rows in the table, the cards and the other layouts, open the field i
 - **Reorder:** drag the handle at the start of the row; Escape during a drag puts the row back. Or press Alt+Up or Alt+Down on the row.
 - **Sorted fields** have no handle and no moves. The list is stored in order with every change; the open row moves to its place on screen when it is closed, or when another field takes the focus.
 
-![A row dragged by its handle, with a dashed gap where it will land](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/reorder-light.png)
+![A row dragged by its handle past the row below it, which has moved up, with a dashed gap where the row will land](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/reorder-light.png)
 
 ### Required sub-fields
 
-A required sub-field shows the asterisk in the form of the row. A value counts as missing when it is `null`, or when the row has no such key and the sub-field has no default value, which is what Directus asks of a required field of the item itself; an empty list and an empty text are values. While the field is drawn in the form and any of its rows lacks a required value, the item cannot be saved, and the notice at the top of the form names the field, the row and the sub-field. Rows are counted as they are shown, from 1. A closed row which lacks a value has a red mark in its header. For a repeater inside a repeater the notice gives the whole way, as in "Sections → Row 1 → Items → Row 3 → Label".
+A required sub-field shows the asterisk in the form of the row. A value counts as missing when it is `null`, or when the row has no such key and the sub-field has no default value, which is what Directus asks of a required field of the item itself; an empty list and an empty text are values. While the field is drawn in the form and any of its rows lacks a required value, the item cannot be saved, and the notice at the top of the form names the field, the row and the sub-field. Rows are counted from 1 as they are shown, and those of a repeater inside a row as they are stored. A closed row which lacks a value has a red mark in its header. For a repeater inside a repeater the notice gives the whole way, as in "Sections → Row 1 → Items → Row 3 → Label".
 
 The check has limits, which the Limitations below spell out: a field which is not drawn is not checked, nor is a sub-field whose conditions decide whether it is required.
 
@@ -215,7 +273,7 @@ The check has limits, which the Limitations below spell out: a field which is no
 
 ## The value
 
-The field holds a JSON array with one object per row, keyed by the sub-field keys, in the order of the rows. A field without rows holds `null`, never an empty array.
+The field holds a JSON array with one object per row, keyed by the sub-field keys, in the order of the rows. When the last row is removed the field holds `null`, not an empty array. An empty array which was written elsewhere is shown as a field without rows and left as it is.
 
 ```json
 [
@@ -224,9 +282,9 @@ The field holds a JSON array with one object per row, keyed by the sub-field key
 ]
 ```
 
-- A new row holds the default values of its sub-fields and nothing else; without defaults it is `{}` until something is entered.
+- A new row holds the default values of its sub-fields and nothing else; without defaults it is `{}` until something is entered. A row which is edited is given the defaults it lacks.
 - Keys of a row which the settings do not define are kept through every edit, move and sort.
-- With **Sort**, the stored array is sorted on every change: numbers as numbers, text in the order of the user's language with "10" after "9", rows without a value last, and rows with equal values in the order they had. A value which arrives unsorted is shown as it is and stored sorted with the first change.
+- With **Sort**, the stored array is sorted on every change: numbers by their amount, text in the order of the user's language with "10" after "9", rows without a value last, and rows with equal values in the order they had. Where the sub-field has a number type (Integer, Big Integer, Float or Decimal) its values are compared as numbers also when they are stored as text, as Big Integer and Decimal are, so "-10" comes before "-2" and "0.25" before "0.5". A value which arrives unsorted is shown as it is and stored sorted with the first change.
 - A value which is not a list (text, a number, an object) is shown with a warning and left alone. The add button asks before it replaces it.
 - Elements of the list which are not objects are shown as rows without a summary. They cannot be opened, can be moved and removed, and are otherwise stored as they are.
 
@@ -246,15 +304,15 @@ Refusing to save an item whose rows lack a required value relies on a part of th
 - **Required sub-fields are checked only while the field is drawn in the form.** A field inside a group which is closed, or one which is hidden from the form, reports nothing, so the item is saved with a row which lacks a required value; once the group is opened the save is refused, and closing it lets it through again. The stock Translations and many-to-many interfaces have the same limit. A batch edit of several items has no such check at all.
 - **A sub-field whose conditions set "required" is not checked.** When any condition in `meta.conditions` of a sub-field sets `required`, to on or to off, the form of the row still shows or hides the asterisk as the condition says, but that sub-field never refuses the save and never marks its row: whether a condition applies to a row is worked out by Directus, out of reach of an extension. Conditions which only hide a sub-field or make it read-only change nothing.
 - **Validation rules of sub-fields are not enforced.** Only "required" is. A rule written into `meta.validation` of a sub-field is ignored.
-- A row has no id. When the value is replaced from outside while the form is open (a revision is restored, another user's change arrives), nothing says which row is which, and the rows start again as **Starting Rows** says: closed, unless the field is set otherwise.
-- Which rows are open is not remembered: every form starts as **Starting Rows** says, with all rows closed unless the field is set otherwise. They stay open through a save of the item, the first save of a new item included; they are closed again when the form shows another item, or when the list is replaced by other data from outside. The rows of a repeater inside a row are the exception: after a save they are as the **Starting Rows** of that inner field says, while the row they are in stays open.
+- **Which rows are open is not remembered,** and a row has no id. Every form starts as **Starting Rows** says, with all rows closed unless the field is set otherwise. Rows stay open through a save of the item, the first save of a new item included. They start again when the form shows another item, or when the list is replaced from outside while the form is open (a revision is restored, another user's change arrives), since nothing says which row of the new list is which. The rows of a repeater inside a row are the exception: after a save they are as the **Starting Rows** of that inner field says, while the row they are in stays open.
 - All rows are in the page at once. There is no paging, which is fine for hundreds of closed rows and slow for hundreds of open ones.
 - The package ships no translations. The name and the description of the interface in the list of interfaces are English in every language; its other texts are the app's where the app has the same text, and English until the project translates them: see "Translations".
 - With **Starting Rows** set to open rows, a sub-field whose interface reports a value of its own as soon as it is drawn marks the item as edited when the item opens, where it otherwise would when its row is opened.
 - The display has no list of the rows to open. Where the app asks it for text instead of drawing it, as the calendar layout does for its titles, the values are as they are stored, without the displays of the sub-fields, and "Row 2", "3 Items" and "+2 more" are English.
-- In a template Directus hands the display one row at a time (see "In layouts"), so the rows stand side by side with a space between them, without a limit, and the number of rows cannot be shown.
+- In a template Directus hands the display one row at a time (see "The display"), so the rows stand side by side with a space between them, without a limit, and the number of rows cannot be shown. Only the header of a row of this interface stops at **Rows Shown**.
 - With one row open at a time, the row which is opened is only held in place while the page can still be scrolled: at the top of the page it moves up as the row above it closes.
 - A default value is typed as text. The settings do not check it against the interface of the sub-field, such as the choices of a dropdown.
+- Decimals which are stored as text are compared as the numbers JavaScript can hold, so two which differ only after about fifteen digits count as equal. Whole numbers as text are compared in full.
 
 ## Development
 
@@ -268,9 +326,11 @@ npm run build
 npm run validate
 ```
 
+The [changelog](https://github.com/dkrutsko/directus-extensions/blob/main/packages/inline-repeater/CHANGELOG.md) lists what each release changed.
+
 The code is laid out as follows:
 
-- `src/interface.ts` and `src/display.ts` declare the two entries of the bundle, `src/display.vue` is the display, `src/interface.vue` is the list, `src/row.vue` one row with its form, `src/options.vue` the settings form, and `src/preview.ts` the drawing in the interface picker. `src/use-drag.ts` drags a row, `src/use-pin.ts` keeps a row in place while another closes, `src/dom.ts` has two questions to the page, `src/i18n.ts` reads the app's translations and `src/nested-validation.ts` reports to the item form.
+- `src/interface.ts` and `src/display.ts` declare the two entries of the bundle, `src/display.vue` is the display, `src/interface.vue` is the list, `src/row.vue` one row with its form, `src/options.vue` the settings form, and `src/preview.ts` the drawing in the interface picker. `src/use-drag.ts` drags a row, `src/use-pin.ts` keeps a row in place while another closes, `src/dom.ts` has the questions to the page and the ids of a row, `src/i18n.ts` reads the app's translations and `src/nested-validation.ts` reports to the item form.
 - Everything which needs no browser is in files of its own, which use no Vue, DOM or Directus APIs, so the tests run them in Node: `src/rows.ts` (the value and every change to it), `src/fields.ts` (the sub-fields and the options), `src/sort.ts`, `src/drag.ts` (where a dragged row lands), `src/required.ts` (required sub-fields and what is reported), `src/settings.ts` (the settings forms and what they store), `src/shown.ts` (what the display shows) and `src/texts.ts` (every text and how it is translated).
 - `tests` holds the unit tests of those files and the guards of the bundle (`bundle.test.ts`), and `sandbox` the browser tests which run in a real Directus.
 

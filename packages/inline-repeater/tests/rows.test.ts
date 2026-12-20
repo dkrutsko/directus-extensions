@@ -3,6 +3,7 @@ import {
 	afterOutside,
 	appendRow,
 	arrive,
+	asText,
 	copyOf,
 	fitKeys,
 	heldOrder,
@@ -49,6 +50,16 @@ describe('readValue', () => {
 		for (const value of ['text', '', '[]', 0, 7, true, false, {}, { 0: { a: 1 }, length: 1 }, Symbol('x'), () => 1]) {
 			expect(readValue(value)).toEqual({ state: 'incompatible', items: [] });
 		}
+	});
+});
+
+describe('asText', () => {
+	test('is text as it is, anything else as JSON, and nothing as no text', () => {
+		expect(asText('video')).toBe('video');
+		expect(asText(3)).toBe('3');
+		expect(asText({ a: [1] })).toBe('{"a":[1]}');
+		expect(asText(null)).toBe('');
+		expect(asText(undefined)).toBe('');
 	});
 });
 

@@ -1,7 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useId, watch } from 'vue';
-import { leftFor } from './dom';
-import { canAdd, mergeEdit, newRow, readExpand, readFields, readLimit, readSort, readStart, readText, templateOf, viewOf, type RowView } from './fields';
+import { inPage, leftFor, panelId, toggleId } from './dom';
+import {
+	canAdd,
+	holdsNumbers,
+	mergeEdit,
+	newRow,
+	readExpand,
+	readFields,
+	readLimit,
+	readSort,
+	readStart,
+	readText,
+	templateOf,
+	viewOf,
+	type RowView,
+} from './fields';
 import { useLanguage, useTexts } from './i18n';
 import { useNestedReport } from './nested-validation';
 import { errorsOf, foldErrors, missingIn, missingText, OWN_INTERFACE, type NestedError, type Words } from './required';
@@ -25,7 +39,7 @@ import {
 	type Written,
 } from './rows';
 import { sortRows, textOrder } from './sort';
-import { useRowDrag } from './use-drag';
+import { useDrag } from './use-drag';
 import { usePin } from './use-pin';
 
 /**
@@ -106,7 +120,7 @@ const expand = computed(() => readExpand(props.expand));
 const start = computed(() => readStart(props.start, expand.value));
 
 /** One row is open at a time: opening a row closes the one which was open. */
-const single = computed(() => expand.value === 'one');
+const single = computed(() => expand.value === 'single');
 
 const addText = computed(() => readText(props.addLabel) ?? text('add'));
 const emptyText = computed(() => readText(props.placeholder) ?? text('empty'));
@@ -127,8 +141,9 @@ const dimmed = computed(() => props.disabled === true && !props.nonEditable);
 /** Rows are ordered by hand unless a sub-field orders them. */
 const movable = computed(() => editable.value && sortKey.value === null);
 
-/** Text is ordered the way the language of the user orders it. */
+/** Text is ordered the way the language of the user orders it, and the values of a sub-field which holds numbers as numbers. */
 const order = computed(() => textOrder(language()));
+const sortsNumbers = computed(() => holdsNumbers(subFields.value, sortKey.value));
 
 const reading = computed(() => readValue(props.value));
 
@@ -159,8 +174,19 @@ let memory = { item: NOTHING_KEPT.item, value: NOTHING_KEPT.value, standIn: NOTH
 /** Errors which fields inside the rows reported for themselves, by row and by sub-field. */
 const reported = reactive(new Map<string, Map<string, NestedError[]>>());
 
+type Question = { about: 'remove'; key: string; label: string } | { about: 'replace' };
+
 /** What the dialog asks about: removing a row, or replacing a value which is not a list. */
-const asking = ref<{ about: 'remove'; key: string; label: string } | { about: 'replace' } | null>(null);
+const asking = ref<Question | null>(null);
+
+/** Whether the field has asked anything yet. The dialog is drawn from then on: most fields never ask, and a dialog is not for nothing. */
+const asked = ref(false);
+
+function ask(question: Question) {
+	asked.value = true;
+	// Once the dialog is in the page, closed: it then opens the first time as it does every other time.
+	nextTick(() => (asking.value = question));
+}
 
 const root = ref<HTMLElement | null>(null);
 const list = ref<HTMLElement | null>(null);
@@ -176,7 +202,7 @@ const list = ref<HTMLElement | null>(null);
  */
 const redrawn = reactive(new Map<string, number>());
 
-const { drag, pushed, gapBox, grab, cancel: cancelDrag } = useRowDrag(list, movable, drop);
+const { drag, pushed, gapBox, grab, cancel: cancelDrag } = useDrag(list, movable, drop);
 const { pin, isPinned } = usePin(root);
 
 // The value and the primary key are looked at together, once both are in: the
@@ -209,6 +235,9 @@ watch(
 		for (const key of open) if (!present.has(key)) open.delete(key);
 		for (const key of reported.keys()) if (!present.has(key)) reported.delete(key);
 		for (const key of redrawn.keys()) if (!present.has(key)) redrawn.delete(key);
+
+		// A row which was removed by a key while it was dragged.
+		if (drag.value && !present.has(drag.value.key)) cancelDrag();
 	},
 	{ immediate: true },
 );
@@ -240,7 +269,7 @@ watch(
 		if (now.filter((key) => were.has(key)).every((key, index) => key === was[index])) return;
 
 		for (const key of open) {
-			if (root.value?.ownerDocument.getElementById(`${key}-panel`)?.querySelector('iframe')) redrawn.set(key, (redrawn.get(key) ?? 0) + 1);
+			if (inPage(root.value, panelId(key))?.querySelector('iframe')) redrawn.set(key, (redrawn.get(key) ?? 0) + 1);
 		}
 	},
 	{ flush: 'post' },
@@ -255,7 +284,7 @@ const atLimit = computed(() => !canAdd(items.value.length, limit.value));
 const showAdd = computed(() => editable.value && hasFields.value && (reading.value.state === 'incompatible' || !atLimit.value));
 
 /** Expand All and Collapse All: with at least two rows, where the `expand` option has them. */
-const showAll = computed(() => expand.value === 'all' && rows.value.length > 1);
+const showAll = computed(() => expand.value === 'multiple' && rows.value.length > 1);
 
 /**
  * How many rows there are of how many there may be, under a field which has a
@@ -283,7 +312,7 @@ function write(next: Listed) {
 	if (!editable.value) return;
 
 	const before = current();
-	const sorted = sortKey.value === null ? next : sortRows(next, sortKey.value, order.value);
+	const sorted = sortKey.value === null ? next : sortRows(next, sortKey.value, order.value, sortsNumbers.value);
 	const held = sortKey.value === null ? null : heldOrder(before.shown ?? before.keys, sorted.keys, open);
 	const value = toStored(sorted.items);
 
@@ -297,10 +326,14 @@ function write(next: Listed) {
 	});
 }
 
-/** Lets the rows which are not open go to their sorted places, or all rows when `all`. */
-function settle(all = false) {
-	if (shown.value === null) return;
-	shown.value = all ? null : unlessStored(heldOrder(shown.value, keys.value, open), keys.value);
+/** Lets the rows which are not open go to their sorted places, or all rows when `all`. Returns whether any row changed places. */
+function settle(all = false): boolean {
+	const before = shown.value;
+	if (before === null) return false;
+
+	const next = all ? null : unlessStored(heldOrder(before, keys.value, open), keys.value);
+	shown.value = next;
+	return (next ?? keys.value).some((key, index) => key !== before[index]);
 }
 
 /**
@@ -315,10 +348,8 @@ function later(action: () => void) {
 	nextTick(() => setTimeout(() => setTimeout(action, 0), 0));
 }
 
-const element = (id: string) => (root.value ? root.value.ownerDocument.getElementById(id) : null);
-
 function focusToggle(key: string) {
-	element(`${key}-toggle`)?.focus();
+	inPage(root.value, toggleId(key))?.focus();
 }
 
 function focusAdd() {
@@ -329,7 +360,7 @@ const CONTROL = 'input:not([type="hidden"]), textarea, select, button, [contente
 
 /** Puts the focus into the first control of a row's form, in this field. The form is drawn a moment after the row opens. */
 function focusForm(key: string, tries = 20) {
-	const panel = element(`${key}-panel`);
+	const panel = inPage(root.value, panelId(key));
 	// The control is looked for in the interfaces of the form, not in the labels
 	// of its fields, which are buttons too; and only in this panel, which is
 	// itself inside the interface of the item's field.
@@ -386,14 +417,22 @@ watch(single, (now) => {
 });
 
 function toggle(key: string) {
+	const toggled = inPage(root.value, toggleId(key));
+	const focused = toggled !== null && toggled === toggled.ownerDocument.activeElement;
+	let moved = false;
+
 	if (open.has(key)) {
 		open.delete(key);
-		settle();
+		moved = settle();
 	} else {
 		const closed = closeOthers(key);
 		open.add(key);
-		if (closed) settle();
+		if (closed) moved = settle();
 	}
+
+	// Rows which went to their sorted places were moved in the page, which can cost the toggle the focus it had
+	// (see `move`).
+	if (moved && focused) nextTick(() => focusToggle(key));
 }
 
 function expandAll() {
@@ -417,7 +456,7 @@ function add() {
 	if (!showAdd.value) return;
 
 	if (reading.value.state === 'incompatible' && !written) {
-		asking.value = { about: 'replace' };
+		ask({ about: 'replace' });
 		return;
 	}
 
@@ -443,7 +482,7 @@ function update(row: Shown, emitted: unknown) {
 function askRemove(row: Shown, position: number) {
 	if (!editable.value) return;
 
-	if (confirms.value) asking.value = { about: 'remove', key: row.key, label: row.view?.summary || words.row(position) };
+	if (confirms.value) ask({ about: 'remove', key: row.key, label: row.view?.summary || words.row(position) });
 	else remove(row.key);
 }
 
@@ -518,7 +557,7 @@ function confirm() {
 
 const report = useNestedReport();
 
-const requiredText = computed(() => text('required'));
+const requiredText = computed(() => text('value_required'));
 
 /**
  * What is missing in each row, by its place in the stored list (see
@@ -658,7 +697,7 @@ onBeforeUnmount(() => {
 
 		<span class="ir-hidden" role="status" aria-live="polite">{{ announcement }}</span>
 
-		<v-dialog :model-value="asking !== null" @update:model-value="asking = null" @esc="asking = null" @apply="confirm">
+		<v-dialog v-if="asked" :model-value="asking !== null" @update:model-value="asking = null" @esc="asking = null" @apply="confirm">
 			<v-card v-if="asking">
 				<v-card-title v-if="asking.about === 'remove'">{{ text('remove_question', { row: asking.label }) }}</v-card-title>
 

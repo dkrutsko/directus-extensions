@@ -53,7 +53,7 @@ export const TEXTS = {
 
 	// Required sub-fields: the mark on a closed row, and the line in the notice of the item.
 	missing: { text: 'Required value missing: {fields}' },
-	required: { text: 'Value is required', app: 'validationError.required' },
+	value_required: { text: 'Value is required', app: 'validationError.required' },
 
 	// The two questions.
 	cancel: { text: 'Cancel', app: 'cancel' },
@@ -70,6 +70,7 @@ export const TEXTS = {
 	sort: { text: 'Sort', app: 'interfaces.list.sort' },
 	sort_manual: { text: 'Manual', app: 'interfaces.list.sort_placeholder' },
 	sort_note: { text: 'Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then.' },
+	sort_missing: { text: 'The rows are sorted by {key}, which is not one of the sub-fields. Choose a sub-field, or Manual to move rows by hand.' },
 	confirm_remove: { text: 'Confirm Removal' },
 	confirm_remove_label: { text: 'Ask before a row is removed' },
 	confirm_remove_note: { text: 'Without it, a click on the remove button removes the row at once.' },
@@ -104,7 +105,7 @@ export const TEXTS = {
 	display_template: { text: 'Display Template', app: 'display_template' },
 	display_template_note: { text: 'The summary of a row in layouts. Empty: the template of the interface.' },
 
-	// The form of one sub-field, in the drawer of the settings.
+	// The form of one sub-field, in the drawer of the settings. The text beside a checkbox is named after its input, with `_label`.
 	key: { text: 'Key', app: 'key' },
 	key_placeholder: { text: 'Enter field name...', app: 'field_name_placeholder' },
 	key_note: { text: 'What a row stores the value under.' },
@@ -114,8 +115,8 @@ export const TEXTS = {
 	width_full: { text: 'Full Width', app: 'full_width' },
 	default_value: { text: 'Default Value', app: 'default_value' },
 	default_value_note: { text: 'What a new row starts with. A number as it is, true or false, and JSON for a list or an object.' },
-	required_label: { text: 'Required', app: 'required' },
-	requires_value: { text: 'Requires value', app: 'requires_value' },
+	required: { text: 'Required', app: 'required' },
+	required_label: { text: 'Requires value', app: 'requires_value' },
 	readonly: { text: 'Readonly', app: 'readonly' },
 	readonly_label: { text: 'Show the value without editing it' },
 	hidden: { text: 'Hidden', app: 'hidden' },
@@ -168,15 +169,17 @@ export function usable(answer: unknown, key: string): string | null {
 	return typeof answer === 'string' && answer.trim() !== '' && answer !== key ? answer : null;
 }
 
-/** What the app has under a key, or `null`. The places of the text are kept, to be filled when it is used. */
-function found(lookup: Lookup, key: string): string | null {
+/** What the app answers when it is asked for a key, where that is a text, else `null`. A translation which the app cannot read is none. */
+export function answered(ask: () => unknown, key: string): string | null {
 	try {
-		return usable(lookup(key, PLACES), key);
+		return usable(ask(), key);
 	} catch {
-		// A translation which the app cannot read is none.
 		return null;
 	}
 }
+
+/** What the app has under a key, or `null`. The places of the text are kept, to be filled when it is used. */
+const found = (lookup: Lookup, key: string) => answered(() => lookup(key, PLACES), key);
 
 /**
  * Every text, as the user reads it: the project's translation, else the app's

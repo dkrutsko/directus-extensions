@@ -30,6 +30,12 @@ export function own(row: Row, key: string): unknown {
 	return Object.hasOwn(row, key) ? row[key] : undefined;
 }
 
+/** A JSON value as the text a person reads: text as it is, anything else as JSON, and nothing as no text. */
+export function asText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	return typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
+}
+
 export function readValue(value: unknown): Reading {
 	if (value === null || value === undefined) return { state: 'empty', items: [] };
 	if (!Array.isArray(value)) return { state: 'incompatible', items: [] };
@@ -191,7 +197,7 @@ export const NOTHING_KEPT: Kept = { items: [], keys: [], shown: null, open: [], 
  * it hands over the default value and then the saved list; a page which also
  * waits for the permissions of the item hands the saved list over twice, the
  * first time still under the key of an item which is loading
- * (app/src/composables/use-item/index.ts:93 and
+ * (app/src/composables/use-item/index.ts:92 and
  * app/src/modules/content/routes/item.vue:272-274). A list which arrived while
  * the page was loading therefore never takes the place of what is set aside.
  *

@@ -91,6 +91,43 @@ describe('compareValues', () => {
 		expect(compareValues(1, 1, order)).toBe(0);
 		expect(compareValues('a', 'a', order)).toBe(0);
 		expect(compareValues(null, undefined, order)).toBe(0);
+		expect(compareValues(Infinity, Infinity, order)).toBe(0);
+	});
+});
+
+describe('a sub-field which holds numbers', () => {
+	const numbered = (values: unknown[]) => sortRows(listOf(values), 'at', order, true).items.map((item) => (item as { at?: unknown }).at);
+
+	test('sorts numbers written as text by their value, as the app writes a decimal and a big integer', () => {
+		expect(numbered(['10.5', '2', '1.25', '1.5', '0.25', '0.5', '-10', '-2'])).toEqual(['-10', '-2', '0.25', '0.5', '1.25', '1.5', '2', '10.5']);
+		expect(numbered(['10', '9', '100'])).toEqual(['9', '10', '100']);
+	});
+
+	test('as text the same values would not be in order, which is why the type of the sub-field says so', () => {
+		expect(sortedValues(['-2', '-10'])).toEqual(['-2', '-10']);
+		expect(sortedValues(['1.25', '1.5'])).toEqual(['1.5', '1.25']);
+		// A version in a sub-field of text: 1.10 comes after 1.9.
+		expect(sortedValues(['1.10', '1.9'])).toEqual(['1.9', '1.10']);
+		expect(numbered(['1.10', '1.9'])).toEqual(['1.10', '1.9']);
+	});
+
+	test('keeps the order of whole numbers which are too large for a JavaScript number', () => {
+		expect(numbered(['9007199254740993', '9007199254740992', '-9007199254740993', '9007199254740994'])).toEqual([
+			'-9007199254740993',
+			'9007199254740992',
+			'9007199254740993',
+			'9007199254740994',
+		]);
+	});
+
+	test('sorts a number among numbers written as text', () => {
+		expect(numbered(['1.5', 1.25, '0.5', 2])).toEqual(['0.5', 1.25, '1.5', 2]);
+		expect(numbered([3, 1, 2])).toEqual([1, 2, 3]);
+	});
+
+	test('leaves text which is no number to the order of text, and rows without a value last', () => {
+		expect(numbered(['b', '10', 'a', null, '9'])).toEqual(['9', '10', 'a', 'b', null]);
+		expect(numbered(['1e3', '0x10', ' 5', '5'])).toEqual([' 5', '0x10', '1e3', '5']);
 	});
 });
 

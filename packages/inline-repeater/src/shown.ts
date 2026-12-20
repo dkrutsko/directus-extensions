@@ -3,18 +3,18 @@
 // in Node.
 //
 // The display has three options of its own, `show`, `format` and `limit`.
-// `limit` is how many summaries are shown before the rest is summed up as
-// "+2 more", as the display of the Builder (JSON) does it. `format` is a
-// template for the summary of a row, under the key the stock Formatted JSON
-// value display keeps its template under
+// `limit` (read in fields.ts) is how many summaries are shown before the rest
+// is summed up as "+2 more", as the display of the Builder (JSON) does it.
+// `format` is a template for the summary of a row, under the key the stock
+// Formatted JSON value display keeps its template under
 // (app/src/displays/formatted-json-value/index.ts:18-30 in Directus 11.17.4):
 // the options of a display stay with the field when its display is changed,
 // so a template written for the one is the template of the other. The
 // sub-fields and the template of a row are the field's: Directus hands a
 // display the options of the field's interface, so a field is configured
 // once, in its interface. They are the same keys under the stock Repeater.
-import { readFields, templateOf, viewOf, wholeNumber, type SubField } from './fields';
-import { isRow, readValue, type Row } from './rows';
+import { oneOf, readFields, readShown, templateOf, viewOf, type SubField } from './fields';
+import { asText, isRow, readValue, type Row } from './rows';
 
 /** What the display shows: the summary of every row (`rows`), or the number of rows (`count`). */
 export type Show = 'rows' | 'count';
@@ -23,15 +23,7 @@ export const SHOWS: readonly Show[] = ['rows', 'count'];
 
 /** The `show` option. Anything which is not one of its values is the default, `rows`. */
 export function readShow(show: unknown): Show {
-	return SHOWS.find((known) => known === show) ?? 'rows';
-}
-
-/** How many summaries are shown where the display does not say. */
-export const ROWS_SHOWN = 3;
-
-/** The `limit` option: a whole number of summaries, at least one. Anything else is the default. */
-export function readShown(limit: unknown): number {
-	return wholeNumber(limit, 1) ?? ROWS_SHOWN;
+	return oneOf(SHOWS, show) ?? 'rows';
 }
 
 /**
@@ -82,21 +74,21 @@ export function shownOf(value: unknown, own: unknown, inherited: unknown): Shown
 
 	if (reading.state === 'empty') return { kind: 'none' };
 
+	const options = isRow(own) ? own : {};
 	const template = shownTemplate(own, inherited);
+	const fields = readFields(isRow(inherited) ? inherited['fields'] : null);
 
 	if (reading.state === 'incompatible') {
 		// One row, which has a summary. Any other object is not a row of this field, and is text like any value.
-		const fields = readFields(isRow(inherited) ? inherited['fields'] : null);
 		const view = template === '' ? null : viewOf(value, fields, template);
 
 		if (view && view.summary !== '') return { kind: 'rows', summaries: [view.summary], places: [1], items: [view.values], rest: 0, fields, template };
-		return { kind: 'other', text: typeof value === 'string' ? value : (JSON.stringify(value) ?? '') };
+		return { kind: 'other', text: asText(value) };
 	}
 
-	if (readShow(isRow(own) ? own['show'] : null) === 'count' || template === '') return { kind: 'count', count: reading.items.length };
+	if (readShow(options['show']) === 'count' || template === '') return { kind: 'count', count: reading.items.length };
 
-	const fields = readFields(isRow(inherited) ? inherited['fields'] : null);
-	const limit = readShown(isRow(own) ? own['limit'] : null);
+	const limit = readShown(options['limit']);
 	const summaries: (string | null)[] = [];
 	const places: number[] = [];
 	const items: Row[] = [];

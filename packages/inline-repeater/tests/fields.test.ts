@@ -4,8 +4,10 @@ import {
 	defaultOf,
 	droppedFields,
 	EXPANDS,
+	holdsNumbers,
 	mergeEdit,
 	newRow,
+	oneOf,
 	readExpand,
 	readFields,
 	readLimit,
@@ -14,6 +16,7 @@ import {
 	readText,
 	STARTS,
 	summaryText,
+	templateHint,
 	templateOf,
 	viewOf,
 	wholeNumber,
@@ -274,6 +277,39 @@ describe('viewOf', () => {
 	});
 });
 
+describe('a list which a sub-field shows by the display of this package', () => {
+	const inner = (count: number) => Array.from({ length: count }, (_, index) => ({ name: `Row ${index + 1}` }));
+	const shownBy = (display: unknown, options?: unknown) =>
+		readFields([{ field: 'title' }, { field: 'steps', type: 'json', meta: { display, ...(options === undefined ? {} : { display_options: options }) } }]);
+
+	test('is cut in the values of a summary to the rows that display shows, three unless it says otherwise', () => {
+		const row = { title: 'a', steps: inner(10) };
+
+		expect(viewOf(row, shownBy('inline-repeater'), '{{title}}')!.values['steps']).toEqual(inner(3));
+		expect(viewOf({ ...row }, shownBy('inline-repeater', { limit: 5 }), '{{title}}')!.values['steps']).toEqual(inner(5));
+		expect(viewOf({ ...row }, shownBy('inline-repeater', { limit: 'x' }), '{{title}}')!.values['steps']).toEqual(inner(3));
+		expect(viewOf({ ...row }, shownBy('inline-repeater', 'x'), '{{title}}')!.values['steps']).toEqual(inner(3));
+	});
+
+	test('is left as it is where it is short enough, and under any other display', () => {
+		const short = { title: 'a', steps: inner(3) };
+		expect(viewOf(short, shownBy('inline-repeater'), '{{title}}')!.values['steps']).toBe(short.steps);
+
+		const long = { title: 'a', steps: inner(10) };
+		for (const display of [undefined, null, 'labels', 'formatted-json-value'])
+			expect(viewOf({ ...long }, shownBy(display), '{{title}}')!.values['steps']).toBe(long.steps);
+	});
+
+	test('leaves the row itself alone, and a value which is no list', () => {
+		const row = { title: 'a', steps: inner(10) };
+		viewOf(row, shownBy('inline-repeater'), '{{title}}');
+		expect(row.steps).toHaveLength(10);
+
+		for (const steps of [null, 'text', { a: 1 }]) expect(viewOf({ steps }, shownBy('inline-repeater'), '{{title}}')!.values['steps']).toBe(steps);
+		expect(viewOf({ title: 'a' }, shownBy('inline-repeater'), '{{title}}')!.values).toEqual({ title: 'a' });
+	});
+});
+
 describe('the same list of definitions is read once', () => {
 	test('gives the very same sub-fields for the very same list, and equal ones for an equal list', () => {
 		const definitions = [{ field: 'a' }, { field: 'b' }];
@@ -332,31 +368,72 @@ describe('limit', () => {
 	});
 });
 
+describe('oneOf', () => {
+	test('is the value where the option knows it, else null', () => {
+		expect(oneOf(['a', 'b'], 'b')).toBe('b');
+		for (const value of [undefined, null, '', 'B', 'c', 0, true, {}, ['a']]) expect(oneOf(['a', 'b'], value)).toBeNull();
+		expect(oneOf([], 'a')).toBeNull();
+	});
+});
+
+describe('holdsNumbers', () => {
+	const typed = readFields([
+		{ field: 'name' },
+		{ field: 'count', type: 'integer' },
+		{ field: 'price', type: 'decimal' },
+		{ field: 'id', type: 'bigInteger' },
+		{ field: 'ratio', type: 'float' },
+		{ field: 'day', type: 'date' },
+	]);
+
+	test('is so for the four types of numbers, and for no other', () => {
+		for (const key of ['count', 'price', 'id', 'ratio']) expect(holdsNumbers(typed, key)).toBe(true);
+		for (const key of ['name', 'day']) expect(holdsNumbers(typed, key)).toBe(false);
+	});
+
+	test('is not so for a key which is no sub-field, or none', () => {
+		for (const key of ['gone', '', null]) expect(holdsNumbers(typed, key)).toBe(false);
+		expect(holdsNumbers([], 'count')).toBe(false);
+	});
+});
+
+describe('templateHint', () => {
+	test('is the template a row has, and an example where there is none', () => {
+		const fields = readFields(stored);
+
+		expect(templateHint('{{url}}', fields)).toBe('{{url}}');
+		expect(templateHint(null, fields)).toBe('{{service}}');
+		expect(templateHint('  ', fields)).toBe('{{service}}');
+		expect(templateHint(null, [])).toBe('{{key}}');
+	});
+});
+
 describe('readExpand', () => {
 	test('takes each of its values', () => {
-		expect(EXPANDS).toEqual(['all', 'many', 'one']);
+		expect(EXPANDS).toEqual(['multiple', 'no-buttons', 'single']);
 		for (const value of EXPANDS) expect(readExpand(value)).toBe(value);
 	});
 
-	test('is `all` for anything else', () => {
-		for (const value of [undefined, null, '', 'One', 'none', 1, true, false, {}, ['one']]) expect(readExpand(value)).toBe('all');
+	test('is `multiple` for anything else', () => {
+		for (const value of [undefined, null, '', 'Single', 'all', 'many', 'one', 'no_buttons', 1, true, false, {}, ['single']])
+			expect(readExpand(value)).toBe('multiple');
 	});
 });
 
 describe('readStart', () => {
 	test('takes each of its values', () => {
 		expect(STARTS).toEqual(['closed', 'first', 'all']);
-		for (const expand of ['all', 'many'] as const) for (const value of STARTS) expect(readStart(value, expand)).toBe(value);
+		for (const expand of ['multiple', 'no-buttons'] as const) for (const value of STARTS) expect(readStart(value, expand)).toBe(value);
 	});
 
 	test('is `closed` for anything else', () => {
-		for (const value of [undefined, null, '', 'open', 'All', 0, true, {}, ['first']]) expect(readStart(value, 'all')).toBe('closed');
+		for (const value of [undefined, null, '', 'open', 'All', 0, true, {}, ['first']]) expect(readStart(value, 'multiple')).toBe('closed');
 	});
 
 	test('opens the first row, not all, where one row is open at a time', () => {
-		expect(readStart('all', 'one')).toBe('first');
-		expect(readStart('first', 'one')).toBe('first');
-		expect(readStart('closed', 'one')).toBe('closed');
+		expect(readStart('all', 'single')).toBe('first');
+		expect(readStart('first', 'single')).toBe('first');
+		expect(readStart('closed', 'single')).toBe('closed');
 	});
 });
 

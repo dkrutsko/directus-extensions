@@ -28,15 +28,16 @@ test('the demo builds, every field draws its rows, and every column of the table
 			.nth(column);
 	await expect(cell('Coast path', 1).locator('.ird-line')).toHaveText('Harbour · one night, Lighthouse · two nights, Old quarry · one night');
 	await expect(cell('Coast path', 1).locator('.ird-more')).toHaveText('+2 more');
-	await expect(cell('Coast path', 2).locator('.ird-more')).toHaveText('+4 more');
-	await expect(cell('Coast path', 3).locator('.ird-line')).toHaveText('Harbour, Lighthouse, Old quarry, Ferry, Island');
+	await expect(cell('Canal loop', 2).locator('.display-labels')).toHaveText('In Progress');
+	await expect(cell('Coast path', 3).locator('.ird-more')).toHaveText('+4 more');
 	await expect(cell('Coast path', 4)).toHaveText('5 Items');
-	await expect(cell('Canal loop', 5).locator('.ird-line')).toHaveText('Lock · a morning, Mill · one night');
-	await expect(cell('Canal loop', 6).locator('.display-labels')).toHaveText('In Progress');
+	await expect(cell('Coast path', 5).locator('.ird-line')).toHaveText('Harbour, Lighthouse, Old quarry, Ferry, Island');
+	await expect(cell('Canal loop', 6).locator('.ird-line')).toHaveText('Lock · a morning, Mill · one night');
 	await expect(cell('Not planned yet', 1).locator('.null')).toHaveCount(1);
 
-	// Back in the form of the interface, with its groups open. The rows of the demo say what they are there to show: the one without its email address is marked, the sorted
-	// field is shown as it is stored, and the read-only field has nothing to change it with.
+	// Back in the form of the interface, with its groups open. The rows of the demo say what they are there to show:
+	// the one without its email address is marked, the sorted field is shown as it is stored, and the read-only
+	// field has nothing to change it with.
 	await page.goto('/admin/content/demo_inline_repeater');
 	await page.locator('main .v-form .field').first().waitFor();
 	const closed = page.locator('main .group-detail > .toggle-btn:has(.v-divider:not(.active))');
@@ -58,4 +59,9 @@ test('the demo builds, every field draws its rows, and every column of the table
 	await expect(field('shortlist').locator('.ir-count:not(.ir-full)')).toHaveText('2 of 5');
 	await expect(field('agenda').locator('.ir-panel')).toHaveCount(1);
 	await expect(field('packing').locator('.ir-panel')).toHaveCount(2);
+	await expect(field('purchases').locator('.ir-summary')).toHaveText('4 × Seed trays');
+	await expect(field('venues').locator('.ir-summary')).toHaveText(['Town hall · Ashford', 'Old station · Welby']);
+	await expect(field('mixed').locator('.ir-row')).toHaveCount(4);
+	await expect(field('mixed').locator('.ir-toggle.ir-fixed')).toHaveCount(3);
+	await expect(field('podium').locator('.ir-more')).toHaveCount(3);
 });

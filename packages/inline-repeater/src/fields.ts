@@ -7,7 +7,7 @@
 // been written by hand, so everything here takes `unknown` and gives back
 // something safe.
 import formatTitle from '@directus/format-title';
-import { isRow, sameValue, type Row } from './rows';
+import { isRow, own, sameValue, type Row } from './rows';
 
 /**
  * A sub-field as the row's form takes it: the definition as stored, in the
@@ -103,6 +103,20 @@ export function droppedFields(fields: unknown): { unnamed: number; repeated: str
 	return { unnamed, repeated };
 }
 
+/** The field types which hold a number. */
+export const NUMBER_TYPES: readonly string[] = ['integer', 'bigInteger', 'float', 'decimal'];
+
+/**
+ * Those of them which the app holds as text, so that no digit is lost
+ * (app/src/constants.ts:170-173 in Directus 11.17.4).
+ */
+export const TEXT_NUMBER_TYPES: readonly string[] = ['bigInteger', 'decimal'];
+
+/** Whether the sub-field under `key` holds numbers. A key which is no sub-field does not. */
+export function holdsNumbers(fields: readonly SubField[], key: string | null): boolean {
+	return fields.some((field) => field.field === key && NUMBER_TYPES.includes(field.type));
+}
+
 /** The default value of a sub-field, or `undefined` when it has none. `null` is none. */
 export function defaultOf(field: SubField): unknown {
 	const value = field.schema?.['default_value'];
@@ -165,6 +179,11 @@ export function templateOf(template: unknown, fields: readonly SubField[]): stri
 	return fields[0] ? `{{${fields[0].field}}}` : '';
 }
 
+/** What an input for a template shows while it is empty: the template a row has without one, or an example where there are no sub-fields. */
+export function templateHint(template: unknown, fields: readonly SubField[]): string {
+	return templateOf(template, fields) || '{{key}}';
+}
+
 const PLACEHOLDER = /{{(.*?)}}/g;
 
 function plain(value: unknown): string {
@@ -225,6 +244,44 @@ export function summaryText(template: string, row: unknown, fields: readonly Sub
  */
 export type RowView = { values: Row; summary: string };
 
+/** The id of the display: a sub-field which is shown by it holds rows of its own. */
+export const OWN_DISPLAY = 'inline-repeater';
+
+/** How many summaries the display shows where it does not say. */
+export const ROWS_SHOWN = 3;
+
+/** The `limit` option of the display: a whole number of summaries, at least one. Anything else is the default. */
+export function readShown(limit: unknown): number {
+	return wholeNumber(limit, 1) ?? ROWS_SHOWN;
+}
+
+/**
+ * The values of a row as a summary is drawn from them: a list which a
+ * sub-field shows by the display of this package is cut to the rows that
+ * display shows.
+ *
+ * Inside a template the app draws such a list one element at a time, each by
+ * a display of its own
+ * (app/src/views/private/components/render-template.vue:119-131 in Directus
+ * 11.17.4), so nothing there can count the rows or stop after the first few.
+ * A summary is one line, cut where it ends, and without this a row with a
+ * hundred rows inside would draw a hundred displays for it.
+ */
+function summed(values: Row, fields: readonly SubField[]): Row {
+	let cut: Row | null = null;
+
+	for (const field of fields) {
+		const value = own(values, field.field);
+		if (field.meta['display'] !== OWN_DISPLAY || !Array.isArray(value)) continue;
+
+		const options = field.meta['display_options'];
+		const limit = readShown(isRow(options) ? options['limit'] : null);
+		if (value.length > limit) cut = { ...(cut ?? values), [field.field]: value.slice(0, limit) };
+	}
+
+	return cut ?? values;
+}
+
 const views = new WeakMap<object, { fields: readonly SubField[]; template: string; view: RowView }>();
 
 /**
@@ -239,7 +296,7 @@ export function viewOf(item: unknown, fields: readonly SubField[], template: str
 	const known = views.get(item);
 	if (known && known.fields === fields && known.template === template) return known.view;
 
-	const view = { values: { ...newRow(fields), ...item }, summary: summaryText(template, item, fields) };
+	const view = { values: summed({ ...newRow(fields), ...item }, fields), summary: summaryText(template, item, fields) };
 	views.set(item, { fields, template, view });
 	return view;
 }
@@ -265,18 +322,24 @@ export function readSort(sort: unknown): string | null {
 	return typeof sort === 'string' && sort !== '' ? sort : null;
 }
 
+/** `value` when it is one of the values an option knows, else `null`. */
+export function oneOf<T extends string>(known: readonly T[], value: unknown): T | null {
+	return known.find((one) => one === value) ?? null;
+}
+
 /**
  * How the rows of a field open: any number of them, with Expand All and
- * Collapse All (`all`); any number, without the two buttons (`many`); or one at
- * a time, where opening a row closes the one which was open (`one`).
+ * Collapse All (`multiple`); any number, without the two buttons
+ * (`no-buttons`); or one at a time, where opening a row closes the one which
+ * was open (`single`).
  */
-export type Expand = 'all' | 'many' | 'one';
+export type Expand = 'multiple' | 'no-buttons' | 'single';
 
-export const EXPANDS: readonly Expand[] = ['all', 'many', 'one'];
+export const EXPANDS: readonly Expand[] = ['multiple', 'no-buttons', 'single'];
 
-/** The `expand` option. Anything which is not one of its values is the default, `all`. */
+/** The `expand` option. Anything which is not one of its values is the default, `multiple`. */
 export function readExpand(expand: unknown): Expand {
-	return EXPANDS.find((known) => known === expand) ?? 'all';
+	return oneOf(EXPANDS, expand) ?? 'multiple';
 }
 
 /**
@@ -292,8 +355,8 @@ export const STARTS: readonly Start[] = ['closed', 'first', 'all'];
  * `closed`. Where one row is open at a time, `all` cannot be and is `first`.
  */
 export function readStart(start: unknown, expand: Expand): Start {
-	const known = STARTS.find((value) => value === start) ?? 'closed';
-	return known === 'all' && expand === 'one' ? 'first' : known;
+	const known = oneOf(STARTS, start) ?? 'closed';
+	return known === 'all' && expand === 'single' ? 'first' : known;
 }
 
 /** An option which is text: trimmed, and `null` when there is none. */

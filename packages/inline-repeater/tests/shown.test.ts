@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { BETWEEN, readShow, readShown, ROWS_SHOWN, shownOf, shownTemplate, shownText, SHOWS } from '../src/shown';
+import { readShown, ROWS_SHOWN } from '../src/fields';
+import { BETWEEN, readShow, shownOf, shownTemplate, shownText, SHOWS } from '../src/shown';
 
 // What the settings of the interface store, under ours and under the stock Repeater alike.
 const field = (key: string) => ({ field: key, name: key, type: 'string', meta: { field: key, type: 'string' } });
