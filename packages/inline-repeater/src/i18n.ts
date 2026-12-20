@@ -73,12 +73,12 @@ export function useTexts(): TextOf {
 
 /**
  * How many rows there are, in words: "3 Items". The project's translation of
- * `items` first, then the app's own `item_count`, then English.
+ * `display_items` first, then the app's own `item_count`, then English.
  *
  * The app picks the plural form of its own text itself when it is handed the
  * number, which the lookup of the other texts cannot do. A text of the project
  * it takes literally, bars and all
- * (app/src/stores/translations.ts:49-56 in Directus 11.17.4), and only puts
+ * (app/src/stores/translations.ts:50-62 in Directus 11.17.4), and only puts
  * the number in: the form is then picked here, by the same rule (`plural`).
  * A text which is one form already has no bar, and stays as it is.
  */
@@ -86,12 +86,12 @@ export function useCount(): (count: number) => string {
 	const lookup = appLookup() as ((key: string, count: number) => unknown) | null;
 
 	return (count) => {
-		for (const key of lookup ? [PREFIX + 'items', TEXTS.items.app] : []) {
+		for (const key of lookup ? [PREFIX + 'display_items', TEXTS.display_items.app] : []) {
 			const text = answered(() => lookup!(key, count), key);
 			if (text !== null) return plural(text, count);
 		}
 
-		return plural(TEXTS.items.text, count);
+		return plural(TEXTS.display_items.text, count);
 	};
 }
 

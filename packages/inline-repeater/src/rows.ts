@@ -5,6 +5,7 @@
 // in Directus 11.17.4): a JSON array with one plain object per row, or `null`
 // when there are no rows (app/src/interfaces/list/list.vue:201-207). Never an
 // empty array.
+import type { Start } from './fields';
 
 /** One row: a plain object keyed by sub-field key. */
 export type Row = Record<string, unknown>;
@@ -14,11 +15,20 @@ export type Row = Record<string, unknown>;
  * empty: text, a number, a boolean, an object. It is shown with a warning and
  * never touched until the user asks for it to be replaced.
  */
-export type Reading = { state: 'empty' | 'rows' | 'incompatible'; items: unknown[] };
+export interface Reading {
+	state: 'empty' | 'rows' | 'incompatible';
+	/** The elements of the list. None unless the state is `rows`. */
+	items: unknown[];
+}
 
 /** A plain object. An element of the list which is not one is shown, kept and never opened. */
 export function isRow(value: unknown): value is Row {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** `value` where it is a plain object, else an empty one: for options and definitions, which may be anything. */
+export function rowOf(value: unknown): Row {
+	return isRow(value) ? value : {};
 }
 
 /**
@@ -74,7 +84,11 @@ export function sameValue(a: unknown, b: unknown): boolean {
  * on the position, so a row keeps its state when rows around it are added,
  * removed, moved or sorted. Every operation below returns both lists.
  */
-export type Listed = { items: unknown[]; keys: string[] };
+export interface Listed {
+	items: unknown[];
+	/** `keys[i]` is the key of `items[i]`. */
+	keys: string[];
+}
 
 /** A source of keys which are never repeated within one field. */
 export function keyMaker(prefix = 'row'): () => string {
@@ -95,11 +109,23 @@ export function fitKeys(keys: readonly string[], length: number, mint: () => str
 	return fitted;
 }
 
-/** What the field keeps beside its value: the key of each stored row, the keys in the order shown when that is not the stored order, and the keys of the open rows. */
-export type RowState = { keys: string[]; shown: string[] | null; open: string[] };
+/** What the field keeps beside its value. */
+export interface RowState {
+	/** The key of each stored row. */
+	keys: string[];
+	/** The keys in the order the rows are shown in, or `null` when that is the stored order. */
+	shown: string[] | null;
+	/** The keys of the rows which are open. */
+	open: string[];
+}
 
-/** The state of the rows of one list: which item the list belongs to, and what it holds. */
-export type SetAside = RowState & { item: unknown; value: unknown };
+/** The state of the rows of one list, with the list it is the state of. */
+export interface SetAside extends RowState {
+	/** The primary key of the item the list belongs to. */
+	item: unknown;
+	/** The value the list was read from. */
+	value: unknown;
+}
 
 /** What the form gives as the primary key of an item which is not saved yet, and of any item while it loads. */
 export const NEW_ITEM = '+';
@@ -157,7 +183,10 @@ export function afterOutside(
  * the keys which go with it, the value which was emitted for it and the order
  * to show it in.
  */
-export type Written = Listed & { value: unknown[] | null; shown: string[] | null };
+export interface Written extends Listed {
+	value: unknown[] | null;
+	shown: string[] | null;
+}
 
 /**
  * Everything the field keeps about the list it shows.
@@ -175,7 +204,13 @@ export type Written = Listed & { value: unknown[] | null; shown: string[] | null
  * - `aside` is the list which was shown before the page began to load (see
  *   `afterOutside`).
  */
-export type Kept = RowState & { items: unknown[]; item: unknown; value: unknown; standIn: boolean; aside: SetAside | null };
+export interface Kept extends RowState {
+	items: unknown[];
+	item: unknown;
+	value: unknown;
+	standIn: boolean;
+	aside: SetAside | null;
+}
 
 /** What a field keeps before it has seen a value. */
 export const NOTHING_KEPT: Kept = { items: [], keys: [], shown: null, open: [], item: undefined, value: undefined, standIn: false, aside: null };
@@ -235,10 +270,10 @@ export function arrive(
 
 /**
  * The keys of the rows which are open when a list arrives: none, the first
- * row or all rows. Only a row object can be open, so the first is the first
- * of those. `keys[i]` belongs to `items[i]`.
+ * row or all rows (see `STARTS` in fields.ts). Only a row object can be open,
+ * so the first is the first of those. `keys[i]` belongs to `items[i]`.
  */
-export function startOpen(keys: readonly string[], items: readonly unknown[], start: 'closed' | 'first' | 'all'): string[] {
+export function startOpen(keys: readonly string[], items: readonly unknown[], start: Start): string[] {
 	if (start === 'closed') return [];
 
 	const openable = keys.filter((_, index) => isRow(items[index]));

@@ -33,6 +33,9 @@ const HOURS = [
 
 const NAMED = [sub('name', { interface: 'input' })];
 
+// A decimal, which the app holds as text.
+const PRICED = [sub('item', { width: 'half', interface: 'input' }), sub('price', { type: 'decimal', width: 'half', interface: 'input' })];
+
 const ORDER = [
 	sub('item', { width: 'half', interface: 'input' }),
 	sub('how', { width: 'half', ...dropdown('Collected', 'Sent') }),
@@ -155,7 +158,7 @@ const demo = collection('demo_inline_repeater', {
 			}),
 			rows('errands', 'Without Expand All and Collapse All', {
 				note: 'The two buttons at the end of the line are gone. Any number of rows still open, each by itself.',
-				options: { fields: NAMED, expand: 'no-buttons' },
+				options: { fields: NAMED, toggleAll: false },
 				value: [{ name: 'Return the library books' }, { name: 'Collect the parcel' }, { name: 'Water the tomatoes' }],
 			}),
 			rows('walks', 'One row open at a time', {
@@ -181,8 +184,26 @@ const demo = collection('demo_inline_repeater', {
 			}),
 			rows('packing', 'All rows open', {
 				note: 'Every row is open when the item is opened: for short lists which are read as a whole.',
-				options: { fields: NAMED, start: 'all' },
+				options: { fields: NAMED, start: 'opened' },
 				value: [{ name: 'Tent' }, { name: 'Stove' }],
+			}),
+			rows('briefing', 'All rows open, where one is open at a time', {
+				note: 'The field is set to start with all rows open and to have one row open at a time. One wins: the first row is open, as with First Opened.',
+				options: { fields: QUESTION, template: '{{question}}', expand: 'single', start: 'opened' },
+				value: [
+					{ question: 'What is the plan?', answer: 'Set up by ten, open at eleven.' },
+					{ question: 'Who is on the door?', answer: 'Two of us, in turns of an hour.' },
+				],
+			}),
+			rows('prices', 'Sorted by a number', {
+				note: 'The rows are in the order of the amounts, not of their letters: 100 comes after 12, and .85 before 1.20. A price is a decimal, which is stored as text and still read as a number.',
+				options: { fields: PRICED, template: '{{price}} · {{item}}', sort: 'price' },
+				value: [
+					{ item: 'Stamp', price: '.85' },
+					{ item: 'Postcard', price: '1.20' },
+					{ item: 'Poster', price: '12' },
+					{ item: 'Framed print', price: '100' },
+				],
 			}),
 			rows('tickets', 'Sub-fields with a default, read-only and hidden', {
 				note: 'A new row starts with a status and a reference. The reference cannot be edited, and `source` is stored but is not in the form.',
@@ -261,6 +282,11 @@ const demo = collection('demo_inline_repeater', {
 			rows('empty', 'Empty', {
 				options: { fields: NAMED },
 				value: null,
+			}),
+			rows('crew', 'More rows than the limit', {
+				note: 'Another interface, an import or the API can write more rows than the limit of two. All are shown, none can be added or duplicated, and the count stays red until enough are removed.',
+				options: { fields: NAMED, limit: 2 },
+				value: [{ name: 'Skipper' }, { name: 'Mate' }, { name: 'Cook' }],
 			}),
 			rows('mixed', 'Elements which are not rows', {
 				note: 'A list written by something else can hold text, a number or nothing where a row should be. Such an element is a dash: it can be moved and removed, and is stored as it is.',
@@ -384,8 +410,8 @@ const layouts = collection('demo_inline_repeater_layouts', {
 
 	// The summaries are cut where a column ends, so every column has a width.
 	presets: [
-		table(['name', 'stops', 'tasks', 'first', 'counted', 'places', 'stock'], {
-			widths: { name: 150, stops: 270, tasks: 270, first: 170, counted: 170, places: 210, stock: 230 },
+		table(['name', 'stops', 'tasks', 'counted', 'first', 'places', 'stock'], {
+			widths: { name: 150, stops: 270, tasks: 270, counted: 170, first: 170, places: 210, stock: 230 },
 		}),
 	],
 });

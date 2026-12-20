@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { readFields } from '../src/fields';
-import { errorsOf, foldErrors, isMissing, missingIn, missingText, requiredByCondition, type Words } from '../src/required';
+import { errorsOf, foldErrors, isMissing, isNested, missingIn, missingText, requiredByCondition, WORDS, wordsOf, type Words } from '../src/required';
+import { english } from '../src/texts';
 
 /** The errors of a whole list, as the field reports them: what is missing in each row first, then the errors of that. */
 const rowErrors = (
@@ -342,6 +343,11 @@ describe('foldErrors', () => {
 		expect(foldErrors('sections', 4, [], inner)[0]!.nestedNames).toEqual({ '4': 'Row 5', items: 'items', '2': 'Row 3', label: 'Label' });
 	});
 
+	test('passes the type of an error through, and whatever else it holds', () => {
+		const [folded] = foldErrors('f', 0, outer, [{ field: 'items', type: 'regex', valid: '^a' }]);
+		expect(folded).toMatchObject({ field: 'f.0.items', type: 'regex', valid: '^a' });
+	});
+
 	test('takes an error without names or type', () => {
 		expect(foldErrors('f', 1, outer, [{ field: 'items' }])).toEqual([
 			{ field: 'f.1.items', type: 'nnull', nestedNames: { '1': 'Row 2', items: 'Entries' } },
@@ -351,5 +357,27 @@ describe('foldErrors', () => {
 	test('leaves out what is not an error with a path, and takes anything for a list', () => {
 		expect(foldErrors('f', 0, outer, [null, 'text', {}, { field: '' }, { field: 7 }])).toEqual([]);
 		for (const value of [null, undefined, 'text', {}]) expect(foldErrors('f', 0, outer, value)).toEqual([]);
+	});
+});
+
+describe('the words which name a row', () => {
+	test('are in the language of the texts they are made from', () => {
+		expect(WORDS.row(3)).toBe('Row 3');
+		expect(wordsOf(english).row(1)).toBe('Row 1');
+		expect(wordsOf((name, values) => `${name}: ${values?.['number']}`).row(4)).toBe('row: 4');
+	});
+});
+
+describe('isNested', () => {
+	test('is so for a sub-field whose interface is this one, and for no other', () => {
+		const [inner, list, plain] = readFields([
+			{ field: 'a', meta: { interface: 'inline-repeater' } },
+			{ field: 'b', meta: { interface: 'list' } },
+			{ field: 'c' },
+		]);
+
+		expect(isNested(inner!)).toBe(true);
+		expect(isNested(list!)).toBe(false);
+		expect(isNested(plain!)).toBe(false);
 	});
 });

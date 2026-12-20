@@ -66,9 +66,18 @@ const SYSTEM_COLORS = ['canvas', 'canvastext', 'highlight', 'highlighttext', 'gr
 // A colour written out: a hex colour, or one of the functions which make a colour.
 const LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
 
-/** The words of a value which are neither a variable, with or without a fallback, a function nor a length. */
+/**
+ * The words of a value which are neither a token of the theme, a function nor
+ * a length. What a variable falls back to is among them: a colour written
+ * there is a colour all the same. A variable which is no token of the theme
+ * and has no fallback leaves its own name behind, which is no word a value
+ * may hold.
+ */
 function wordsOf(value: string): string[] {
-	const bare = value.replace(/var\(--[a-z0-9-]+(?:,[^()]*)?\)/g, ' ').replace(/\bcalc\(/g, ' ');
+	const bare = value
+		.replace(/var\(--theme--[a-z0-9-]+\)/g, ' ')
+		.replace(/var\(--[a-z0-9-]+\s*,/g, ' ')
+		.replace(/\bcalc\(/g, ' ');
 
 	return (bare.match(/[a-z][a-z-]*/gi) ?? []).map((word) => word.toLowerCase()).filter((word) => !/^(?:px|rem|em|ms|s|deg|fr)$/.test(word));
 }
@@ -172,7 +181,10 @@ describe('the styles of the components', () => {
 		expect('background-color: var(--theme--primary);').not.toMatch(LITERAL);
 		expect(wordsOf('1px dashed var(--theme--foreground-subdued)')).toEqual(['dashed']);
 		expect(wordsOf('1px solid red')).toEqual(['solid', 'red']);
-		expect(wordsOf('transform var(--fast, 125ms) var(--transition, ease)')).toEqual(['transform']);
+		expect(wordsOf('transform var(--fast, 125ms) var(--transition, ease)')).toEqual(['transform', 'ease']);
+		expect(wordsOf('var(--theme--border-width) solid var(--focus-ring-color, red)')).toEqual(['solid', 'red']);
+		expect(wordsOf('var(--theme--primary, blue)')).toEqual(['blue']);
+		expect(wordsOf('1px solid var(--border-normal)')).toEqual(['solid', 'var', 'border-normal']);
 		expect(wordsOf('calc(var(--theme--border-width) * -2)')).toEqual([]);
 		expect(wordsOf('Highlight !important')).toEqual(['highlight', 'important']);
 		expect(PAINTED.test('--v-icon-color')).toBe(true);

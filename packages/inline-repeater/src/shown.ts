@@ -13,17 +13,42 @@
 // sub-fields and the template of a row are the field's: Directus hands a
 // display the options of the field's interface, so a field is configured
 // once, in its interface. They are the same keys under the stock Repeater.
-import { oneOf, readFields, readShown, templateOf, viewOf, type SubField } from './fields';
-import { asText, isRow, readValue, type Row } from './rows';
+import { isTemplate, oneOf, readDisplayLimit, readFields, templateOf, viewOf, type SubField } from './fields';
+import { asText, isRow, readValue, rowOf, type Row } from './rows';
 
 /** What the display shows: the summary of every row (`rows`), or the number of rows (`count`). */
-export type Show = 'rows' | 'count';
+export const SHOWS = ['rows', 'count'] as const;
+export type Show = (typeof SHOWS)[number];
 
-export const SHOWS: readonly Show[] = ['rows', 'count'];
+export const DEFAULT_SHOW: Show = 'rows';
 
-/** The `show` option. Anything which is not one of its values is the default, `rows`. */
-export function readShow(show: unknown): Show {
-	return oneOf(SHOWS, show) ?? 'rows';
+/** The options of the display after `readDisplayOptions`: every one has a usable value. */
+export interface DisplayOptions {
+	show: Show;
+	/** The template the summaries are made with: the display's own, else the one of the field's interface, else its first sub-field. Empty where there is none. */
+	template: string;
+	/** How many summaries are shown before the rest is summed up. */
+	limit: number;
+	/** The sub-fields of the field's interface. */
+	fields: SubField[];
+}
+
+/**
+ * The options of the display, each with a usable value whatever was stored.
+ * `own` are the options of the display, `inherited` those of the field's
+ * interface. A `show` which is not one of its values is the default.
+ */
+export function readDisplayOptions(own: unknown, inherited: unknown): DisplayOptions {
+	const options = rowOf(own);
+	const field = rowOf(inherited);
+	const fields = readFields(field['fields']);
+
+	return {
+		show: oneOf(SHOWS, options['show']) ?? DEFAULT_SHOW,
+		template: isTemplate(options['format']) ? options['format'] : templateOf(field['template'], fields),
+		limit: readDisplayLimit(options['limit']),
+		fields,
+	};
 }
 
 /**
@@ -55,15 +80,6 @@ export type Shown =
 	| { kind: 'count'; count: number }
 	| { kind: 'other'; text: string };
 
-/** The template the summaries are made with: the display's own, else the one of the field's interface, else its first sub-field, else none. */
-export function shownTemplate(own: unknown, inherited: unknown): string {
-	const options = isRow(own) ? own : {};
-	const field = isRow(inherited) ? inherited : {};
-	const template = options['format'];
-
-	return typeof template === 'string' && template.trim() !== '' ? template : templateOf(field['template'], readFields(field['fields']));
-}
-
 /**
  * What the display shows of `value`. `own` are the options of the display,
  * `inherited` those of the field's interface. Without any template there is
@@ -74,9 +90,7 @@ export function shownOf(value: unknown, own: unknown, inherited: unknown): Shown
 
 	if (reading.state === 'empty') return { kind: 'none' };
 
-	const options = isRow(own) ? own : {};
-	const template = shownTemplate(own, inherited);
-	const fields = readFields(isRow(inherited) ? inherited['fields'] : null);
+	const { show, template, limit, fields } = readDisplayOptions(own, inherited);
 
 	if (reading.state === 'incompatible') {
 		// One row, which has a summary. Any other object is not a row of this field, and is text like any value.
@@ -86,9 +100,8 @@ export function shownOf(value: unknown, own: unknown, inherited: unknown): Shown
 		return { kind: 'other', text: asText(value) };
 	}
 
-	if (readShow(options['show']) === 'count' || template === '') return { kind: 'count', count: reading.items.length };
+	if (show === 'count' || template === '') return { kind: 'count', count: reading.items.length };
 
-	const limit = readShown(options['limit']);
 	const summaries: (string | null)[] = [];
 	const places: number[] = [];
 	const items: Row[] = [];

@@ -135,14 +135,14 @@ describe('startOpen', () => {
 	test('opens nothing, the first row or all rows', () => {
 		expect(startOpen(keys, [{}, {}, {}], 'closed')).toEqual([]);
 		expect(startOpen(keys, [{}, {}, {}], 'first')).toEqual(['a']);
-		expect(startOpen(keys, [{}, {}, {}], 'all')).toEqual(['a', 'b', 'c']);
+		expect(startOpen(keys, [{}, {}, {}], 'opened')).toEqual(['a', 'b', 'c']);
 	});
 
 	test('only opens what has a form: the first row object, or all of them', () => {
 		expect(startOpen(keys, items, 'first')).toEqual(['b']);
-		expect(startOpen(keys, items, 'all')).toEqual(['b', 'c']);
-		expect(startOpen(keys, [null, 3, 'x'], 'all')).toEqual([]);
-		expect(startOpen([], [], 'all')).toEqual([]);
+		expect(startOpen(keys, items, 'opened')).toEqual(['b', 'c']);
+		expect(startOpen(keys, [null, 3, 'x'], 'opened')).toEqual([]);
+		expect(startOpen([], [], 'opened')).toEqual([]);
 	});
 });
 
@@ -372,7 +372,7 @@ describe('arrive: what a value which arrives is', () => {
 		expect(saved.kept).toMatchObject({ keys: ['k1', 'k2'], open: ['k1'], item: 'a-uuid' });
 	});
 
-	test('works without the word that the page is loading, as before: one value between is bridged', () => {
+	test('works without the word that the page is loading: one value between is bridged', () => {
 		const between = arrive(shown, null, null, '+', false, mint());
 		expect(arrive(between.kept, null, structuredClone(LIST), 5, false, mint()).kept.open).toEqual(['k2']);
 	});
@@ -416,6 +416,13 @@ describe('row operations keep each row with its key', () => {
 		expect(names(moveRow(before, 0, 3))).toBe('bcda');
 		expect(names(moveRow(before, 3, 0))).toBe('dabc');
 		expect(names(moveRow(before, 1, 2))).toBe('acbd');
+	});
+
+	test('a move past either end stops at the end', () => {
+		const before = list('a', 'b', 'c');
+		expect(names(moveRow(before, 0, 99))).toBe('bca');
+		expect(names(moveRow(before, 2, -5))).toBe('cab');
+		expect(moveRow(before, 2, 99)).toBe(before);
 	});
 
 	test('a move to where the row is, or of a row which is not there, changes nothing', () => {

@@ -1,24 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useId, watch } from 'vue';
 import { inPage, leftFor, panelId, toggleId } from './dom';
-import {
-	canAdd,
-	holdsNumbers,
-	mergeEdit,
-	newRow,
-	readExpand,
-	readFields,
-	readLimit,
-	readSort,
-	readStart,
-	readText,
-	templateOf,
-	viewOf,
-	type RowView,
-} from './fields';
+import { canAdd, holdsNumbers, mergeEdit, newRow, readOptions, viewOf, type RowView } from './fields';
 import { useLanguage, useTexts } from './i18n';
 import { useNestedReport } from './nested-validation';
-import { errorsOf, foldErrors, missingIn, missingText, OWN_INTERFACE, type NestedError, type Words } from './required';
+import { errorsOf, foldErrors, isNested, missingIn, missingText, wordsOf, type NestedError } from './required';
 import RepeaterRow from './row.vue';
 import {
 	appendRow,
@@ -33,6 +19,7 @@ import {
 	readValue,
 	removeRow,
 	replaceRow,
+	sameValue,
 	startOpen,
 	toStored,
 	type Listed,
@@ -80,6 +67,7 @@ const props = defineProps<{
 	placeholder?: unknown;
 	confirmRemove?: unknown;
 	expand?: unknown;
+	toggleAll?: unknown;
 	start?: unknown;
 
 	// The item the form is of: what is open belongs to it.
@@ -109,21 +97,50 @@ const uid = useId();
 const mint = keyMaker(uid);
 
 // Called while the page is drawn, so a row is named in the language of the user.
-const words: Words = { row: (number) => text('row', { number: String(number) }) };
+const words = wordsOf(text);
 
-const subFields = computed(() => readFields(props.fields));
-const template = computed(() => templateOf(props.template, subFields.value));
-const sortKey = computed(() => readSort(props.sort));
-const limit = computed(() => readLimit(props.limit));
-const confirms = computed(() => props.confirmRemove !== false);
-const expand = computed(() => readExpand(props.expand));
-const start = computed(() => readStart(props.start, expand.value));
+/**
+ * The definitions of the sub-fields, as they were handed over first.
+ *
+ * The form hands every interface a copy of its options whenever any value of
+ * the item changes: it works its fields out anew from the values, and copies
+ * them all on the way (app/src/components/v-form/v-form.vue:193-200 and
+ * app/src/utils/push-group-options-down.ts:4-7 in Directus 11.17.4). A copy
+ * which holds the same data is not taken, as with the rows (see `Kept` in
+ * rows.ts): the sub-fields, and with them the view of every row and its form,
+ * then stay what they were, and a keystroke in another field of the item
+ * draws no row again.
+ */
+const definitions = computed<unknown>((held) => (sameValue(props.fields, held) ? held : props.fields));
+
+const options = computed(() =>
+	readOptions({
+		fields: definitions.value,
+		template: props.template,
+		addLabel: props.addLabel,
+		sort: props.sort,
+		limit: props.limit,
+		placeholder: props.placeholder,
+		confirmRemove: props.confirmRemove,
+		expand: props.expand,
+		toggleAll: props.toggleAll,
+		start: props.start,
+	}),
+);
+
+// Each on its own, so that what is drawn from one option is not drawn again when another changes.
+const subFields = computed(() => options.value.fields);
+const template = computed(() => options.value.template);
+const sortKey = computed(() => options.value.sort);
+const limit = computed(() => options.value.limit);
+const confirms = computed(() => options.value.confirmRemove);
+const start = computed(() => options.value.start);
 
 /** One row is open at a time: opening a row closes the one which was open. */
-const single = computed(() => expand.value === 'single');
+const single = computed(() => options.value.expand === 'single');
 
-const addText = computed(() => readText(props.addLabel) ?? text('add'));
-const emptyText = computed(() => readText(props.placeholder) ?? text('empty'));
+const addText = computed(() => options.value.addLabel ?? text('add'));
+const emptyText = computed(() => options.value.placeholder ?? text('empty'));
 
 /**
  * `disabled` alone is a read-only field, a form which is loading, a batch
@@ -174,9 +191,9 @@ let memory = { item: NOTHING_KEPT.item, value: NOTHING_KEPT.value, standIn: NOTH
 /** Errors which fields inside the rows reported for themselves, by row and by sub-field. */
 const reported = reactive(new Map<string, Map<string, NestedError[]>>());
 
+/** What the dialog asks about: removing a row, or replacing a value which is not a list. */
 type Question = { about: 'remove'; key: string; label: string } | { about: 'replace' };
 
-/** What the dialog asks about: removing a row, or replacing a value which is not a list. */
 const asking = ref<Question | null>(null);
 
 /** Whether the field has asked anything yet. The dialog is drawn from then on: most fields never ask, and a dialog is not for nothing. */
@@ -242,10 +259,19 @@ watch(
 	{ immediate: true },
 );
 
-type Shown = { key: string; index: number; item: unknown; view: RowView | null };
+/** A row as the list draws it. */
+interface Drawn {
+	key: string;
+	/** The place of the row in the stored list, from 0. */
+	index: number;
+	/** The stored element. */
+	item: unknown;
+	/** What is drawn of it, or `null` for an element which is no row. */
+	view: RowView | null;
+}
 
 /** The rows in the order they are shown, each with its place in the stored list and what is drawn of it. */
-const rows = computed<Shown[]>(() => {
+const rows = computed<Drawn[]>(() => {
 	const at = new Map(keys.value.map((key, index) => [key, index]));
 	const held = shown.value;
 	const sequence = held && held.length === items.value.length && held.every((key) => at.has(key)) ? held : keys.value;
@@ -283,8 +309,8 @@ const hasFields = computed(() => subFields.value.length > 0);
 const atLimit = computed(() => !canAdd(items.value.length, limit.value));
 const showAdd = computed(() => editable.value && hasFields.value && (reading.value.state === 'incompatible' || !atLimit.value));
 
-/** Expand All and Collapse All: with at least two rows, where the `expand` option has them. */
-const showAll = computed(() => expand.value === 'multiple' && rows.value.length > 1);
+/** Expand All and Collapse All: with at least two rows, where the field has the two buttons. */
+const showAll = computed(() => options.value.toggleAll && rows.value.length > 1);
 
 /**
  * How many rows there are of how many there may be, under a field which has a
@@ -292,7 +318,7 @@ const showAll = computed(() => expand.value === 'multiple' && rows.value.length 
  * can be added.
  */
 const showCount = computed(() => editable.value && hasFields.value && limit.value !== null && reading.value.state !== 'incompatible');
-const countText = computed(() => text('count', { count: String(items.value.length), limit: String(limit.value ?? 0) }));
+const countText = computed(() => text('limit_count', { count: String(items.value.length), limit: String(limit.value ?? 0) }));
 
 /** The list as it is now: what was just written, or what the form holds. */
 function current(): Listed & { shown: string[] | null } {
@@ -470,7 +496,7 @@ function replace() {
 }
 
 /** `row` is the row as its form was drawn from it, `emitted` what the form reported (see `mergeEdit`). */
-function update(row: Shown, emitted: unknown) {
+function update(row: Drawn, emitted: unknown) {
 	const now = current();
 	const before = now.items[now.keys.indexOf(row.key)];
 	if (!isRow(before) || !isRow(row.item)) return;
@@ -479,7 +505,7 @@ function update(row: Shown, emitted: unknown) {
 	if (after !== before) write(replaceRow(now, row.key, after));
 }
 
-function askRemove(row: Shown, position: number) {
+function askRemove(row: Drawn, position: number) {
 	if (!editable.value) return;
 
 	if (confirms.value) ask({ about: 'remove', key: row.key, label: row.view?.summary || words.row(position) });
@@ -500,7 +526,7 @@ function remove(key: string) {
 	later(() => (target ? focusToggle(target) : focusAdd()));
 }
 
-function duplicate(row: Shown) {
+function duplicate(row: Drawn) {
 	if (!editable.value || atLimit.value || !isRow(row.item)) return;
 
 	const now = current();
@@ -511,7 +537,7 @@ function duplicate(row: Shown) {
 	reveal(key, insertRow(now, index + 1, copyOf(now.items[index]), key));
 }
 
-function move(row: Shown, by: -1 | 1, from: 'toggle' | 'menu') {
+function move(row: Drawn, by: -1 | 1, from: 'toggle' | 'menu') {
 	if (!movable.value) return;
 
 	const now = current();
@@ -540,7 +566,7 @@ function drop(key: string, from: number, to: number) {
 	if (now.keys[from] === key) write(moveRow(now, from, to));
 }
 
-function go(row: Shown, to: 'previous' | 'next' | 'first' | 'last') {
+function go(row: Drawn, to: 'previous' | 'next' | 'first' | 'last') {
 	const sequence = openable.value;
 	const at = sequence.indexOf(row.key);
 	const target = { previous: sequence[at - 1], next: sequence[at + 1], first: sequence[0], last: sequence[sequence.length - 1] }[to];
@@ -567,9 +593,9 @@ const requiredText = computed(() => text('value_required'));
  */
 const missing = computed(() => (editable.value ? items.value.map((item) => missingIn(item, subFields.value, words)) : []));
 
-function onNested(row: Shown, fieldKey: string, errors: NestedError[]) {
+function onNested(row: Drawn, fieldKey: string, errors: NestedError[]) {
 	// A repeater inside a row is checked from here, closed rows included (see `missingIn`).
-	if (subFields.value.find((field) => field.field === fieldKey)?.meta['interface'] === OWN_INTERFACE) return;
+	if (subFields.value.some((field) => field.field === fieldKey && isNested(field))) return;
 
 	const ofRow = reported.get(row.key) ?? new Map<string, NestedError[]>();
 	ofRow.set(fieldKey, errors);

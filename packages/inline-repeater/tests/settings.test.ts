@@ -64,8 +64,15 @@ describe('toSettings', () => {
 
 	test('leaves the way rows open out when it was never set, or is none it knows, so the form shows its default', () => {
 		expect(toSettings(stored)).not.toHaveProperty('expand');
-		for (const expand of ['multiple', 'no-buttons', 'single']) expect(toSettings({ expand })['expand']).toBe(expand);
-		for (const expand of ['two', '', false, 1, null]) expect(toSettings({ expand })).not.toHaveProperty('expand');
+		for (const expand of ['multiple', 'single']) expect(toSettings({ expand })['expand']).toBe(expand);
+		for (const expand of ['two', 'no-buttons', '', false, 1, null]) expect(toSettings({ expand })).not.toHaveProperty('expand');
+	});
+
+	test('leaves the switch of the two buttons out when it was never set, so the form shows its default', () => {
+		expect(toSettings(stored)).not.toHaveProperty('toggleAll');
+		expect(toSettings({ toggleAll: false })['toggleAll']).toBe(false);
+		expect(toSettings({ toggleAll: true })['toggleAll']).toBe(true);
+		expect(toSettings({ toggleAll: 'no' })).not.toHaveProperty('toggleAll');
 	});
 
 	test('has no rows for options without sub-fields, whatever they hold', () => {
@@ -130,7 +137,42 @@ describe('fromSettings', () => {
 
 	test('keeps a way to open rows which it does not know, until another is chosen', () => {
 		expect(fromSettings({ ...stored, expand: 'two' }, { limit: 4 })['expand']).toBe('two');
-		expect(fromSettings({ ...stored, expand: 'two' }, { expand: 'no-buttons' })['expand']).toBe('no-buttons');
+		expect(fromSettings({ ...stored, expand: 'two' }, { expand: 'single' })['expand']).toBe('single');
+	});
+
+	test('stores the switch of the two buttons when it is set, and keeps it where one row is open at a time', () => {
+		expect(fromSettings(stored, { toggleAll: false })['toggleAll']).toBe(false);
+		expect(fromSettings({ ...stored, toggleAll: false }, { toggleAll: true })['toggleAll']).toBe(true);
+		expect(fromSettings(stored, { limit: 2 })).not.toHaveProperty('toggleAll');
+		// The form has no switch there, and what is stored is back when several rows open again.
+		expect(fromSettings({ ...stored, toggleAll: false }, { expand: 'single' })).toMatchObject({ expand: 'single', toggleAll: false });
+	});
+
+	test('takes only the sub-fields which are rows of the editor', () => {
+		const next = fromSettings({}, { fields: [null, 'x', 3, ['a'], { field: 'a', type: 'string' }] })['fields'];
+		expect(next).toEqual([{ field: 'a', name: 'a', type: 'string', meta: { field: 'a', type: 'string' } }]);
+		expect(fromSettings(stored, { fields: 'x' })['fields']).toEqual([]);
+	});
+});
+
+describe('a definition which was written by hand in another shape', () => {
+	test('shows the key and the type its meta has where it has none of its own', () => {
+		const [row] = toSettings({ fields: [{ meta: { field: 'a', type: 'integer', width: 'half' } }] })['fields'] as Record<string, unknown>[];
+		expect(row).toEqual({ field: 'a', type: 'integer', width: 'half' });
+	});
+
+	test('keeps a name which a row of the editor carries itself', () => {
+		const [definition] = fromSettings({}, { fields: [{ field: 'a', type: 'string', name: 'Shown' }] })['fields'] as Record<string, unknown>[];
+		expect(definition!['name']).toBe('Shown');
+	});
+
+	test('stores no default, and no empty `schema`, for a default of `null`', () => {
+		const handmade = { fields: [{ field: 'a', name: 'a', type: 'string', meta: { field: 'a', type: 'string' }, schema: { default_value: null } }] };
+		const rows = toSettings(handmade)['fields'] as Record<string, unknown>[];
+		const [definition] = fromSettings(handmade, { fields: [{ ...rows[0], width: 'half' }] })['fields'] as Record<string, unknown>[];
+
+		expect(definition).not.toHaveProperty('schema');
+		expect(definition!['meta']).toEqual({ field: 'a', type: 'string', width: 'half' });
 	});
 });
 
@@ -165,7 +207,16 @@ describe('the default value of a sub-field', () => {
 		expect(defaultValue('["a", "b"]', 'json')).toEqual(['a', 'b']);
 		expect(defaultValue('{"a": 1}', 'json')).toEqual({ a: 1 });
 		expect(defaultValue('["a"]', 'csv')).toEqual(['a']);
+		expect(defaultValue('{"type": "Point", "coordinates": [0, 0]}', 'geometry')).toEqual({ type: 'Point', coordinates: [0, 0] });
 		expect(defaultValue('2026-01-01', 'date')).toBe('2026-01-01');
+	});
+
+	test('keeps text as it was typed, spaces included, and what is no text as it is', () => {
+		expect(defaultValue('  two words ', 'string')).toBe('  two words ');
+		expect(defaultValue(' {not json ', 'json')).toBe(' {not json ');
+		expect(defaultValue(5, 'integer')).toBe(5);
+		expect(defaultValue(false, 'boolean')).toBe(false);
+		expect(defaultValue(['a'], 'json')).toEqual(['a']);
 	});
 
 	test('keeps the number of a big integer and of a decimal as text, as the app holds their values', () => {
@@ -378,20 +429,20 @@ describe('lostSortText', () => {
 describe('the start is shown as it counts', () => {
 	test('leaves it out when it was never set, or is none it knows', () => {
 		expect(toSettings(stored)).not.toHaveProperty('start');
-		for (const start of ['closed', 'first', 'all']) expect(toSettings({ start })['start']).toBe(start);
-		for (const start of ['open', '', true, 1, null]) expect(toSettings({ start })).not.toHaveProperty('start');
+		for (const start of ['closed', 'first', 'opened']) expect(toSettings({ start })['start']).toBe(start);
+		for (const start of ['open', 'all', '', true, 1, null]) expect(toSettings({ start })).not.toHaveProperty('start');
 	});
 
 	test('shows the first row open for all rows open where one row is open at a time', () => {
-		expect(toSettings({ expand: 'single', start: 'all' })['start']).toBe('first');
+		expect(toSettings({ expand: 'single', start: 'opened' })['start']).toBe('first');
 		expect(toSettings({ expand: 'single', start: 'closed' })['start']).toBe('closed');
 	});
 
 	test('keeps what is stored until another start is chosen, so it is back when several rows open again', () => {
-		const single = { ...stored, expand: 'single', start: 'all' };
+		const single = { ...stored, expand: 'single', start: 'opened' };
 
-		expect(fromSettings(single, { start: 'first', limit: 3 })['start']).toBe('all');
-		expect(fromSettings(single, { expand: 'multiple' })).toMatchObject({ expand: 'multiple', start: 'all' });
+		expect(fromSettings(single, { start: 'first', limit: 3 })['start']).toBe('opened');
+		expect(fromSettings(single, { expand: 'multiple' })).toMatchObject({ expand: 'multiple', start: 'opened' });
 		expect(fromSettings(single, { start: 'closed' })['start']).toBe('closed');
 	});
 
@@ -453,13 +504,14 @@ describe('the forms', () => {
 			'sort',
 			'confirmRemove',
 			'expand',
+			'toggleAll',
 			'start',
 			'limit',
 			'fields',
 		]);
 	});
 
-	test('put the short options two to a line, then the limit and the sub-fields each on a line of their own', () => {
+	test('put the options two to a line, and the sub-fields on a line of their own', () => {
 		expect(settingsForm(english, plain, stored).map((field) => field.meta['width'])).toEqual([
 			'half',
 			'half',
@@ -467,16 +519,28 @@ describe('the forms', () => {
 			'half',
 			'half',
 			'half',
-			'full',
+			'half',
+			'half',
 			'full',
 		]);
+	});
+
+	test('have no switch for the two buttons where one row is open at a time, which never has them', () => {
+		const keys = settingsForm(english, plain, { ...stored, expand: 'single', toggleAll: false }).map((field) => field.field);
+		expect(keys).toEqual(['template', 'addLabel', 'sort', 'confirmRemove', 'expand', 'start', 'limit', 'fields']);
 	});
 
 	test('ask before a row is removed, open several rows with the buttons and start closed, until they are set', () => {
 		const defaults = Object.fromEntries(
 			settingsForm(english, plain, stored).flatMap((field) => (field.schema ? [[field.field, field.schema['default_value']]] : [])),
 		);
-		expect(defaults).toEqual({ confirmRemove: true, expand: 'multiple', start: 'closed' });
+		expect(defaults).toEqual({ confirmRemove: true, expand: 'multiple', toggleAll: true, start: 'closed' });
+	});
+
+	test('offer no limit below one', () => {
+		const limit = settingsForm(english, plain, stored).find((field) => field.field === 'limit')!;
+		expect(limit.type).toBe('integer');
+		expect(limit.meta['options']).toMatchObject({ min: 1 });
 	});
 
 	test('are in the language of the user: the texts of the interface by their names', () => {
@@ -490,12 +554,11 @@ describe('the forms', () => {
 		for (const field of settingsForm(english, plain, stored)) expect(field.meta['note'], field.field).toEqual(expect.stringMatching(/\S/));
 	});
 
-	test('offer the three ways to open rows, the default first', () => {
+	test('offer the two ways to open rows, the default first, each by its name', () => {
 		const expand = settingsForm(english, plain, stored).find((field) => field.field === 'expand')!;
-		expect((expand.meta['options'] as { choices: { value: string }[] }).choices.map((choice) => choice.value)).toEqual([
-			'multiple',
-			'no-buttons',
-			'single',
+		expect((expand.meta['options'] as { choices: unknown }).choices).toEqual([
+			{ value: 'multiple', text: 'Multiple' },
+			{ value: 'single', text: 'Single' },
 		]);
 	});
 
@@ -504,9 +567,16 @@ describe('the forms', () => {
 		return (start.meta['options'] as { choices: { value: string }[] }).choices.map((choice) => choice.value);
 	};
 
-	test('offer the three ways to start, the default first', () => {
-		expect(startChoices(stored)).toEqual(['closed', 'first', 'all']);
-		expect(startChoices({ ...stored, expand: 'no-buttons' })).toEqual(['closed', 'first', 'all']);
+	test('offer the three ways to start, the default first, in the words of the stock Accordion', () => {
+		expect(startChoices(stored)).toEqual(['closed', 'first', 'opened']);
+		expect(startChoices({ ...stored, toggleAll: false })).toEqual(['closed', 'first', 'opened']);
+
+		const start = settingsForm(english, plain, stored).find((field) => field.field === 'start')!;
+		expect((start.meta['options'] as { choices: { text: string }[] }).choices.map((choice) => choice.text)).toEqual([
+			'All Closed',
+			'First Opened',
+			'All Opened',
+		]);
 	});
 
 	test('do not offer all rows open where one row is open at a time', () => {
@@ -532,12 +602,17 @@ describe('the forms', () => {
 		);
 	});
 
-	test('list the sub-fields to sort by, with their labels', () => {
+	test('list the sub-fields to sort by, with their labels, and let the sort be taken away again', () => {
 		const sort = settingsForm(english, plain, stored).find((field) => field.field === 'sort')!;
 		expect((sort.meta['options'] as { choices: unknown }).choices).toEqual([
 			{ value: 'service', text: 'Service' },
 			{ value: 'url', text: 'URL' },
 		]);
+		expect(sort.meta['options']).toMatchObject({ allowNone: true, placeholder: 'Manual' });
+	});
+
+	test('take an add label which can be translated', () => {
+		expect(settingsForm(english, plain, stored).find((field) => field.field === 'addLabel')!.meta['interface']).toBe('system-input-translated-string');
 	});
 
 	test('show the defaults as placeholders: the first sub-field as the template, and the real add label', () => {
@@ -553,6 +628,49 @@ describe('the forms', () => {
 		expect((editor.meta['options'] as { fields: { field: string }[] }).fields.map((field) => field.field)).toEqual(
 			subFieldForm(english, plain).map((field) => field.field),
 		);
+		// A row of that editor is named by the key of the sub-field and its interface.
+		expect((editor.meta['options'] as { template: string }).template).toBe('{{ field }} · {{ interface }}');
+	});
+
+	test('ask for the key of a sub-field, in letters a key can have, and start with text at full width', () => {
+		const form = subFieldForm(english, plain);
+		const of = (key: string) => form.find((field) => field.field === key)!;
+
+		expect(of('field').meta).toMatchObject({ required: true, options: { dbSafe: true } });
+		expect(of('type').schema).toEqual({ default_value: 'string' });
+		expect(of('width').schema).toEqual({ default_value: 'full' });
+	});
+
+	// The app's pickers and the forms of their options are told which field of the row holds what they follow.
+	test('offer the interfaces and the displays of the type which is chosen, and the options of the one which is chosen', () => {
+		const form = subFieldForm(english, plain);
+		const of = (key: string) => form.find((field) => field.field === key)!;
+
+		expect(of('interface').meta).toMatchObject({ interface: 'system-interface', group: 'interface_group', options: { typeField: 'type' } });
+		expect(of('options').meta).toMatchObject({ interface: 'system-interface-options', group: 'interface_group', options: { interfaceField: 'interface' } });
+		expect(of('display').meta).toMatchObject({ interface: 'system-display', group: 'display_group', options: { typeField: 'type' } });
+		expect(of('display_options').meta).toMatchObject({
+			interface: 'system-display-options',
+			group: 'display_group',
+			options: { displayField: 'display' },
+		});
+
+		for (const [key, start] of [
+			['interface_group', 'open'],
+			['display_group', 'closed'],
+		] as const) {
+			expect(of(key).type).toBe('alias');
+			expect(of(key).meta).toMatchObject({ interface: 'group-detail', special: ['alias', 'no-data', 'group'], options: { start } });
+		}
+	});
+
+	test('store the display of a sub-field and its options in the meta of the definition', () => {
+		const [service] = toSettings(stored)['fields'] as Record<string, unknown>[];
+		const chosen = { ...service, display: 'labels', display_options: { choices: [{ text: 'Video', value: 'video' }] } };
+		const [definition] = fromSettings(stored, { fields: [chosen] })['fields'] as { meta: Record<string, unknown> }[];
+
+		expect(definition!.meta).toMatchObject({ display: 'labels', display_options: { choices: [{ text: 'Video', value: 'video' }] } });
+		expect((toSettings({ fields: [definition] })['fields'] as Record<string, unknown>[])[0]).toMatchObject({ display: 'labels' });
 	});
 
 	test('give a sub-field everything the stored shape holds', () => {

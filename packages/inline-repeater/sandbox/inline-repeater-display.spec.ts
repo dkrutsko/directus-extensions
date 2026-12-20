@@ -2,7 +2,7 @@
 // table and a calendar show of a field of rows, by the options of the field's interface and by the display's own,
 // and the options form of the display.
 import { expect, test, type Api } from '../../../sandbox/support/fixtures.ts';
-import { BASE_URL } from '../../../sandbox/support/sandbox.ts';
+import { signedIn } from './inline-repeater-support.ts';
 
 type Page = Parameters<Parameters<typeof test>[2]>[0]['page'];
 
@@ -414,25 +414,23 @@ test("the number of rows and the rest are said in the user's language: by the ap
 
 	const clean = async () => {
 		for (const user of await api.get<{ id: string }[]>(`/users?filter[email][_eq]=${WHO.email}&fields=id`)) await api.delete(`/users/${user.id}`);
-		for (const entry of await api.get<{ id: string }[]>('/translations?filter[key][_in]=inline-repeater.items,inline-repeater.more&fields=id&limit=-1')) {
+		for (const entry of await api.get<{ id: string }[]>(
+			'/translations?filter[key][_in]=inline-repeater.display_items,inline-repeater.display_more&fields=id&limit=-1',
+		)) {
 			await api.delete(`/translations/${entry.id}`);
 		}
 	};
 
 	await clean();
 
-	const context = await browser.newContext({ baseURL: BASE_URL });
+	let session: Awaited<ReturnType<typeof signedIn>> | undefined;
 
 	try {
 		const { role } = await api.get<{ role: string }>('/users/me?fields=role');
 		await api.post('/users', { ...WHO, role, language: LANGUAGE });
 
-		await context.addCookies([{ name: 'license-banner-dismissed', value: 'true', url: BASE_URL }]);
-		expect((await context.request.post('/auth/login', { data: { ...WHO, mode: 'session' } })).ok()).toBe(true);
-
-		const german = await context.newPage();
-		const errors: string[] = [];
-		german.on('pageerror', (error) => errors.push(String(error)));
+		session = await signedIn(browser, {}, WHO);
+		const german = session.page;
 
 		const counted = (title: string) =>
 			german
@@ -458,8 +456,8 @@ test("the number of rows and the rest are said in the user's language: by the ap
 
 		// The project's own texts: the forms of the number divided by bars, and the rest.
 		await api.post('/translations', [
-			{ key: 'inline-repeater.items', language: LANGUAGE, value: 'Keine Zeilen | Eine Zeile | {count} Zeilen' },
-			{ key: 'inline-repeater.more', language: LANGUAGE, value: 'und {count} weitere' },
+			{ key: 'inline-repeater.display_items', language: LANGUAGE, value: 'Keine Zeilen | Eine Zeile | {count} Zeilen' },
+			{ key: 'inline-repeater.display_more', language: LANGUAGE, value: 'und {count} weitere' },
 		]);
 
 		await german.reload();
@@ -467,9 +465,9 @@ test("the number of rows and the rest are said in the user's language: by the ap
 		await expect(counted('One').locator('.inline-repeater-display')).toHaveText('Eine Zeile');
 		await expect(capped().locator('.ird-more')).toHaveText('und 1 weitere');
 
-		expect(errors).toEqual([]);
+		session.quiet();
 	} finally {
-		await context.close();
+		await session?.context.close();
 		await clean();
 	}
 });

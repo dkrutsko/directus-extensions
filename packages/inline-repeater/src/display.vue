@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useCount, useTexts } from './i18n';
+import { wordsOf } from './required';
 import { BETWEEN, shownOf, shownText } from './shown';
 
 /**
@@ -42,9 +43,9 @@ const count = useCount();
 
 const shown = computed(() => shownOf(props.value, { show: props.show, format: props.format, limit: props.limit }, props.interfaceOptions));
 
-const rowName = (place: number) => text('row', { number: String(place) });
+const { row: rowName } = wordsOf(text);
 const line = computed(() => shownText(shown.value, rowName, count));
-const more = computed(() => (shown.value.kind === 'rows' && shown.value.rest > 0 ? text('more', { count: String(shown.value.rest) }) : ''));
+const more = computed(() => (shown.value.kind === 'rows' && shown.value.rest > 0 ? text('display_more', { count: String(shown.value.rest) }) : ''));
 </script>
 
 <template>

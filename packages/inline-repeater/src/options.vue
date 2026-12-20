@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useAppText, useTexts } from './i18n';
+import { NEW_ITEM } from './rows';
 import { fromSettings, settingsForm, toSettings } from './settings';
 
 /**
@@ -13,8 +14,9 @@ import { fromSettings, settingsForm, toSettings } from './settings';
  *
  * The app hands a settings component all options of the field as `value` and
  * takes all of them back with `input`
- * (app/src/modules/settings/routes/data-model/field-detail/shared/extension-options.vue:89-96
- * in Directus 11.17.4).
+ * (app/src/modules/settings/routes/data-model/field-detail/shared/extension-options.vue:91-98
+ * in Directus 11.17.4). The form is that of a new item, as the app's own
+ * form of options is (the same file, line 88).
  */
 defineOptions({ inheritAttrs: false });
 
@@ -38,7 +40,7 @@ const values = computed(() => toSettings(props.value));
 		:fields="fields"
 		:model-value="values"
 		:initial-values="values"
-		primary-key="+"
+		:primary-key="NEW_ITEM"
 		@update:model-value="emit('input', fromSettings(props.value, $event))"
 	/>
 </template>

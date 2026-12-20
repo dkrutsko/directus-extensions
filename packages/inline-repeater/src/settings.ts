@@ -3,7 +3,8 @@
 // and what is stored. The unit tests run this file in Node.
 //
 // What is stored is the stock Repeater's: `template`, `addLabel`, `sort`,
-// `limit` and `fields`, where `fields` holds one definition per sub-field as
+// `limit` and `fields`, beside the options of our own (`confirmRemove`,
+// `expand`, `toggleAll`, `start`), where `fields` holds one definition per sub-field as
 // `{ field, name, type, meta }`. The sub-fields are edited with the stock
 // Repeater itself, whose rows are flat (`field`, `type`, `width`, `required`,
 // `note`, `interface`, `options`, `display`, `display_options`): what one row
@@ -12,6 +13,9 @@
 // is `schema.default_value` of the definition, and the editor has it as text
 // under `default_value`.
 import {
+	DEFAULT_DISPLAY_LIMIT,
+	DEFAULT_EXPAND,
+	DEFAULT_START,
 	droppedFields,
 	EXPANDS,
 	NUMBER_TYPES,
@@ -20,16 +24,22 @@ import {
 	readFields,
 	readSort,
 	readStart,
-	ROWS_SHOWN,
 	STARTS,
 	templateHint,
 	TEXT_NUMBER_TYPES,
 } from './fields';
-import { asText, isRow, sameValue, type Row } from './rows';
+import { asText, isRow, rowOf, sameValue, type Row } from './rows';
+import { DEFAULT_SHOW, SHOWS } from './shown';
 import type { TextOf, Translate } from './texts';
 
 /** A field of a form, as the app's form takes it. */
-export type FormField = { field: string; name: string; type: string; meta: Row; schema?: Row };
+export interface FormField {
+	field: string;
+	name: string;
+	type: string;
+	meta: Row;
+	schema?: Row;
+}
 
 /**
  * The field types a sub-field can have, with the key of the app's name for
@@ -61,8 +71,9 @@ export const TYPES: readonly (readonly [type: string, key: string, name: string]
  * input for (`schema.default_value`, a `name` which is not the key) is still
  * there afterwards, also when the sub-field was renamed or moved. The form
  * keeps keys which start with `$` whatever it does to a row
- * (app/src/components/v-form/v-form.vue:348-353 and utils/selective-clone.ts
- * in Directus 11.17.4). It is taken out again before anything is stored.
+ * (app/src/components/v-form/v-form.vue:348-353 and
+ * app/src/components/v-form/utils/selective-clone.ts in Directus 11.17.4).
+ * It is taken out again before anything is stored.
  */
 export const KEPT = '$definition';
 
@@ -131,26 +142,27 @@ const group = (key: string, name: string, open: boolean): FormField => ({
  * key, type, width, default value, whether it is required, read-only or
  * hidden, a note, and the interface and the display with their options. The
  * pickers of interfaces and displays and the forms of their options are the
- * app's own, as in the settings of any field, and follow the chosen type. `text` gives the texts of the interface, `t` the
- * app's names of the field types.
+ * app's own, as in the settings of any field, and follow the chosen type.
+ * `text` gives the texts of the interface, `t` the app's names of the field
+ * types.
  */
 export function subFieldForm(text: TextOf, t: Translate): FormField[] {
 	return [
 		{
 			field: 'field',
-			name: text('key'),
+			name: text('subfield_key'),
 			type: 'string',
 			meta: {
 				interface: 'input',
 				width: 'half',
 				required: true,
-				options: { dbSafe: true, font: 'monospace', placeholder: text('key_placeholder') },
-				note: text('key_note'),
+				options: { dbSafe: true, font: 'monospace', placeholder: text('subfield_key_placeholder') },
+				note: text('subfield_key_note'),
 			},
 		},
 		{
 			field: 'type',
-			name: text('type'),
+			name: text('subfield_type'),
 			type: 'string',
 			meta: {
 				interface: 'select-dropdown',
@@ -161,15 +173,15 @@ export function subFieldForm(text: TextOf, t: Translate): FormField[] {
 		},
 		{
 			field: 'width',
-			name: text('width'),
+			name: text('subfield_width'),
 			type: 'string',
 			meta: {
 				interface: 'select-dropdown',
 				width: 'half',
 				options: {
 					choices: [
-						{ value: 'half', text: text('width_half') },
-						{ value: 'full', text: text('width_full') },
+						{ value: 'half', text: text('subfield_width_half') },
+						{ value: 'full', text: text('subfield_width_full') },
 					],
 				},
 			},
@@ -177,61 +189,61 @@ export function subFieldForm(text: TextOf, t: Translate): FormField[] {
 		},
 		{
 			field: DEFAULT,
-			name: text('default_value'),
+			name: text('subfield_default'),
 			type: 'string',
-			meta: { interface: 'input', width: 'half', options: { font: 'monospace' }, note: text('default_value_note') },
+			meta: { interface: 'input', width: 'half', options: { font: 'monospace' }, note: text('subfield_default_note') },
 		},
 		{
 			field: 'required',
-			name: text('required'),
+			name: text('subfield_required'),
 			type: 'boolean',
-			meta: { interface: 'boolean', width: 'half', options: { label: text('required_label') } },
+			meta: { interface: 'boolean', width: 'half', options: { label: text('subfield_required_label') } },
 		},
 		{
 			field: 'readonly',
-			name: text('readonly'),
+			name: text('subfield_readonly'),
 			type: 'boolean',
-			meta: { interface: 'boolean', width: 'half', options: { label: text('readonly_label') } },
+			meta: { interface: 'boolean', width: 'half', options: { label: text('subfield_readonly_label') } },
 		},
 		{
 			field: 'hidden',
-			name: text('hidden'),
+			name: text('subfield_hidden'),
 			type: 'boolean',
-			meta: { interface: 'boolean', width: 'half', options: { label: text('hidden_label') } },
+			meta: { interface: 'boolean', width: 'half', options: { label: text('subfield_hidden_label') } },
 		},
 		{
 			field: 'note',
-			name: text('note'),
+			name: text('subfield_note'),
 			type: 'string',
 			meta: {
 				interface: 'system-input-translated-string',
 				width: 'full',
-				options: { placeholder: text('note_placeholder') },
+				options: { placeholder: text('subfield_note_placeholder') },
 			},
 		},
-		group('interface_group', text('interface'), true),
+		group('interface_group', text('subfield_interface'), true),
 		{
 			field: 'interface',
-			name: text('interface'),
+			name: text('subfield_interface'),
 			type: 'string',
 			meta: { interface: 'system-interface', width: 'half', group: 'interface_group', options: { typeField: 'type' } },
 		},
 		{
 			field: 'options',
-			name: text('interface_options'),
+			name: text('subfield_interface_options'),
 			type: 'json',
 			meta: { interface: 'system-interface-options', width: 'full', group: 'interface_group', options: { interfaceField: 'interface' } },
 		},
-		group('display_group', text('display'), false),
+		group('display_group', text('subfield_display'), false),
 		{
 			field: 'display',
-			name: text('display'),
+			name: text('subfield_display'),
 			type: 'string',
 			meta: { interface: 'system-display', width: 'half', group: 'display_group', options: { typeField: 'type' } },
 		},
 		{
 			field: 'display_options',
-			name: text('display_options'),
+			name: text('subfield_display_options'),
 			type: 'json',
 			meta: { interface: 'system-display-options', width: 'full', group: 'display_group', options: { displayField: 'display' } },
 		},
@@ -258,7 +270,7 @@ export function droppedText(text: TextOf, fields: unknown): string {
  * nor moved by hand. Empty when the option is not set or names a sub-field.
  */
 export function lostSortText(text: TextOf, options: unknown): string {
-	const stored = isRow(options) ? options : {};
+	const stored = rowOf(options);
 	const sort = readSort(stored['sort']);
 
 	if (sort === null || readFields(stored['fields']).some((field) => field.field === sort)) return '';
@@ -281,14 +293,15 @@ export function literal(key: string): string {
 /**
  * The settings form. `values` are the stored options: the sort dropdown lists
  * the sub-fields they define, the placeholder of the template is the template
- * a row gets without one, and where one row is open at a time, all rows
- * cannot start open. The short options come first, two to a line, then the
- * limit on a line of its own, and the sub-fields last, since their list
- * grows. A notice stands above them while some of them are left out, or the
- * rows are sorted by a key which is none of them.
+ * a row gets without one, and where one row is open at a time, there is no
+ * switch for Expand All and Collapse All, which such a field never has, and
+ * all rows cannot start open. The options come two to a line, and the
+ * sub-fields last, since their list grows. A notice stands above them while
+ * some of them are left out, or the rows are sorted by a key which is none of
+ * them.
  */
 export function settingsForm(text: TextOf, t: Translate, values: unknown): FormField[] {
-	const stored = isRow(values) ? values : {};
+	const stored = rowOf(values);
 	const fields = readFields(stored['fields']);
 	const dropped = [droppedText(text, stored['fields']), lostSortText(text, stored)].filter(Boolean).join(' ');
 	const single = readExpand(stored['expand']) === 'single';
@@ -350,17 +363,27 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 			meta: {
 				interface: 'select-dropdown',
 				width: 'half',
-				options: {
-					choices: [
-						{ value: 'multiple', text: text('expand_multiple') },
-						{ value: 'no-buttons', text: text('expand_no_buttons') },
-						{ value: 'single', text: text('expand_single') },
-					],
-				},
+				options: { choices: EXPANDS.map((value) => ({ value, text: text(`expand_${value}`) })) },
 				note: text('expand_note'),
 			},
-			schema: { default_value: 'multiple' },
+			schema: { default_value: DEFAULT_EXPAND },
 		},
+		...(single
+			? []
+			: [
+					{
+						field: 'toggleAll',
+						name: text('toggle_all'),
+						type: 'boolean',
+						meta: {
+							interface: 'boolean',
+							width: 'half',
+							options: { label: text('toggle_all_label') },
+							note: text('toggle_all_note'),
+						},
+						schema: { default_value: true },
+					},
+				]),
 		{
 			field: 'start',
 			name: text('start'),
@@ -369,15 +392,11 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 				interface: 'select-dropdown',
 				width: 'half',
 				options: {
-					choices: [
-						{ value: 'closed', text: text('start_closed') },
-						{ value: 'first', text: text('start_first') },
-						...(single ? [] : [{ value: 'all', text: text('start_all') }]),
-					],
+					choices: STARTS.filter((value) => !single || value !== 'opened').map((value) => ({ value, text: text(`start_${value}`) })),
 				},
 				note: text('start_note'),
 			},
-			schema: { default_value: 'closed' },
+			schema: { default_value: DEFAULT_START },
 		},
 		{
 			field: 'limit',
@@ -385,7 +404,7 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
 			type: 'integer',
 			meta: {
 				interface: 'input',
-				width: 'full',
+				width: 'half',
 				options: { min: 1, placeholder: text('limit_none') },
 				note: text('limit_note'),
 			},
@@ -428,56 +447,51 @@ export function settingsForm(text: TextOf, t: Translate, values: unknown): FormF
  * one a summary is made with unless the display has its own.
  */
 export function displayForm(text: TextOf, inherited: unknown): FormField[] {
-	const field = isRow(inherited) ? inherited : {};
+	const field = rowOf(inherited);
 
 	return [
 		{
 			field: 'show',
-			name: text('show'),
+			name: text('display_show'),
 			type: 'string',
 			meta: {
 				interface: 'select-dropdown',
 				width: 'half',
-				options: {
-					choices: [
-						{ value: 'rows', text: text('show_rows') },
-						{ value: 'count', text: text('show_count') },
-					],
-				},
-				note: text('show_note'),
+				options: { choices: SHOWS.map((value) => ({ value, text: text(`display_show_${value}`) })) },
+				note: text('display_show_note'),
 			},
-			schema: { default_value: 'rows' },
+			schema: { default_value: DEFAULT_SHOW },
 		},
 		{
 			field: 'format',
-			name: text('display_template'),
+			name: text('display_format'),
 			type: 'string',
 			meta: {
 				interface: 'input',
 				width: 'half',
 				options: { font: 'monospace', placeholder: templateHint(field['template'], readFields(field['fields'])) },
-				note: text('display_template_note'),
+				note: text('display_format_note'),
 				conditions: [{ rule: { show: { _eq: 'count' } }, hidden: true }],
 			},
 		},
 		{
 			field: 'limit',
-			name: text('rows_shown'),
+			name: text('display_limit'),
 			type: 'integer',
 			meta: {
 				interface: 'input',
 				width: 'half',
 				options: { min: 1 },
-				note: text('rows_shown_note'),
+				note: text('display_limit_note'),
 				conditions: [{ rule: { show: { _eq: 'count' } }, hidden: true }],
 			},
-			schema: { default_value: ROWS_SHOWN },
+			schema: { default_value: DEFAULT_DISPLAY_LIMIT },
 		},
 	];
 }
 
 /** The `schema` of a definition, or nothing where it has none. */
-const schemaOf = (definition: Row): Row => (isRow(definition['schema']) ? definition['schema'] : {});
+const schemaOf = (definition: Row): Row => rowOf(definition['schema']);
 
 /**
  * One definition as a row of the sub-field editor: its `meta`, with the key
@@ -487,7 +501,7 @@ const schemaOf = (definition: Row): Row => (isRow(definition['schema']) ? defini
  */
 function toEditorRow(definition: Row): Row {
 	const { field, type, meta, name, ...rest } = definition;
-	const inner = isRow(meta) ? meta : {};
+	const inner = rowOf(meta);
 	const kept = { ...(typeof name === 'string' && name !== '' && name !== field ? { name } : {}), ...rest };
 	const text = asText(schemaOf(definition)['default_value']);
 
@@ -507,7 +521,7 @@ function toEditorRow(definition: Row): Row {
  */
 function fromEditorRow(row: Row): Row {
 	const { [KEPT]: carried, [DEFAULT]: text, [TYPED]: typed, ...meta } = row;
-	const { name, ...rest } = isRow(carried) ? carried : {};
+	const { name, ...rest } = rowOf(carried);
 	const own = typeof meta['name'] === 'string' && meta['name'] !== '' ? meta['name'] : meta['field'];
 
 	// The default value: the one which was stored while its text and the type
@@ -526,7 +540,7 @@ function fromEditorRow(row: Row): Row {
 
 /** The stored options as the values of the settings form. Options the form does not know are left out, and come back in `fromSettings`. */
 export function toSettings(options: unknown): Row {
-	const stored = isRow(options) ? options : {};
+	const stored = rowOf(options);
 	const fields = Array.isArray(stored['fields']) ? stored['fields'].filter(isRow) : null;
 
 	return {
@@ -537,7 +551,8 @@ export function toSettings(options: unknown): Row {
 		fields: fields && fields.length > 0 ? fields.map(toEditorRow) : null,
 		...(typeof stored['confirmRemove'] === 'boolean' ? { confirmRemove: stored['confirmRemove'] } : {}),
 		...(oneOf(EXPANDS, stored['expand']) ? { expand: stored['expand'] } : {}),
-		// The start is shown as it counts: where one row is open at a time, `all` is `first`.
+		...(typeof stored['toggleAll'] === 'boolean' ? { toggleAll: stored['toggleAll'] } : {}),
+		// The start is shown as it counts: where one row is open at a time, `opened` is `first`.
 		...(oneOf(STARTS, stored['start']) ? { start: readStart(stored['start'], readExpand(stored['expand'])) } : {}),
 	};
 }
@@ -550,11 +565,11 @@ export function toSettings(options: unknown): Row {
  * option the form does not know.
  */
 export function fromSettings(options: unknown, edited: unknown): Row {
-	const stored = isRow(options) ? options : {};
+	const stored = rowOf(options);
 	const next = { ...stored };
 	const given = toSettings(stored);
 
-	for (const [key, value] of Object.entries(isRow(edited) ? edited : {})) {
+	for (const [key, value] of Object.entries(rowOf(edited))) {
 		if (key === DROPPED || sameValue(value ?? null, given[key] ?? null)) continue;
 		next[key] = key === 'fields' ? (Array.isArray(value) ? value.filter(isRow) : []).map(fromEditorRow) : value;
 	}

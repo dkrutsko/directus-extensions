@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { readShown, ROWS_SHOWN } from '../src/fields';
-import { BETWEEN, readShow, shownOf, shownTemplate, shownText, SHOWS } from '../src/shown';
+import { DEFAULT_DISPLAY_LIMIT, readDisplayLimit } from '../src/fields';
+import { BETWEEN, DEFAULT_SHOW, readDisplayOptions, shownOf, shownText, SHOWS } from '../src/shown';
 
 // What the settings of the interface store, under ours and under the stock Repeater alike.
 const field = (key: string) => ({ field: key, name: key, type: 'string', meta: { field: key, type: 'string' } });
@@ -20,37 +20,51 @@ const FIVE = ['a', 'b', 'c', 'd', 'e'].map((service) => ({ service }));
 // The same sub-fields without a template: a summary is the first of them.
 const SERVICES = { fields: LINKS.fields };
 
-describe('readShow', () => {
-	test('takes each of its values, and is `rows` for anything else', () => {
+const showOf = (show: unknown) => readDisplayOptions({ show }, LINKS).show;
+const templateOf = (own: unknown, inherited: unknown) => readDisplayOptions(own, inherited).template;
+
+describe('readDisplayOptions', () => {
+	test('gives every option a usable value, whatever was stored', () => {
+		expect(readDisplayOptions({ show: 'count', format: '{{url}}', limit: 5 }, LINKS)).toMatchObject({ show: 'count', template: '{{url}}', limit: 5 });
+		expect(readDisplayOptions({ show: 'count', format: '{{url}}', limit: 5 }, LINKS).fields.map((field) => field.field)).toEqual(['service', 'url']);
+
+		for (const own of [undefined, null, 'x', 3, [], {}]) {
+			expect(readDisplayOptions(own, LINKS)).toMatchObject({ show: 'rows', template: '{{service}} · {{url}}', limit: 3 });
+			expect(readDisplayOptions(own, null)).toEqual({ show: 'rows', template: '', limit: 3, fields: [] });
+		}
+	});
+
+	test('takes each value of `show`, and is `rows` for anything else', () => {
 		expect(SHOWS).toEqual(['rows', 'count']);
-		for (const value of SHOWS) expect(readShow(value)).toBe(value);
-		for (const value of [undefined, null, '', 'Rows', 'all', 1, true, {}]) expect(readShow(value)).toBe('rows');
+		expect(DEFAULT_SHOW).toBe('rows');
+		for (const value of SHOWS) expect(showOf(value)).toBe(value);
+		for (const value of [undefined, null, '', 'Rows', 'all', 1, true, {}]) expect(showOf(value)).toBe('rows');
+	});
+
+	test("has the display's own template before the one of the interface, and that before the first sub-field", () => {
+		expect(templateOf({ format: '{{url}}' }, LINKS)).toBe('{{url}}');
+		expect(templateOf({ format: ' {{url}} ' }, LINKS)).toBe(' {{url}} ');
+		expect(templateOf({}, LINKS)).toBe('{{service}} · {{url}}');
+		expect(templateOf({ format: '  ' }, { fields: LINKS.fields })).toBe('{{service}}');
+		expect(templateOf({ format: 7 }, LINKS)).toBe('{{service}} · {{url}}');
+	});
+
+	test('has no template where neither has one and the field has no sub-fields', () => {
+		for (const inherited of [null, undefined, {}, 'x', { fields: [] }]) expect(templateOf(null, inherited)).toBe('');
 	});
 });
 
-describe('readShown', () => {
+describe('readDisplayLimit', () => {
 	test('is a whole number of summaries, at least one', () => {
-		expect(ROWS_SHOWN).toBe(3);
-		expect(readShown(1)).toBe(1);
-		expect(readShown(5)).toBe(5);
-		expect(readShown('4')).toBe(4);
-		expect(readShown(2.9)).toBe(2);
+		expect(DEFAULT_DISPLAY_LIMIT).toBe(3);
+		expect(readDisplayLimit(1)).toBe(1);
+		expect(readDisplayLimit(5)).toBe(5);
+		expect(readDisplayLimit('4')).toBe(4);
+		expect(readDisplayLimit(2.9)).toBe(2);
 	});
 
 	test('is three for anything else', () => {
-		for (const value of [undefined, null, '', ' ', 'many', 0, -2, 0.5, NaN, Infinity, true, {}, []]) expect(readShown(value)).toBe(3);
-	});
-});
-
-describe('shownTemplate', () => {
-	test("is the display's own template before the one of the interface, and that before the first sub-field", () => {
-		expect(shownTemplate({ format: '{{url}}' }, LINKS)).toBe('{{url}}');
-		expect(shownTemplate({}, LINKS)).toBe('{{service}} · {{url}}');
-		expect(shownTemplate({ format: '  ' }, { fields: LINKS.fields })).toBe('{{service}}');
-	});
-
-	test('is nothing where neither has one and the field has no sub-fields', () => {
-		for (const inherited of [null, undefined, {}, 'x', { fields: [] }]) expect(shownTemplate(null, inherited)).toBe('');
+		for (const value of [undefined, null, '', ' ', 'many', 0, -2, 0.5, NaN, Infinity, true, {}, []]) expect(readDisplayLimit(value)).toBe(3);
 	});
 });
 

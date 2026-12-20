@@ -15,6 +15,8 @@ const sortedIds = (values: unknown[]) => sortRows(listOf(values), 'at', order).i
 describe('sortRows', () => {
 	test('sorts numbers as numbers', () => {
 		expect(sortedValues([10, 9, 100, -1, 2.5])).toEqual([-1, 2.5, 9, 10, 100]);
+		// As text, -1 would come before -10 and 0.5 before 0.25.
+		expect(sortedValues([-1, -10, 0.5, 0.25])).toEqual([-10, -1, 0.25, 0.5]);
 	});
 
 	test('sorts text by the language, with numbers in it by their value', () => {
@@ -46,6 +48,10 @@ describe('sortRows', () => {
 
 	test('puts lists and objects after what can be compared, in the order they had', () => {
 		expect(sortedIds([{ x: 1 }, 'a', ['b'], 2])).toEqual([3, 1, 0, 2]);
+	});
+
+	test('puts lists and objects before rows without a value', () => {
+		expect(sortedIds([null, { x: 1 }, undefined, ['b'], 'a'])).toEqual([4, 1, 3, 0, 2]);
 	});
 
 	test('compares a number with a text as text', () => {
@@ -125,9 +131,25 @@ describe('a sub-field which holds numbers', () => {
 		expect(numbered([3, 1, 2])).toEqual([1, 2, 3]);
 	});
 
-	test('leaves text which is no number to the order of text, and rows without a value last', () => {
+	test('puts text which is no number after the numbers, in the order of text, and rows without a value last', () => {
 		expect(numbered(['b', '10', 'a', null, '9'])).toEqual(['9', '10', 'a', 'b', null]);
-		expect(numbered(['1e3', '0x10', ' 5', '5'])).toEqual([' 5', '0x10', '1e3', '5']);
+		expect(numbered(['1e3', '0x10', ' 5', '5'])).toEqual(['5', ' 5', '0x10', '1e3']);
+		expect(numbered(['-', 3, 'x', '2'])).toEqual(['2', 3, '-', 'x']);
+	});
+
+	test('reads a number as the stock input leaves it: without a digit before the point, or after it', () => {
+		expect(numbered(['1', '.5', '0.25'])).toEqual(['0.25', '.5', '1']);
+		expect(numbered(['5.', '4.5', '-.5', '-1.'])).toEqual(['-1.', '-.5', '4.5', '5.']);
+		expect(numbered(['.', '-.', '1'])).toEqual(['1', '-.', '.']);
+	});
+
+	test('gives the same order whatever order the rows were in', () => {
+		const values = ['-10', '-2', '-3.', '-', 'x', 7, '.5', '12'];
+		const sorted = ['-10', '-3.', '-2', '.5', 7, '12', '-', 'x'];
+
+		expect(numbered(values)).toEqual(sorted);
+		expect(numbered([...values].reverse())).toEqual(sorted);
+		expect(numbered(['-2', '-10', '-3.', 'x', '12', '-', '.5', 7])).toEqual(sorted);
 	});
 });
 
@@ -140,5 +162,9 @@ describe('textOrder', () => {
 
 	test('falls back for a language tag the runtime does not know', () => {
 		for (const language of ['not a language', '', null, undefined]) expect(textOrder(language)('a', 'b')).toBeLessThan(0);
+	});
+
+	test('puts "10" after "9" in every language, the fallback included', () => {
+		for (const language of ['en-US', 'de', 'not a language', null]) expect(textOrder(language)('item 10', 'item 9')).toBeGreaterThan(0);
 	});
 });

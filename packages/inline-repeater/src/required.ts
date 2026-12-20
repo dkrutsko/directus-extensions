@@ -1,12 +1,9 @@
 // Required sub-fields, without Vue, DOM or Directus: which values are missing
 // in which row, and how that is reported to the item form. The unit tests run
 // this file in Node.
-import { defaultOf, readFields, type SubField } from './fields';
-import { isRow, own, type Row } from './rows';
-import { english } from './texts';
-
-/** The id of this interface: a sub-field which uses it is a repeater inside a repeater. */
-export const OWN_INTERFACE = 'inline-repeater';
+import { defaultOf, ID, readFields, type SubField } from './fields';
+import { isRow, own, rowOf, type Row } from './rows';
+import { english, type TextOf } from './texts';
 
 /**
  * Whether a condition of the sub-field decides if it is required.
@@ -63,18 +60,33 @@ export function isMissing(row: Row, field: SubField): boolean {
  * is one step. For a row of a repeater inside the row it is the inner field,
  * the position of the inner row, and so on down.
  */
-export type Missing = { path: string[]; labels: string[] };
+export interface Missing {
+	path: string[];
+	labels: string[];
+}
 
 /** The words which need the user's language. */
-export type Words = { row: (number: number) => string };
+export interface Words {
+	/** The name of a row which has no summary, by its place from 1: "Row 3". */
+	row: (number: number) => string;
+}
+
+/** The words in the language `text` speaks. */
+export function wordsOf(text: TextOf): Words {
+	return { row: (number) => text('row', { number: String(number) }) };
+}
 
 /** The words in English: for the unit tests, and for a caller which has no language. */
-export const WORDS: Words = { row: (number) => english('row', { number: String(number) }) };
+export const WORDS: Words = wordsOf(english);
+
+/** Whether a sub-field is a repeater inside a repeater: its interface is this one. */
+export function isNested(field: SubField): boolean {
+	return field.meta['interface'] === ID;
+}
 
 /** The sub-fields of a repeater which is itself a sub-field. */
 function innerFields(field: SubField): SubField[] {
-	const options = field.meta['options'];
-	return isRow(options) ? readFields(options['fields']) : [];
+	return readFields(rowOf(field.meta['options'])['fields']);
 }
 
 /**
@@ -95,7 +107,7 @@ export function missingIn(row: unknown, fields: readonly SubField[], words: Word
 		}
 
 		const value = own(row, field.field);
-		if (field.meta['interface'] !== OWN_INTERFACE || !Array.isArray(value)) continue;
+		if (!isNested(field) || !Array.isArray(value)) continue;
 
 		const inner = innerFields(field);
 
@@ -124,13 +136,13 @@ export function missingText(missing: readonly Missing[]): string {
  * field and, for every further step, the label `nestedNames` has for it
  * (app/src/composables/use-validation-error-details.ts:24, 54-58).
  */
-export type NestedError = {
+export interface NestedError {
 	field: string;
 	type: string;
 	nestedNames: Record<string, string>;
 	validation_message?: string;
 	[key: string]: unknown;
-};
+}
 
 function named(path: readonly string[], labels: readonly string[]): Record<string, string> {
 	return Object.fromEntries(path.map((step, index) => [step, labels[index] ?? step]));

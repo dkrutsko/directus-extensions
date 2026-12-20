@@ -1,16 +1,21 @@
 import { describe, expect, test } from 'vitest';
 import {
 	canAdd,
+	DEFAULT_EXPAND,
+	DEFAULT_START,
 	defaultOf,
 	droppedFields,
 	EXPANDS,
 	holdsNumbers,
+	ID,
+	isTemplate,
 	mergeEdit,
 	newRow,
 	oneOf,
 	readExpand,
 	readFields,
 	readLimit,
+	readOptions,
 	readSort,
 	readStart,
 	readText,
@@ -51,6 +56,16 @@ describe('readFields', () => {
 		]);
 
 		expect(fields.map((field) => field.name)).toEqual(['URL', 'First Name', 'FAQ ID', 'Opening Hours', 'Y', 'Z']);
+	});
+
+	test('makes the label from the key where the name is blank, and the type text where it is none', () => {
+		const [blank, untyped] = readFields([
+			{ field: 'first_name', name: '   ' },
+			{ field: 'a', type: '' },
+		]);
+
+		expect(blank!.name).toBe('First Name');
+		expect(untyped!.type).toBe('string');
 	});
 
 	test('leaves out a definition without a key, and anything which is not a definition', () => {
@@ -183,6 +198,11 @@ describe('templateOf', () => {
 	test('is nothing without sub-fields', () => {
 		expect(templateOf(undefined, [])).toBe('');
 	});
+
+	test('knows a template from an option which holds none', () => {
+		for (const value of ['{{a}}', ' x ', 'text']) expect(isTemplate(value)).toBe(true);
+		for (const value of [undefined, null, '', '   ', 5, {}, ['{{a}}']]) expect(isTemplate(value)).toBe(false);
+	});
 });
 
 describe('summaryText', () => {
@@ -193,6 +213,12 @@ describe('summaryText', () => {
 		expect(summaryText('{{ service }}', { service: 'video' }, fields)).toBe('video');
 		expect(summaryText('{{count}} of {{done}}', { count: 0, done: false }, fields)).toBe('0 of false');
 		expect(summaryText('{{tags}}', { tags: ['a', 'b'] }, fields)).toBe('a, b');
+	});
+
+	test('leaves out what a list holds no text for, and makes one space of many', () => {
+		expect(summaryText('{{tags}}', { tags: ['a', null, '', { x: 1 }, 'b', 0] }, fields)).toBe('a, b, 0');
+		expect(summaryText('  {{service}} \n\t {{url}}  ', { service: 'video', url: 'a' }, fields)).toBe('video a');
+		expect(summaryText('{{service}}   ·   {{url}}', { service: 'video' }, fields)).toBe('video ·');
 	});
 
 	test('is empty when no placeholder has a value, so the caller can name the row by its number', () => {
@@ -243,9 +269,20 @@ describe('a placeholder which is a path', () => {
 			'{{address.constructor}}',
 			'{{toString}}',
 			'{{address.__proto__}}',
+			'{{constructor.name}}',
+			'{{address.constructor.name}}',
+			'{{name.constructor.name}}',
 		]) {
 			expect(summaryText(template, row, fields), template).toBe('');
 		}
+	});
+
+	// The stock renderer reads such a step as a mark of its own and not as a key (render-template.vue:32-45).
+	test('passes over a step which starts with a dollar sign', () => {
+		const row = { address: { city: 'Leeds' } };
+
+		expect(summaryText('{{address.$thumbnail.city}}', row, fields)).toBe('Leeds');
+		expect(summaryText('{{$x.address.city}}', row, fields)).toBe('Leeds');
 	});
 
 	test('reads the default value of a sub-field the row has no key for', () => {
@@ -289,6 +326,11 @@ describe('a list which a sub-field shows by the display of this package', () => 
 		expect(viewOf({ ...row }, shownBy('inline-repeater', { limit: 5 }), '{{title}}')!.values['steps']).toEqual(inner(5));
 		expect(viewOf({ ...row }, shownBy('inline-repeater', { limit: 'x' }), '{{title}}')!.values['steps']).toEqual(inner(3));
 		expect(viewOf({ ...row }, shownBy('inline-repeater', 'x'), '{{title}}')!.values['steps']).toEqual(inner(3));
+	});
+
+	test('is cut from the first row above the limit on', () => {
+		expect(viewOf({ steps: inner(4) }, shownBy(ID), '{{title}}')!.values['steps']).toEqual(inner(3));
+		expect(viewOf({ steps: inner(2) }, shownBy(ID, { limit: 1 }), '{{title}}')!.values['steps']).toEqual(inner(1));
 	});
 
 	test('is left as it is where it is short enough, and under any other display', () => {
@@ -351,11 +393,12 @@ describe('limit', () => {
 		expect(readLimit(3)).toBe(3);
 		expect(readLimit('3')).toBe(3);
 		expect(readLimit(2.9)).toBe(2);
-		expect(readLimit(0)).toBe(0);
+		expect(readLimit(1)).toBe(1);
 	});
 
-	test('is no limit for anything else', () => {
+	test('is no limit for anything else, and for a number below one', () => {
 		for (const value of [undefined, null, '', ' ', 'many', -1, NaN, Infinity, true, {}, []]) expect(readLimit(value)).toBeNull();
+		for (const value of [0, '0', 0.9, -0]) expect(readLimit(value)).toBeNull();
 	});
 
 	test('allows another row below the limit only', () => {
@@ -364,7 +407,6 @@ describe('limit', () => {
 		expect(canAdd(1, 2)).toBe(true);
 		expect(canAdd(2, 2)).toBe(false);
 		expect(canAdd(3, 2)).toBe(false);
-		expect(canAdd(0, 0)).toBe(false);
 	});
 });
 
@@ -410,28 +452,30 @@ describe('templateHint', () => {
 
 describe('readExpand', () => {
 	test('takes each of its values', () => {
-		expect(EXPANDS).toEqual(['multiple', 'no-buttons', 'single']);
+		expect(EXPANDS).toEqual(['multiple', 'single']);
+		expect(DEFAULT_EXPAND).toBe('multiple');
 		for (const value of EXPANDS) expect(readExpand(value)).toBe(value);
 	});
 
 	test('is `multiple` for anything else', () => {
-		for (const value of [undefined, null, '', 'Single', 'all', 'many', 'one', 'no_buttons', 1, true, false, {}, ['single']])
+		for (const value of [undefined, null, '', 'Single', 'all', 'many', 'one', 'no-buttons', 1, true, false, {}, ['single']])
 			expect(readExpand(value)).toBe('multiple');
 	});
 });
 
 describe('readStart', () => {
 	test('takes each of its values', () => {
-		expect(STARTS).toEqual(['closed', 'first', 'all']);
-		for (const expand of ['multiple', 'no-buttons'] as const) for (const value of STARTS) expect(readStart(value, expand)).toBe(value);
+		expect(STARTS).toEqual(['closed', 'first', 'opened']);
+		expect(DEFAULT_START).toBe('closed');
+		for (const value of STARTS) expect(readStart(value, 'multiple')).toBe(value);
 	});
 
 	test('is `closed` for anything else', () => {
-		for (const value of [undefined, null, '', 'open', 'All', 0, true, {}, ['first']]) expect(readStart(value, 'multiple')).toBe('closed');
+		for (const value of [undefined, null, '', 'open', 'all', 'Opened', 0, true, {}, ['first']]) expect(readStart(value, 'multiple')).toBe('closed');
 	});
 
 	test('opens the first row, not all, where one row is open at a time', () => {
-		expect(readStart('all', 'single')).toBe('first');
+		expect(readStart('opened', 'single')).toBe('first');
 		expect(readStart('first', 'single')).toBe('first');
 		expect(readStart('closed', 'single')).toBe('closed');
 	});
@@ -449,6 +493,74 @@ describe('droppedFields', () => {
 
 	test('is nothing for sub-fields which are all there, and for options which hold no list', () => {
 		for (const fields of [[field('a'), field('b')], [], null, undefined, 'a', {}]) expect(droppedFields(fields)).toEqual({ unnamed: 0, repeated: [] });
+	});
+});
+
+describe('readOptions', () => {
+	test('gives every option its default for options which hold nothing', () => {
+		for (const raw of [undefined, null, 'text', 3, [], {}]) {
+			expect(readOptions(raw)).toEqual({
+				fields: [],
+				template: '',
+				addLabel: null,
+				sort: null,
+				limit: null,
+				placeholder: null,
+				confirmRemove: true,
+				expand: 'multiple',
+				toggleAll: true,
+				start: 'closed',
+			});
+		}
+	});
+
+	test('reads what is stored', () => {
+		const options = readOptions({
+			fields: stored,
+			template: '{{url}}',
+			addLabel: ' Add a link ',
+			sort: 'url',
+			limit: '4',
+			placeholder: 'No links yet',
+			confirmRemove: false,
+			expand: 'multiple',
+			toggleAll: false,
+			start: 'opened',
+		});
+
+		expect(options).toMatchObject({
+			template: '{{url}}',
+			addLabel: 'Add a link',
+			sort: 'url',
+			limit: 4,
+			placeholder: 'No links yet',
+			confirmRemove: false,
+			expand: 'multiple',
+			toggleAll: false,
+			start: 'opened',
+		});
+		expect(options.fields).toBe(readFields(stored));
+	});
+
+	test('has the first sub-field for a template where none is stored', () => {
+		expect(readOptions({ fields: stored }).template).toBe('{{service}}');
+		expect(readOptions({ fields: stored, template: '  ' }).template).toBe('{{service}}');
+	});
+
+	test('takes anything but `false` for a switch which is on', () => {
+		for (const value of [undefined, null, true, 'false', 0, '']) {
+			expect(readOptions({ confirmRemove: value }).confirmRemove).toBe(true);
+			expect(readOptions({ toggleAll: value }).toggleAll).toBe(true);
+		}
+	});
+
+	test('has neither the two buttons nor all rows open where one row is open at a time', () => {
+		expect(readOptions({ expand: 'single', toggleAll: true, start: 'opened' })).toMatchObject({ expand: 'single', toggleAll: false, start: 'first' });
+		expect(readOptions({ expand: 'single' })).toMatchObject({ toggleAll: false, start: 'closed' });
+	});
+
+	test('has no limit for a limit of nothing', () => {
+		for (const limit of [0, '0', -3, 'many']) expect(readOptions({ limit }).limit).toBeNull();
 	});
 });
 

@@ -1,13 +1,24 @@
 // The options of the interface, without Vue, DOM or Directus: the sub-field
-// definitions, what a new row holds, the summary of a row, the limit, and how
-// an edit which the row's form reports becomes the row. The unit tests run
-// this file in Node.
+// definitions, what a new row holds, the summary of a row, how an edit which
+// the row's form reports becomes the row, and every other option
+// (`readOptions`). The unit tests run this file in Node.
 //
 // The options come from the schema of someone else's project and may have
 // been written by hand, so everything here takes `unknown` and gives back
 // something safe.
+//
+// The words of an option which has choices are listed once: the type is
+// derived from the list, the reading function checks against it, and the
+// settings form builds its dropdown from it (settings.ts).
 import formatTitle from '@directus/format-title';
-import { isRow, own, sameValue, type Row } from './rows';
+import { isRow, own, rowOf, sameValue, type Row } from './rows';
+
+/**
+ * The id of the interface and of the display, which share it (see display.ts).
+ * It is stored in the schema of every project which uses either: never rename
+ * it.
+ */
+export const ID = 'inline-repeater';
 
 /**
  * A sub-field as the row's form takes it: the definition as stored, in the
@@ -15,13 +26,16 @@ import { isRow, own, sameValue, type Row } from './rows';
  * `meta`; `schema.default_value` can be written by hand), with `name` turned
  * into the label.
  */
-export type SubField = Row & {
+export interface SubField extends Row {
+	/** The key a row holds the value under. */
 	field: string;
+	/** The label, in title case. */
 	name: string;
 	type: string;
 	meta: Row;
+	/** Only there for a default value, under `default_value`. */
 	schema?: Row;
-};
+}
 
 /**
  * The entries of a `fields` option, told apart: those which define a
@@ -59,9 +73,10 @@ const read = new WeakMap<object, SubField[]>();
  * Repeater makes it (app/src/interfaces/list/list.vue:94-101 in Directus
  * 11.17.4), so `url` reads "URL" in both.
  *
- * The same list of definitions is read once: a field hands over the very same
- * option with every change of its value, and a table the same for every cell
- * of a column. The result is shared, and nobody changes it.
+ * The same list of definitions is read once: a field keeps the list it was
+ * handed while a new one holds the same data (`definitions` in
+ * interface.vue), and a table hands over the same for every cell of a column.
+ * The result is shared, and nobody changes it.
  */
 export function readFields(fields: unknown): SubField[] {
 	if (!Array.isArray(fields)) return [];
@@ -129,7 +144,12 @@ export function defaultOf(field: SubField): unknown {
  */
 export function newRow(fields: readonly SubField[]): Row {
 	// Made of entries, so that a sub-field whose key is `__proto__` gets a key of that name and not another prototype.
-	return Object.fromEntries(fields.flatMap((field) => (defaultOf(field) === undefined ? [] : [[field.field, defaultOf(field)]])));
+	return Object.fromEntries(
+		fields.flatMap((field) => {
+			const value = defaultOf(field);
+			return value === undefined ? [] : [[field.field, value]];
+		}),
+	);
 }
 
 /**
@@ -175,8 +195,13 @@ export function mergeEdit(row: Row, shown: Row, emitted: unknown, fields: readon
  * sub-fields there is none.
  */
 export function templateOf(template: unknown, fields: readonly SubField[]): string {
-	if (typeof template === 'string' && template.trim() !== '') return template;
+	if (isTemplate(template)) return template;
 	return fields[0] ? `{{${fields[0].field}}}` : '';
+}
+
+/** Whether an option holds a template: text which is not blank. It is used as it is written, spaces at its ends included. */
+export function isTemplate(template: unknown): template is string {
+	return typeof template === 'string' && template.trim() !== '';
 }
 
 /** What an input for a template shows while it is empty: the template a row has without one, or an example where there are no sub-fields. */
@@ -242,17 +267,17 @@ export function summaryText(template: string, row: unknown, fields: readonly Sub
  * are drawn from (app/src/interfaces/list/list.vue:258-263), and its summary
  * as text, empty where it has none.
  */
-export type RowView = { values: Row; summary: string };
-
-/** The id of the display: a sub-field which is shown by it holds rows of its own. */
-export const OWN_DISPLAY = 'inline-repeater';
+export interface RowView {
+	values: Row;
+	summary: string;
+}
 
 /** How many summaries the display shows where it does not say. */
-export const ROWS_SHOWN = 3;
+export const DEFAULT_DISPLAY_LIMIT = 3;
 
 /** The `limit` option of the display: a whole number of summaries, at least one. Anything else is the default. */
-export function readShown(limit: unknown): number {
-	return wholeNumber(limit, 1) ?? ROWS_SHOWN;
+export function readDisplayLimit(limit: unknown): number {
+	return wholeNumber(limit, 1) ?? DEFAULT_DISPLAY_LIMIT;
 }
 
 /**
@@ -272,10 +297,10 @@ function summed(values: Row, fields: readonly SubField[]): Row {
 
 	for (const field of fields) {
 		const value = own(values, field.field);
-		if (field.meta['display'] !== OWN_DISPLAY || !Array.isArray(value)) continue;
+		// A sub-field which is shown by the display of this package holds rows of its own.
+		if (field.meta['display'] !== ID || !Array.isArray(value)) continue;
 
-		const options = field.meta['display_options'];
-		const limit = readShown(isRow(options) ? options['limit'] : null);
+		const limit = readDisplayLimit(rowOf(field.meta['display_options'])['limit']);
 		if (value.length > limit) cut = { ...(cut ?? values), [field.field]: value.slice(0, limit) };
 	}
 
@@ -307,9 +332,14 @@ export function wholeNumber(value: unknown, least: number): number | null {
 	return typeof number === 'number' && Number.isFinite(number) && number >= least ? Math.floor(number) : null;
 }
 
-/** The `limit` option: a whole number of rows, or `null` for no limit. */
+/**
+ * The `limit` option: a whole number of rows, at least one, or `null` for no
+ * limit. Nothing and anything below one are no limit: a field which can never
+ * hold a row is not what anybody means by 0, and the settings offer no number
+ * below one.
+ */
 export function readLimit(limit: unknown): number | null {
-	return wholeNumber(limit, 0);
+	return wholeNumber(limit, 1);
 }
 
 /** Whether one more row fits. Rows above the limit, written elsewhere, are kept and shown. */
@@ -328,38 +358,86 @@ export function oneOf<T extends string>(known: readonly T[], value: unknown): T 
 }
 
 /**
- * How the rows of a field open: any number of them, with Expand All and
- * Collapse All (`multiple`); any number, without the two buttons
- * (`no-buttons`); or one at a time, where opening a row closes the one which
- * was open (`single`).
+ * How the rows of a field open: any number of them (`multiple`), or one at a
+ * time, where opening a row closes the one which was open (`single`).
  */
-export type Expand = 'multiple' | 'no-buttons' | 'single';
-
-export const EXPANDS: readonly Expand[] = ['multiple', 'no-buttons', 'single'];
-
-/** The `expand` option. Anything which is not one of its values is the default, `multiple`. */
-export function readExpand(expand: unknown): Expand {
-	return oneOf(EXPANDS, expand) ?? 'multiple';
-}
+export const EXPANDS = ['multiple', 'single'] as const;
+export type Expand = (typeof EXPANDS)[number];
 
 /**
  * Which rows are open when a list arrives: none (`closed`), the first one
- * (`first`) or all of them (`all`).
+ * (`first`) or all of them (`opened`). The values are those of the same
+ * option of the stock Accordion
+ * (app/src/interfaces/group-accordion/index.ts:34-76 in Directus 11.17.4).
  */
-export type Start = 'closed' | 'first' | 'all';
+export const STARTS = ['closed', 'first', 'opened'] as const;
+export type Start = (typeof STARTS)[number];
 
-export const STARTS: readonly Start[] = ['closed', 'first', 'all'];
+export const DEFAULT_EXPAND: Expand = 'multiple';
+export const DEFAULT_START: Start = 'closed';
+
+/** The `expand` option. Anything which is not one of its values is the default. */
+export function readExpand(expand: unknown): Expand {
+	return oneOf(EXPANDS, expand) ?? DEFAULT_EXPAND;
+}
 
 /**
- * The `start` option. Anything which is not one of its values is the default,
- * `closed`. Where one row is open at a time, `all` cannot be and is `first`.
+ * The `start` option. Anything which is not one of its values is the default.
+ * Where one row is open at a time, `opened` cannot be and is `first`.
  */
 export function readStart(start: unknown, expand: Expand): Start {
-	const known = oneOf(STARTS, start) ?? 'closed';
-	return known === 'all' && expand === 'single' ? 'first' : known;
+	const known = oneOf(STARTS, start) ?? DEFAULT_START;
+	return known === 'opened' && expand === 'single' ? 'first' : known;
 }
 
 /** An option which is text: trimmed, and `null` when there is none. */
 export function readText(value: unknown): string | null {
 	return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/** The options after `readOptions`: every one has a usable value. */
+export interface Options {
+	/** The sub-fields of a row, in the order of their definitions. */
+	fields: SubField[];
+	/** The template of the summary of a row. Empty only where there are no sub-fields. */
+	template: string;
+	/** The text of the add button, or `null` for the app's own. */
+	addLabel: string | null;
+	/** The key of the sub-field the rows are ordered by, or `null` for the order they are given. */
+	sort: string | null;
+	/** The number of rows at which no more can be added, or `null` for any number. */
+	limit: number | null;
+	/** The text of a list without rows, or `null` for the app's own. */
+	placeholder: string | null;
+	/** Whether removing a row asks first. */
+	confirmRemove: boolean;
+	expand: Expand;
+	/** Whether Expand All and Collapse All are drawn. Never where one row is open at a time. */
+	toggleAll: boolean;
+	/** As it counts: where one row is open at a time, `opened` is `first`. */
+	start: Start;
+}
+
+/**
+ * The options of the interface, each with a usable value whatever was stored.
+ * `confirmRemove` and `toggleAll` are on unless they are `false`, which is
+ * what the switch of the settings stores.
+ */
+export function readOptions(raw: unknown): Options {
+	const options = rowOf(raw);
+	const fields = readFields(options['fields']);
+	const expand = readExpand(options['expand']);
+
+	return {
+		fields,
+		template: templateOf(options['template'], fields),
+		addLabel: readText(options['addLabel']),
+		sort: readSort(options['sort']),
+		limit: readLimit(options['limit']),
+		placeholder: readText(options['placeholder']),
+		confirmRemove: options['confirmRemove'] !== false,
+		expand,
+		toggleAll: expand === 'multiple' && options['toggleAll'] !== false,
+		start: readStart(options['start'], expand),
+	};
 }

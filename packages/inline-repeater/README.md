@@ -17,12 +17,12 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 - **Required sub-fields which are enforced.** While the field is shown in the form, a row which lacks a required value keeps the item from being saved, the notice says which row and which sub-field ("Links → Row 3 → Service"), and a closed row shows a mark in its header. Where the check does not reach is listed under Limitations.
 - **Duplicate, limit, confirmation.** A row can be copied from its menu, the number of rows can be limited, with a count beside the add button, and removing a row asks first unless it is told not to.
 - **Read-only done properly.** In a read-only field and in the comparison of revisions the rows still open, so their content can be read, and nothing can be changed.
-- **Keyboard and screen readers.** Every control of a row is a real button whose name includes the row, the open state is announced, the app's focus ring shows everywhere, and a move by keyboard says the new position. The handle is for the pointer only: the keyboard and the menu move a row without it.
-- **The same data and options as the stock Repeater.** A JSON array of objects, or `null`; `fields`, `template`, `addLabel`, `sort`, `limit` and `placeholder` with the stock meaning.
+- **Keyboard, and names for screen readers.** Every control of a row is a real button whose name includes the row, the open state is announced, the app's focus ring shows everywhere, and a move by keyboard says the new position. The handle is for the pointer only: the keyboard and the menu move a row without it.
+- **The same data and options as the stock Repeater.** A JSON array of objects, or `null`; `fields`, `template`, `addLabel`, `sort`, `limit` and `placeholder` with the stock meaning. A field goes there and back without a change to any item: see "Coming from the stock Repeater, and going back".
 - **Looks like Directus** in light, dark and custom themes, follows right-to-left languages, keeps its states apart under a contrast theme of the system, and does not animate for people who ask for less motion.
 - **A display for layouts.** In tables and other layouts a field shows the summaries of its first rows on one line and how many more there are, or the number of rows alone, from the same template as the form and with the displays of the sub-fields.
 - **Translatable.** Every text is the app's own where the app has one, and can be translated or reworded in Settings, Translations.
-- **Self-contained.** One app bundle of about 57 KB, with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
+- **Self-contained.** One app bundle of about 58 KB (19 KB gzipped), with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
 
 ![The same form in the dark theme](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/form-dark.png)
 
@@ -41,117 +41,25 @@ Choose one:
 3. Settings, Data Model, open a collection and create a field. Choose **Inline Repeater**, in the "Selection" group. The field is stored as JSON. To use it for a field which already has the stock Repeater, open the field and set **Interface** to **Inline Repeater**: its sub-fields, template, sort, add label, limit and the text for an empty list carry over. Choosing the interface for a new field also suggests the display of the same name (see "The display").
 4. Define the sub-fields under **Edit Fields**, and set the options below.
 
+### Options
+
 | Option | Key | Default | Description |
 |---|---|---|---|
 | Template | `template` | the first sub-field | The summary of a row. A sub-field key in double braces stands for its value, as in `{{service}} · {{url}}`, and a path with dots for a value inside an object, as in `{{address.city}}`. The text between is kept as written. A value is drawn with the display of its sub-field when it has one. |
 | "Create New" Label | `addLabel` | "Create New", in the user's language | The text of the button which adds a row. |
 | Sort | `sort` | none | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. Should the sub-field be renamed or removed later, the rows are neither sorted nor movable, and the settings say so until another one, or none, is chosen. |
 | Confirm Removal | `confirmRemove` | on | Ask before a row is removed. Off, a click on the remove button removes the row at once. |
-| Opening Rows | `expand` | `multiple` | How rows open. "Multiple" (`multiple`): any number of rows, with Expand All and Collapse All under a list of two or more. "Multiple no Buttons" (`no-buttons`): the same without the two buttons. "Single" (`single`): opening a row closes the one which was open, and the page is scrolled so that the row you opened stays where it is. It has no Expand All and Collapse All either. |
-| Starting Rows | `start` | `closed` | Which rows are open when an item is opened. "Closed" (`closed`): none. "First Open" (`first`): the first row. "All Open" (`all`): every row; not offered with "Single", where it counts as the first row. What is opened or closed afterwards stays so through a save. |
-| Limit | `limit` | none | The number of rows at which no more can be added. Rows above it, written elsewhere, are shown and can be removed. With a limit, the field says how many rows it has of how many ("2 of 3"), in red once it is full, and Duplicate in the menu of a row is switched off at the limit. |
+| Opening Rows | `expand` | `multiple` | How many rows can be open. "Multiple" (`multiple`): any number. "Single" (`single`): opening a row closes the one which was open, and the page is scrolled so that the row you opened stays where it is. |
+| Expand All and Collapse All | `toggleAll` | on | Show the two buttons, which stand under a list of two or more rows. Off, the rows are opened and closed one by one. Not offered with "Single", which never has the two buttons. |
+| Starting Rows | `start` | `closed` | Which rows are open when an item is opened. "All Closed" (`closed`): none. "First Opened" (`first`): the first row. "All Opened" (`opened`): every row; not offered with "Single", where it counts as the first row. The values are those of the stock Accordion. What is opened or closed afterwards stays so through a save. |
+| Limit | `limit` | none | The number of rows at which no more can be added, 1 or more. Rows above it, written elsewhere, are shown and can be removed. With a limit, the field says how many rows it has of how many ("2 of 3"), in red once it is full, and Duplicate in the menu of a row is switched off at the limit. |
 | Edit Fields | `fields` | none | The sub-fields: the keys of a row and the form of a row. |
 
 One more option is read but not offered in the settings, as with the stock Repeater: `placeholder`, the text shown while the list is empty ("No items" by default). Set it in the raw value of the field's options.
 
-![The settings of a field: the template, the label of the add button, the sort, the confirmation, how rows open and start, the limit, and the list of its two sub-fields](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/settings-light.png)
+![The settings of a field: the template, the label of the add button, the sort, the confirmation, how rows open, the switch for Expand All and Collapse All, how rows start, the limit, and the list of its two sub-fields](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/settings-light.png)
 
 ![Two fields with a limit: one with three rows of three, whose count is red and which has no add button, and one with two rows of five](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/limit-light.png)
-
-### Translations
-
-The texts of the field and of the settings are English. The ones Directus has a text of its own for, such as "Create New", "Expand All", "Duplicate", "Cancel" and most labels of the settings, follow the language of the user without anybody translating them.
-
-To translate the others, or to word any of them differently, add translation strings in **Settings > Translations**: the key from the table below, the language, and the text. A translation of the project comes before the app's own text, and that before the English one. A user reads a translation once it exists for the language of that user; other languages keep what they had.
-
-- `{row}`, `{number}`, `{count}`, `{limit}`, `{fields}`, `{keys}` and `{key}` are places for a value: the summary of a row or its name ("Row 3"), a number, the labels of sub-fields, or keys. Keep them in the translation, wherever they belong in its sentence.
-- `inline-repeater.items` holds three forms divided by bars: for no rows, for one, and for more. A translation with two forms is read as one and more, and one without a bar serves all.
-- The names of the field types in the form of a sub-field are the app's own.
-- The names and the descriptions of the interface and of the display in the lists of Data Model are not translated.
-
-| Key | Text in English | The app's own text |
-|---|---|---|
-| `inline-repeater.add` | Create New | `create_new` |
-| `inline-repeater.empty` | No items | `no_items` |
-| `inline-repeater.expand_all` | Expand All | `expand_all` |
-| `inline-repeater.collapse_all` | Collapse All | `collapse_all` |
-| `inline-repeater.count` | {count} of {limit} |  |
-| `inline-repeater.no_fields` | This form has no visible fields. | `no_visible_fields_copy` |
-| `inline-repeater.incompatible` | The current data is not compatible with the repeater interface and will be overridden when adding items to the repeater | `interfaces.list.incompatible_data` |
-| `inline-repeater.row` | Row {number} |  |
-| `inline-repeater.actions` | Actions for {row} |  |
-| `inline-repeater.duplicate` | Duplicate | `duplicate` |
-| `inline-repeater.move_up` | Move up |  |
-| `inline-repeater.move_down` | Move down |  |
-| `inline-repeater.remove` | Remove Item | `remove_item` |
-| `inline-repeater.remove_row` | Remove {row} |  |
-| `inline-repeater.moved` | {row} of {count} |  |
-| `inline-repeater.missing` | Required value missing: {fields} |  |
-| `inline-repeater.value_required` | Value is required | `validationError.required` |
-| `inline-repeater.cancel` | Cancel | `cancel` |
-| `inline-repeater.remove_question` | Remove "{row}"? |  |
-| `inline-repeater.replace_question` | Replace the current value? |  |
-| `inline-repeater.replace_copy` | The field holds data which is not a list of rows. Adding a row replaces it. |  |
-| `inline-repeater.replace` | Replace |  |
-| `inline-repeater.template` | Template | `template` |
-| `inline-repeater.template_note` | The summary of a row. A sub-field key in double braces stands for its value. |  |
-| `inline-repeater.add_label` | "Create New" Label | `interfaces.list.add_label` |
-| `inline-repeater.add_label_note` | The text of the button which adds a row. |  |
-| `inline-repeater.sort` | Sort | `interfaces.list.sort` |
-| `inline-repeater.sort_manual` | Manual | `interfaces.list.sort_placeholder` |
-| `inline-repeater.sort_note` | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. |  |
-| `inline-repeater.sort_missing` | The rows are sorted by {key}, which is not one of the sub-fields. Choose a sub-field, or Manual to move rows by hand. |  |
-| `inline-repeater.confirm_remove` | Confirm Removal |  |
-| `inline-repeater.confirm_remove_label` | Ask before a row is removed |  |
-| `inline-repeater.confirm_remove_note` | Without it, a click on the remove button removes the row at once. |  |
-| `inline-repeater.expand` | Opening Rows |  |
-| `inline-repeater.expand_multiple` | Multiple |  |
-| `inline-repeater.expand_no_buttons` | Multiple no Buttons |  |
-| `inline-repeater.expand_single` | Single |  |
-| `inline-repeater.expand_note` | The buttons are Expand All and Collapse All. Single closes the open row when another is opened. |  |
-| `inline-repeater.start` | Starting Rows |  |
-| `inline-repeater.start_closed` | Closed |  |
-| `inline-repeater.start_first` | First Open |  |
-| `inline-repeater.start_all` | All Open |  |
-| `inline-repeater.start_note` | Which rows are open when an item is opened. What is opened or closed afterwards stays so through a save. |  |
-| `inline-repeater.limit` | Limit | `limit` |
-| `inline-repeater.limit_none` | No limit |  |
-| `inline-repeater.limit_note` | The number of rows at which no more can be added. |  |
-| `inline-repeater.fields` | Edit Fields | `interfaces.list.edit_fields` |
-| `inline-repeater.fields_note` | The sub-fields of a row. Interfaces which need a relation are not offered. |  |
-| `inline-repeater.dropped_no_key` | Sub-fields without a key are left out of the rows: {count}. |  |
-| `inline-repeater.dropped_repeated` | A key can be used once. Only the first sub-field is kept for: {keys}. |  |
-| `inline-repeater.items` | No Items \| One Item \| {count} Items | `item_count` |
-| `inline-repeater.show` | Show |  |
-| `inline-repeater.show_rows` | Row Summaries |  |
-| `inline-repeater.show_count` | Number of Rows |  |
-| `inline-repeater.show_note` | What a layout shows of the rows: the summary of each, or how many there are. |  |
-| `inline-repeater.more` | +{count} more |  |
-| `inline-repeater.rows_shown` | Rows Shown |  |
-| `inline-repeater.rows_shown_note` | What does not fit is summed up as "+2 more". |  |
-| `inline-repeater.display_template` | Display Template | `display_template` |
-| `inline-repeater.display_template_note` | The summary of a row in layouts. Empty: the template of the interface. |  |
-| `inline-repeater.key` | Key | `key` |
-| `inline-repeater.key_placeholder` | Enter field name... | `field_name_placeholder` |
-| `inline-repeater.key_note` | What a row stores the value under. |  |
-| `inline-repeater.type` | Type | `type` |
-| `inline-repeater.width` | Field Width | `field_width` |
-| `inline-repeater.width_half` | Half Width | `half_width` |
-| `inline-repeater.width_full` | Full Width | `full_width` |
-| `inline-repeater.default_value` | Default Value | `default_value` |
-| `inline-repeater.default_value_note` | What a new row starts with. A number as it is, true or false, and JSON for a list or an object. |  |
-| `inline-repeater.required` | Required | `required` |
-| `inline-repeater.required_label` | Requires value | `requires_value` |
-| `inline-repeater.readonly` | Readonly | `readonly` |
-| `inline-repeater.readonly_label` | Show the value without editing it |  |
-| `inline-repeater.hidden` | Hidden | `hidden` |
-| `inline-repeater.hidden_label` | Keep it out of the form of a row |  |
-| `inline-repeater.note` | Note | `note` |
-| `inline-repeater.note_placeholder` | Enter field note... | `interfaces.list.field_note_placeholder` |
-| `inline-repeater.interface` | Interface | `interface_label` |
-| `inline-repeater.interface_options` | Interface Options | `interface_options` |
-| `inline-repeater.display` | Display | `display_label` |
-| `inline-repeater.display_options` | Display Options | `display_options` |
 
 ### Sub-fields
 
@@ -164,7 +72,7 @@ A sub-field is edited as in the settings of the stock Repeater, in a drawer: its
 - Conditions can only be written by hand, in the raw value of the options: `meta.conditions` of a sub-field, which are checked against the values of the row. The settings form keeps them when it is used afterwards.
 - Every sub-field needs a key of its own. One without a key, or with a key which an earlier sub-field has, is left out of the rows, and the settings say so above the list.
 
-![The drawer of a sub-field: its key and type, width and default value, the three switches, a note, and the interface and the display with their options](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/subfield-light.png)
+![The drawer of a sub-field: its key and type, width and default value, the three switches, a note, the interface with its options, and the group of the display, which is closed](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/subfield-light.png)
 
 ### The options as stored
 
@@ -180,8 +88,9 @@ To set a field up through the API or in a schema file, write this into the `meta
     "sort": "service",
     "limit": 5,
     "confirmRemove": false,
-    "expand": "single",
-    "start": "first",
+    "expand": "multiple",
+    "toggleAll": false,
+    "start": "opened",
     "fields": [
       {
         "field": "service",
@@ -210,15 +119,16 @@ To set a field up through the API or in a schema file, write this into the `meta
       }
     ]
   },
-  "display_options": { "show": "rows", "format": "{{service}}", "limit": 2 }
+  "display_options": { "format": "{{service}}", "limit": 2 }
 }
 ```
 
 - Every option can be left out, and the settings store none which was not set. One with a value it does not know counts as its default.
-- `expand` is `multiple`, `no-buttons` or `single`, and `start` is `closed`, `first` or `all`.
+- `expand` is `multiple` or `single`, and `start` is `closed`, `first` or `opened`. `confirmRemove` and `toggleAll` are on unless they are `false`.
+- `limit` is a whole number from 1. Without one, or with a number below 1, there is no limit.
 - A sub-field repeats its key and its type in `meta`, as the stock Repeater writes them. Its `meta` also takes `readonly`, `hidden`, `note`, `conditions`, and `display` with `display_options`; `schema` is only there for a default value.
 - `placeholder`, the text of an empty list, has no input in the settings and is only set here: `"placeholder": "No links yet"`.
-- `display_options` belongs to the display (see "The display"), which needs none of them.
+- `display_options` belongs to the display (see "The display"), which needs none of them: `show` is `rows` or `count`, `format` a template and `limit` a whole number from 1.
 
 ### Recipes
 
@@ -248,7 +158,7 @@ To show the rows in the table, the cards and the other layouts, open the field i
 - **In a template** (the display template of a collection, of a related item, or the title of a card) Directus hands a display the rows of a list one at a time. Each row is then shown by its summary, one after the other; "Number of Rows" and "+2 more" do not apply there, since no row knows of the others, and neither does **Rows Shown**.
 - **In the header of a row** of this interface, a repeater inside the row which has this display stops after as many of its rows as **Rows Shown** says, without saying how many it left out.
 
-![The table layout with a column of summaries which ends in "+2 more", a column of labels and ticks drawn by the displays of the sub-fields, one summary alone, and the number of rows](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/display-light.png)
+![The table layout with a column of summaries which ends in "+2 more", a column of labels and ticks drawn by the displays of the sub-fields, and the number of rows](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/display-light.png)
 
 ## Working with rows
 
@@ -284,11 +194,109 @@ The field holds a JSON array with one object per row, keyed by the sub-field key
 
 - A new row holds the default values of its sub-fields and nothing else; without defaults it is `{}` until something is entered. A row which is edited is given the defaults it lacks.
 - Keys of a row which the settings do not define are kept through every edit, move and sort.
-- With **Sort**, the stored array is sorted on every change: numbers by their amount, text in the order of the user's language with "10" after "9", rows without a value last, and rows with equal values in the order they had. Where the sub-field has a number type (Integer, Big Integer, Float or Decimal) its values are compared as numbers also when they are stored as text, as Big Integer and Decimal are, so "-10" comes before "-2" and "0.25" before "0.5". A value which arrives unsorted is shown as it is and stored sorted with the first change.
+- With **Sort**, the stored array is sorted on every change: numbers by their amount, text in the order of the user's language with "10" after "9", rows without a value last, and rows with equal values in the order they had. Where the sub-field has a number type (Integer, Big Integer, Float or Decimal) its values are compared as numbers also when they are stored as text, as Big Integer and Decimal are, so "-10" comes before "-2" and "0.25" before "0.5", and text there which is no number comes after all the numbers. A value which arrives unsorted is shown as it is and stored sorted with the first change.
 - A value which is not a list (text, a number, an object) is shown with a warning and left alone. The add button asks before it replaces it.
 - Elements of the list which are not objects are shown as rows without a summary. They cannot be opened, can be moved and removed, and are otherwise stored as they are.
 
 This is the format of the stock Repeater, so nothing changes for the API or for anything which reads the field.
+
+## Translations
+
+The texts of the field, of its settings and of the display are English. The ones Directus has a text of its own for, such as "Create New", "Expand All", "Duplicate", "Cancel" and most labels of the settings, follow the language of the user without anybody translating them.
+
+To translate the others, or to word any of them differently, add translation strings in **Settings > Translations**: the key from the table below, the language, and the text. A translation of the project comes before the app's own text, and that before the English one. A user reads a translation once it exists for the language of that user; other languages keep what they had.
+
+- `{row}`, `{number}`, `{count}`, `{limit}`, `{fields}`, `{keys}` and `{key}` are places for a value: the summary of a row or its name ("Row 3"), a number, the labels of sub-fields, or keys. Keep them in the translation, wherever they belong in its sentence.
+- `inline-repeater.display_items` holds three forms divided by bars: for no rows, for one, and for more. A translation with two forms is read as one and more, and one without a bar serves all.
+- A key says where its text stands: one which starts with `display_` belongs to the display, one which starts with `subfield_` to the form of a sub-field in the settings, and the others to the field and its settings.
+- The names of the field types in the form of a sub-field are the app's own.
+- The names and the descriptions of the interface and of the display in the lists of Data Model are not translated.
+
+| Key | Text in English | The app's own text |
+|---|---|---|
+| `inline-repeater.add` | Create New | `create_new` |
+| `inline-repeater.empty` | No items | `no_items` |
+| `inline-repeater.expand_all` | Expand All | `expand_all` |
+| `inline-repeater.collapse_all` | Collapse All | `collapse_all` |
+| `inline-repeater.limit_count` | {count} of {limit} |  |
+| `inline-repeater.no_fields` | This form has no visible fields. | `no_visible_fields_copy` |
+| `inline-repeater.incompatible` | The current data is not compatible with the repeater interface and will be overridden when adding items to the repeater | `interfaces.list.incompatible_data` |
+| `inline-repeater.row` | Row {number} |  |
+| `inline-repeater.actions` | Actions for {row} |  |
+| `inline-repeater.duplicate` | Duplicate | `duplicate` |
+| `inline-repeater.move_up` | Move up |  |
+| `inline-repeater.move_down` | Move down |  |
+| `inline-repeater.remove` | Remove Item | `remove_item` |
+| `inline-repeater.remove_row` | Remove {row} |  |
+| `inline-repeater.moved` | {row} of {count} |  |
+| `inline-repeater.missing` | Required value missing: {fields} |  |
+| `inline-repeater.value_required` | Value is required | `validationError.required` |
+| `inline-repeater.cancel` | Cancel | `cancel` |
+| `inline-repeater.remove_question` | Remove "{row}"? |  |
+| `inline-repeater.replace_question` | Replace the current value? |  |
+| `inline-repeater.replace_copy` | The field holds data which is not a list of rows. Adding a row replaces it. |  |
+| `inline-repeater.replace` | Replace |  |
+| `inline-repeater.template` | Template | `template` |
+| `inline-repeater.template_note` | The summary of a row. A sub-field key in double braces stands for its value. |  |
+| `inline-repeater.add_label` | "Create New" Label | `interfaces.list.add_label` |
+| `inline-repeater.add_label_note` | The text of the button which adds a row. |  |
+| `inline-repeater.sort` | Sort | `interfaces.list.sort` |
+| `inline-repeater.sort_manual` | Manual | `interfaces.list.sort_placeholder` |
+| `inline-repeater.sort_note` | Keeps the rows in ascending order of one sub-field. Rows cannot be moved by hand then. |  |
+| `inline-repeater.sort_missing` | The rows are sorted by {key}, which is not one of the sub-fields. Choose a sub-field, or Manual to move rows by hand. |  |
+| `inline-repeater.confirm_remove` | Confirm Removal |  |
+| `inline-repeater.confirm_remove_label` | Ask before a row is removed |  |
+| `inline-repeater.confirm_remove_note` | Without it, a click on the remove button removes the row at once. |  |
+| `inline-repeater.expand` | Opening Rows |  |
+| `inline-repeater.expand_multiple` | Multiple |  |
+| `inline-repeater.expand_single` | Single |  |
+| `inline-repeater.expand_note` | How many rows can be open. Single closes the open row when another is opened. |  |
+| `inline-repeater.toggle_all` | Expand All and Collapse All |  |
+| `inline-repeater.toggle_all_label` | Show the two buttons |  |
+| `inline-repeater.toggle_all_note` | They stand under a list of two or more rows. |  |
+| `inline-repeater.start` | Starting Rows |  |
+| `inline-repeater.start_closed` | All Closed | `interfaces.group-accordion.all_closed` |
+| `inline-repeater.start_first` | First Opened | `interfaces.group-accordion.first_opened` |
+| `inline-repeater.start_opened` | All Opened | `interfaces.group-accordion.all_opened` |
+| `inline-repeater.start_note` | Which rows are open when an item is opened. What is opened or closed afterwards stays so through a save. |  |
+| `inline-repeater.limit` | Limit | `limit` |
+| `inline-repeater.limit_none` | No limit |  |
+| `inline-repeater.limit_note` | The number of rows at which no more can be added. |  |
+| `inline-repeater.fields` | Edit Fields | `interfaces.list.edit_fields` |
+| `inline-repeater.fields_note` | The sub-fields of a row. Interfaces which need a relation are not offered. |  |
+| `inline-repeater.dropped_no_key` | Sub-fields without a key are left out of the rows: {count}. |  |
+| `inline-repeater.dropped_repeated` | A key can be used once. Only the first sub-field is kept for: {keys}. |  |
+| `inline-repeater.display_items` | No Items \| One Item \| {count} Items | `item_count` |
+| `inline-repeater.display_more` | +{count} more |  |
+| `inline-repeater.display_show` | Show |  |
+| `inline-repeater.display_show_rows` | Row Summaries |  |
+| `inline-repeater.display_show_count` | Number of Rows |  |
+| `inline-repeater.display_show_note` | What a layout shows of the rows: the summary of each, or how many there are. |  |
+| `inline-repeater.display_format` | Display Template | `display_template` |
+| `inline-repeater.display_format_note` | The summary of a row in layouts. Empty: the template of the interface. |  |
+| `inline-repeater.display_limit` | Rows Shown |  |
+| `inline-repeater.display_limit_note` | What does not fit is summed up as "+2 more". |  |
+| `inline-repeater.subfield_key` | Key | `key` |
+| `inline-repeater.subfield_key_placeholder` | Enter field name... | `field_name_placeholder` |
+| `inline-repeater.subfield_key_note` | What a row stores the value under. |  |
+| `inline-repeater.subfield_type` | Type | `type` |
+| `inline-repeater.subfield_width` | Field Width | `field_width` |
+| `inline-repeater.subfield_width_half` | Half Width | `half_width` |
+| `inline-repeater.subfield_width_full` | Full Width | `full_width` |
+| `inline-repeater.subfield_default` | Default Value | `default_value` |
+| `inline-repeater.subfield_default_note` | What a new row starts with. A number as it is, true or false, and JSON for a list or an object. |  |
+| `inline-repeater.subfield_required` | Required | `required` |
+| `inline-repeater.subfield_required_label` | Requires value | `requires_value` |
+| `inline-repeater.subfield_readonly` | Readonly | `readonly` |
+| `inline-repeater.subfield_readonly_label` | Show the value without editing it |  |
+| `inline-repeater.subfield_hidden` | Hidden | `hidden` |
+| `inline-repeater.subfield_hidden_label` | Keep it out of the form of a row |  |
+| `inline-repeater.subfield_note` | Note | `note` |
+| `inline-repeater.subfield_note_placeholder` | Enter field note... | `interfaces.list.field_note_placeholder` |
+| `inline-repeater.subfield_interface` | Interface | `interface_label` |
+| `inline-repeater.subfield_interface_options` | Interface Options | `interface_options` |
+| `inline-repeater.subfield_display` | Display | `display_label` |
+| `inline-repeater.subfield_display_options` | Display Options | `display_options` |
 
 ## Compatibility
 
@@ -297,6 +305,16 @@ Built and tested against Directus 11.17.4. The `host` range `^11.15.0` is the on
 Tested in Chromium only, the browser Playwright ships, with a mouse and with emulated touch, not yet in Firefox or Safari, on a real touch device or with a screen reader. Forced colours were tried as Chromium emulates them, not with a contrast theme of Windows.
 
 Refusing to save an item whose rows lack a required value relies on a part of the Data Studio which is not a documented extension API. Should a later release of Directus change it, the rows are still marked, and only the save is not refused.
+
+### Coming from the stock Repeater, and going back
+
+The options `fields`, `template`, `addLabel`, `sort`, `limit` and `placeholder` are those of the stock Repeater, with the sub-fields stored in its shape, and the field holds the same value. To move a field over, open it in Settings, Data Model and change **Interface** from Repeater to Inline Repeater: Directus keeps the options, the rows appear as they are, and no item has to be touched. Changing it back works the same way, at any time.
+
+- Back under the stock Repeater, `confirmRemove`, `expand`, `toggleAll` and `start` stay in the options of the field and are not used. They count again when the field returns.
+- The Repeater's `headerPlaceholder`, the title of its drawer for a row without a summary, is kept likewise and not used here, where a row has no drawer.
+- A default value, read-only and hidden of a sub-field are stored where the stock form of a row reads them, so the drawer of the stock Repeater follows them as well. Its settings have no inputs for them, though, and write every sub-field anew from what they show: once the sub-fields are edited there, read-only and hidden are kept and the default values are gone.
+- The stock Repeater does not check required sub-fields when the item is saved, only in its drawer, and it does not sort numbers which are stored as text by their amount.
+- The display works with a field of either interface.
 
 ## Limitations
 

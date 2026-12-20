@@ -1,5 +1,5 @@
-// The texts of the interface, in English, each under the name a project
-// translates it by. No Vue, no DOM library and no Directus, so the unit tests
+// The texts of the interface and of the display, in English, each under the
+// name a project translates it by. No Vue, no DOM library and no Directus, so the unit tests
 // run this in Node.
 //
 // A text is looked up in three places, and the first which has it is taken:
@@ -16,6 +16,14 @@
 // The names and the places for values (`{name}`) are stored in the
 // translations of every project which translates the interface: never rename
 // them.
+//
+// A name says where the text stands and what it is for. The texts of the
+// field in the form have a plain name, and so have those of the settings,
+// where an option is named after its key (`addLabel` is `add_label`), its
+// note ends in `_note`, the text beside its switch in `_label`, and a choice
+// is its option and its value (`expand_single`). The texts of the display
+// start with `display_`, and those of the form of one sub-field with
+// `subfield_`.
 
 /** What every key of a project's translations starts with. */
 export const PREFIX = 'inline-repeater.';
@@ -34,7 +42,7 @@ export const TEXTS = {
 	empty: { text: 'No items', app: 'no_items' },
 	expand_all: { text: 'Expand All', app: 'expand_all' },
 	collapse_all: { text: 'Collapse All', app: 'collapse_all' },
-	count: { text: '{count} of {limit}' },
+	limit_count: { text: '{count} of {limit}' },
 	no_fields: { text: 'This form has no visible fields.', app: 'no_visible_fields_copy' },
 	incompatible: {
 		text: 'The current data is not compatible with the repeater interface and will be overridden when adding items to the repeater',
@@ -76,13 +84,15 @@ export const TEXTS = {
 	confirm_remove_note: { text: 'Without it, a click on the remove button removes the row at once.' },
 	expand: { text: 'Opening Rows' },
 	expand_multiple: { text: 'Multiple' },
-	expand_no_buttons: { text: 'Multiple no Buttons' },
 	expand_single: { text: 'Single' },
-	expand_note: { text: 'The buttons are Expand All and Collapse All. Single closes the open row when another is opened.' },
+	expand_note: { text: 'How many rows can be open. Single closes the open row when another is opened.' },
+	toggle_all: { text: 'Expand All and Collapse All' },
+	toggle_all_label: { text: 'Show the two buttons' },
+	toggle_all_note: { text: 'They stand under a list of two or more rows.' },
 	start: { text: 'Starting Rows' },
-	start_closed: { text: 'Closed' },
-	start_first: { text: 'First Open' },
-	start_all: { text: 'All Open' },
+	start_closed: { text: 'All Closed', app: 'interfaces.group-accordion.all_closed' },
+	start_first: { text: 'First Opened', app: 'interfaces.group-accordion.first_opened' },
+	start_opened: { text: 'All Opened', app: 'interfaces.group-accordion.all_opened' },
 	start_note: { text: 'Which rows are open when an item is opened. What is opened or closed afterwards stays so through a save.' },
 	limit: { text: 'Limit', app: 'limit' },
 	limit_none: { text: 'No limit' },
@@ -92,41 +102,41 @@ export const TEXTS = {
 	dropped_no_key: { text: 'Sub-fields without a key are left out of the rows: {count}.' },
 	dropped_repeated: { text: 'A key can be used once. Only the first sub-field is kept for: {keys}.' },
 
-	// The display, in layouts: how many rows there are, in the plural forms of the language, how many are not
-	// shown, and its three options.
-	items: { text: 'No Items | One Item | {count} Items', app: 'item_count' },
-	show: { text: 'Show' },
-	show_rows: { text: 'Row Summaries' },
-	show_count: { text: 'Number of Rows' },
-	show_note: { text: 'What a layout shows of the rows: the summary of each, or how many there are.' },
-	more: { text: '+{count} more' },
-	rows_shown: { text: 'Rows Shown' },
-	rows_shown_note: { text: 'What does not fit is summed up as "+2 more".' },
-	display_template: { text: 'Display Template', app: 'display_template' },
-	display_template_note: { text: 'The summary of a row in layouts. Empty: the template of the interface.' },
+	// The display: how many rows there are, in the plural forms of the language, how many are not shown, and its
+	// three options, each under its key (`show`, `format`, `limit`).
+	display_items: { text: 'No Items | One Item | {count} Items', app: 'item_count' },
+	display_more: { text: '+{count} more' },
+	display_show: { text: 'Show' },
+	display_show_rows: { text: 'Row Summaries' },
+	display_show_count: { text: 'Number of Rows' },
+	display_show_note: { text: 'What a layout shows of the rows: the summary of each, or how many there are.' },
+	display_format: { text: 'Display Template', app: 'display_template' },
+	display_format_note: { text: 'The summary of a row in layouts. Empty: the template of the interface.' },
+	display_limit: { text: 'Rows Shown' },
+	display_limit_note: { text: 'What does not fit is summed up as "+2 more".' },
 
-	// The form of one sub-field, in the drawer of the settings. The text beside a checkbox is named after its input, with `_label`.
-	key: { text: 'Key', app: 'key' },
-	key_placeholder: { text: 'Enter field name...', app: 'field_name_placeholder' },
-	key_note: { text: 'What a row stores the value under.' },
-	type: { text: 'Type', app: 'type' },
-	width: { text: 'Field Width', app: 'field_width' },
-	width_half: { text: 'Half Width', app: 'half_width' },
-	width_full: { text: 'Full Width', app: 'full_width' },
-	default_value: { text: 'Default Value', app: 'default_value' },
-	default_value_note: { text: 'What a new row starts with. A number as it is, true or false, and JSON for a list or an object.' },
-	required: { text: 'Required', app: 'required' },
-	required_label: { text: 'Requires value', app: 'requires_value' },
-	readonly: { text: 'Readonly', app: 'readonly' },
-	readonly_label: { text: 'Show the value without editing it' },
-	hidden: { text: 'Hidden', app: 'hidden' },
-	hidden_label: { text: 'Keep it out of the form of a row' },
-	note: { text: 'Note', app: 'note' },
-	note_placeholder: { text: 'Enter field note...', app: 'interfaces.list.field_note_placeholder' },
-	interface: { text: 'Interface', app: 'interface_label' },
-	interface_options: { text: 'Interface Options', app: 'interface_options' },
-	display: { text: 'Display', app: 'display_label' },
-	display_options: { text: 'Display Options', app: 'display_options' },
+	// The form of one sub-field, in the drawer of the settings.
+	subfield_key: { text: 'Key', app: 'key' },
+	subfield_key_placeholder: { text: 'Enter field name...', app: 'field_name_placeholder' },
+	subfield_key_note: { text: 'What a row stores the value under.' },
+	subfield_type: { text: 'Type', app: 'type' },
+	subfield_width: { text: 'Field Width', app: 'field_width' },
+	subfield_width_half: { text: 'Half Width', app: 'half_width' },
+	subfield_width_full: { text: 'Full Width', app: 'full_width' },
+	subfield_default: { text: 'Default Value', app: 'default_value' },
+	subfield_default_note: { text: 'What a new row starts with. A number as it is, true or false, and JSON for a list or an object.' },
+	subfield_required: { text: 'Required', app: 'required' },
+	subfield_required_label: { text: 'Requires value', app: 'requires_value' },
+	subfield_readonly: { text: 'Readonly', app: 'readonly' },
+	subfield_readonly_label: { text: 'Show the value without editing it' },
+	subfield_hidden: { text: 'Hidden', app: 'hidden' },
+	subfield_hidden_label: { text: 'Keep it out of the form of a row' },
+	subfield_note: { text: 'Note', app: 'note' },
+	subfield_note_placeholder: { text: 'Enter field note...', app: 'interfaces.list.field_note_placeholder' },
+	subfield_interface: { text: 'Interface', app: 'interface_label' },
+	subfield_interface_options: { text: 'Interface Options', app: 'interface_options' },
+	subfield_display: { text: 'Display', app: 'display_label' },
+	subfield_display_options: { text: 'Display Options', app: 'display_options' },
 } as const satisfies Record<string, Text>;
 
 export type TextName = keyof typeof TEXTS;

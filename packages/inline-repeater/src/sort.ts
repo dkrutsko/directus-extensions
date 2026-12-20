@@ -31,20 +31,22 @@ function rank(value: unknown): number {
 	return typeof value === 'string' || typeof value === 'boolean' ? COMPARABLE : OTHER;
 }
 
-// A number as the app writes it into text: digits, with a sign and a fraction or without.
-const NUMBER = /^-?\d+(?:\.\d+)?$/;
+// A number as the app writes it into text: digits with a sign or without, and
+// a point with digits on either side of it or on both. The stock input of a
+// decimal stores what is typed, with a comma turned into a point
+// (app/src/components/v-input.vue:144-150, 242-249 in Directus 11.17.4), so
+// ".5" and "5." are stored as they stand.
+const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
 const WHOLE = /^-?\d+$/;
 
 const isAmount = (value: unknown) => (typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && NUMBER.test(value));
 
 /**
- * Which of two numbers comes first, each a number or the text of one, or
- * `null` when either is neither. Two whole numbers as text are compared in
- * full, so those which are too large for a JavaScript number keep their order.
+ * Which of two numbers comes first, each a number or the text of one. Two
+ * whole numbers as text are compared in full, so those which are too large
+ * for a JavaScript number keep their order.
  */
-function byAmount(a: unknown, b: unknown): number | null {
-	if (!isAmount(a) || !isAmount(b)) return null;
-
+function byAmount(a: unknown, b: unknown): number {
 	if (typeof a === 'string' && typeof b === 'string' && WHOLE.test(a) && WHOLE.test(b)) {
 		const [left, right] = [BigInt(a), BigInt(b)];
 		return left < right ? -1 : left > right ? 1 : 0;
@@ -63,7 +65,11 @@ function byAmount(a: unknown, b: unknown): number | null {
  * (app/src/constants.ts:170-173 in Directus 11.17.4), and as text "-10" would
  * come after "-2" and "1.25" after "1.5". It is asked for by the type of the
  * sub-field and not by the look of the values: "1.10" in a sub-field of text
- * may well be a version, which comes after "1.9".
+ * may well be a version, which comes after "1.9". Whatever is no number
+ * there (a lone "-", which the input also stores, or text written elsewhere)
+ * comes after all the numbers, in the order of text: were it compared with a
+ * number as text, three values could each come before the next, and the order
+ * of the rows would depend on the order they were in.
  */
 export function compareValues(a: unknown, b: unknown, order: TextOrder, numbers = false): number {
 	const difference = rank(a) - rank(b);
@@ -72,7 +78,13 @@ export function compareValues(a: unknown, b: unknown, order: TextOrder, numbers 
 	if (typeof a === 'number' && typeof b === 'number') return a < b ? -1 : a > b ? 1 : 0;
 	if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
 
-	return (numbers ? byAmount(a, b) : null) ?? order(String(a), String(b));
+	if (numbers) {
+		const [left, right] = [isAmount(a), isAmount(b)];
+		if (left && right) return byAmount(a, b);
+		if (left !== right) return left ? -1 : 1;
+	}
+
+	return order(String(a), String(b));
 }
 
 /**

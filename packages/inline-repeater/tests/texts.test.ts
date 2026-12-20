@@ -3,9 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { answered, english, fill, plural, PREFIX, TEXT_NAMES, TEXTS, textsFor, usable, type Lookup } from '../src/texts';
 
-/** A stand-in for the app's `$t`: what it has under a key, with the values in their places, else the key itself. */
+/**
+ * A stand-in for the app's `$t`: what it has under a key, with the values in
+ * their places, else the key itself. A place it is given no value for is left
+ * empty, as the app leaves it.
+ */
 function app(messages: Record<string, string>): Lookup {
-	return (key, values = {}) => (key in messages ? messages[key]!.replace(/\{([a-z_]+)\}/g, (place, name: string) => values[name] ?? place) : key);
+	return (key, values = {}) => (key in messages ? messages[key]!.replace(/\{([a-z_]+)\}/g, (_, name: string) => values[name] ?? '') : key);
 }
 
 describe('fill', () => {
@@ -44,7 +48,7 @@ describe('plural', () => {
 	});
 
 	test('is what the display says in English', () => {
-		expect(plural(TEXTS.items.text, 3)).toBe('3 Items');
+		expect(plural(TEXTS.display_items.text, 3)).toBe('3 Items');
 	});
 });
 
@@ -68,7 +72,7 @@ describe('what the app answers for a key', () => {
 describe('english', () => {
 	test('is every text as it is written here, with its values', () => {
 		expect(english('move_up')).toBe('Move up');
-		expect(english('count', { count: '2', limit: '3' })).toBe('2 of 3');
+		expect(english('limit_count', { count: '2', limit: '3' })).toBe('2 of 3');
 		expect(english('remove_question', { row: 'Video' })).toBe('Remove "Video"?');
 	});
 });
@@ -106,11 +110,17 @@ describe('textsFor', () => {
 	});
 
 	test('keeps the places of a translation, wherever the translation has them', () => {
-		const texts = textsFor(app({ [`${PREFIX}count`]: '{limit} höchstens, {count} vorhanden', [`${PREFIX}row`]: 'Zeile {number}' }));
+		const texts = textsFor(app({ [`${PREFIX}limit_count`]: '{limit} höchstens, {count} vorhanden', [`${PREFIX}row`]: 'Zeile {number}' }));
 
-		expect(fill(texts.count, { count: '2', limit: '3' })).toBe('3 höchstens, 2 vorhanden');
+		expect(fill(texts.limit_count, { count: '2', limit: '3' })).toBe('3 höchstens, 2 vorhanden');
 		expect(fill(texts.row, { number: '4' })).toBe('Zeile 4');
 		expect(fill(texts.moved, { row: 'Zeile 4', count: '5' })).toBe('Zeile 4 of 5');
+	});
+
+	// The app empties a place it is given no value for, and the texts are looked up before any value is known.
+	test("keeps the places of a text of the app's own as well", () => {
+		const texts = textsFor(app({ item_count: 'Keine Elemente | Ein Element | {count} Elemente' }));
+		expect(texts.display_items).toBe('Keine Elemente | Ein Element | {count} Elemente');
 	});
 
 	test('takes nothing which is no text: the key itself, an empty text, another type, or a lookup which throws', () => {
@@ -143,13 +153,16 @@ describe('the names of the texts', () => {
 				'confirm_remove',
 				'confirm_remove_label',
 				'confirm_remove_note',
-				'count',
-				'default_value',
-				'default_value_note',
-				'display',
-				'display_options',
-				'display_template',
-				'display_template_note',
+				'display_format',
+				'display_format_note',
+				'display_items',
+				'display_limit',
+				'display_limit_note',
+				'display_more',
+				'display_show',
+				'display_show_count',
+				'display_show_note',
+				'display_show_rows',
 				'dropped_no_key',
 				'dropped_repeated',
 				'duplicate',
@@ -157,66 +170,74 @@ describe('the names of the texts', () => {
 				'expand',
 				'expand_all',
 				'expand_multiple',
-				'expand_no_buttons',
 				'expand_note',
 				'expand_single',
 				'fields',
 				'fields_note',
-				'hidden',
-				'hidden_label',
 				'incompatible',
-				'interface',
-				'interface_options',
-				'items',
-				'key',
-				'key_note',
-				'key_placeholder',
 				'limit',
+				'limit_count',
 				'limit_none',
 				'limit_note',
 				'missing',
-				'more',
 				'move_down',
 				'move_up',
 				'moved',
 				'no_fields',
-				'note',
-				'note_placeholder',
-				'readonly',
-				'readonly_label',
 				'remove',
 				'remove_question',
 				'remove_row',
 				'replace',
 				'replace_copy',
 				'replace_question',
-				'required',
-				'required_label',
 				'row',
-				'rows_shown',
-				'rows_shown_note',
-				'show',
-				'show_count',
-				'show_note',
-				'show_rows',
 				'sort',
 				'sort_manual',
 				'sort_missing',
 				'sort_note',
 				'start',
-				'start_all',
 				'start_closed',
 				'start_first',
 				'start_note',
+				'start_opened',
+				'subfield_default',
+				'subfield_default_note',
+				'subfield_display',
+				'subfield_display_options',
+				'subfield_hidden',
+				'subfield_hidden_label',
+				'subfield_interface',
+				'subfield_interface_options',
+				'subfield_key',
+				'subfield_key_note',
+				'subfield_key_placeholder',
+				'subfield_note',
+				'subfield_note_placeholder',
+				'subfield_readonly',
+				'subfield_readonly_label',
+				'subfield_required',
+				'subfield_required_label',
+				'subfield_type',
+				'subfield_width',
+				'subfield_width_full',
+				'subfield_width_half',
 				'template',
 				'template_note',
-				'type',
+				'toggle_all',
+				'toggle_all_label',
+				'toggle_all_note',
 				'value_required',
-				'width',
-				'width_full',
-				'width_half',
 			].sort(),
 		);
+	});
+
+	// The rule of the header of texts.ts: a text of the display and one of the form of a sub-field say so.
+	test('say where the text stands: the display, the form of a sub-field, or the field and its settings', () => {
+		const of = (prefix: string) => TEXT_NAMES.filter((name) => name.startsWith(prefix));
+
+		expect(of('display_')).toHaveLength(10);
+		expect(of('subfield_')).toHaveLength(21);
+		expect(TEXT_NAMES).toHaveLength(83);
 	});
 
 	test('are lower case with underscores, and so are the places for values', () => {

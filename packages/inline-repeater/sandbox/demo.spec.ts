@@ -29,15 +29,15 @@ test('the demo builds, every field draws its rows, and every column of the table
 	await expect(cell('Coast path', 1).locator('.ird-line')).toHaveText('Harbour · one night, Lighthouse · two nights, Old quarry · one night');
 	await expect(cell('Coast path', 1).locator('.ird-more')).toHaveText('+2 more');
 	await expect(cell('Canal loop', 2).locator('.display-labels')).toHaveText('In Progress');
-	await expect(cell('Coast path', 3).locator('.ird-more')).toHaveText('+4 more');
-	await expect(cell('Coast path', 4)).toHaveText('5 Items');
+	await expect(cell('Coast path', 3)).toHaveText('5 Items');
+	await expect(cell('Coast path', 4).locator('.ird-more')).toHaveText('+4 more');
 	await expect(cell('Coast path', 5).locator('.ird-line')).toHaveText('Harbour, Lighthouse, Old quarry, Ferry, Island');
 	await expect(cell('Canal loop', 6).locator('.ird-line')).toHaveText('Lock · a morning, Mill · one night');
 	await expect(cell('Not planned yet', 1).locator('.null')).toHaveCount(1);
 
 	// Back in the form of the interface, with its groups open. The rows of the demo say what they are there to show:
-	// the one without its email address is marked, the sorted field is shown as it is stored, and the read-only
-	// field has nothing to change it with.
+	// the one without its email address is marked, the sorted fields are shown as they are stored, the read-only
+	// field has nothing to change it with, and the one over its limit says so.
 	await page.goto('/admin/content/demo_inline_repeater');
 	await page.locator('main .v-form .field').first().waitFor();
 	const closed = page.locator('main .group-detail > .toggle-btn:has(.v-divider:not(.active))');
@@ -59,6 +59,13 @@ test('the demo builds, every field draws its rows, and every column of the table
 	await expect(field('shortlist').locator('.ir-count:not(.ir-full)')).toHaveText('2 of 5');
 	await expect(field('agenda').locator('.ir-panel')).toHaveCount(1);
 	await expect(field('packing').locator('.ir-panel')).toHaveCount(2);
+	await expect(field('briefing').locator('.ir-panel')).toHaveCount(1);
+	await expect(field('briefing').locator('.ir-row').first().locator('.ir-panel')).toHaveCount(1);
+	await expect(field('prices').locator('.ir-summary')).toHaveText(['.85 · Stamp', '1.20 · Postcard', '12 · Poster', '100 · Framed print']);
+	await expect(field('prices').locator('.ir-handle')).toHaveCount(0);
+	await expect(field('crew').locator('.ir-row')).toHaveCount(3);
+	await expect(field('crew').locator('.ir-count.ir-full')).toHaveText('3 of 2');
+	await expect(field('crew').locator('.ir-add')).toHaveCount(0);
 	await expect(field('purchases').locator('.ir-summary')).toHaveText('4 × Seed trays');
 	await expect(field('venues').locator('.ir-summary')).toHaveText(['Town hall · Ashford', 'Old station · Welby']);
 	await expect(field('mixed').locator('.ir-row')).toHaveCount(4);

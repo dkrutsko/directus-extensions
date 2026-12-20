@@ -4,7 +4,7 @@ import { panelId, toggleId } from './dom';
 import type { SubField } from './fields';
 import { provideNestedReport } from './nested-validation';
 import type { NestedError, Words } from './required';
-import type { Row } from './rows';
+import { NEW_ITEM, type Row } from './rows';
 import type { TextOf } from './texts';
 
 /**
@@ -118,8 +118,19 @@ function openMenu(event: MouseEvent) {
 // doing so comes a moment later and would take the focus away from where an
 // action of the menu has just put it. So it is handed back here, at once, and
 // an action which moves the focus does so afterwards.
+//
+// A click elsewhere in the page closes the menu too, with the click itself
+// (app/src/components/v-menu.vue:481-486 in Directus 11.17.4), and by then
+// the press of the button has put the focus where it went: into another
+// input, say. There it stays. The focus is only handed back while it is still
+// in the menu, or nowhere, which is where a click on something that takes no
+// focus leaves it.
 function onMenu(active: boolean) {
-	if (!active) menuButton.value?.focus();
+	const button = menuButton.value;
+	if (active || !button) return;
+
+	const focused = button.ownerDocument.activeElement;
+	if (!focused || focused === button.ownerDocument.body || focused.closest('#menu-outlet')) button.focus();
 }
 
 function onKey(event: KeyboardEvent) {
@@ -247,7 +258,7 @@ function onKey(event: KeyboardEvent) {
 							:disabled="disabled"
 							:non-editable="nonEditable"
 							:direction="direction"
-							primary-key="+"
+							:primary-key="NEW_ITEM"
 							@update:model-value="emit('update', $event)"
 						/>
 					</div>

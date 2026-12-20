@@ -1,6 +1,8 @@
 import { defineDisplay } from '@directus/extensions-sdk';
 import DisplayComponent from './display.vue';
+import { ID } from './fields';
 import { useTexts } from './i18n';
+import { WORDS } from './required';
 import { displayForm } from './settings';
 import { shownOf, shownText } from './shown';
 import { english, plural, TEXTS } from './texts';
@@ -32,13 +34,12 @@ const options = ((context: { field?: { meta?: { options?: unknown } | null } | n
  * component, where the app's translations cannot be reached, so what it adds
  * to the values is English.
  *
- * Interfaces and displays are registered apart, so this id can be the id of
- * the interface, as the stock `boolean` interface and display share theirs.
- * It is stored in the schema of every project which uses the display: never
- * rename it.
+ * Interfaces and displays are registered apart, so the id (`ID` in fields.ts)
+ * can be the id of the interface, as the stock `boolean` interface and
+ * display share theirs.
  */
 export default defineDisplay({
-	id: 'inline-repeater',
+	id: ID,
 	name: 'Inline Repeater',
 	description: 'The rows of a repeater in layouts: the summary of each row, or how many there are',
 	icon: 'view_agenda',
@@ -47,9 +48,9 @@ export default defineDisplay({
 	handler: (value, options, context) =>
 		shownText(
 			shownOf(value, options, context?.interfaceOptions),
-			(place) => english('row', { number: String(place) }),
-			(count) => plural(TEXTS.items.text, count),
-			(rest) => english('more', { count: String(rest) }),
+			WORDS.row,
+			(count) => plural(TEXTS.display_items.text, count),
+			(rest) => english('display_more', { count: String(rest) }),
 		),
 	options,
 });
