@@ -19,8 +19,14 @@ const shown = (key: string, kind: string, options: object | null, display_option
 	meta: { interface: kind, special: ['cast-json'], display: 'inline-repeater', options, display_options },
 });
 
+// The choices of a sub-field, whose labels are not their values.
+const STATES = [
+	{ text: 'In Progress', value: 'doing' },
+	{ text: 'Finished', value: 'done' },
+];
+
 // The columns of the table, in this order.
-const COLUMNS = ['title', 'links', 'counted', 'own', 'stock', 'plain', 'unnamed', 'wrong', 'capped', 'long'];
+const COLUMNS = ['title', 'links', 'counted', 'own', 'stock', 'plain', 'unnamed', 'wrong', 'capped', 'long', 'tasks'];
 
 const LINKS = [
 	{ service: 'video', url: 'https://example.com/a' },
@@ -57,6 +63,27 @@ async function seed(api: Api) {
 			// Two summaries at most, and nothing of its own with five rows: three.
 			shown('capped', 'inline-repeater', LINK_OPTIONS, { limit: 2, format: '{{service}}' }),
 			shown('long', 'inline-repeater', LINK_OPTIONS, { format: '{{service}}' }),
+			// Sub-fields with displays of their own: a choice which is shown as its label, and a boolean.
+			shown('tasks', 'inline-repeater', {
+				fields: [
+					{
+						field: 'state',
+						name: 'state',
+						type: 'string',
+						meta: {
+							field: 'state',
+							type: 'string',
+							interface: 'select-dropdown',
+							options: { choices: STATES },
+							display: 'labels',
+							display_options: { choices: STATES },
+						},
+					},
+					{ field: 'done', name: 'done', type: 'boolean', meta: { field: 'done', type: 'boolean', interface: 'boolean', display: 'boolean' } },
+					sub('who'),
+				],
+				template: '{{state}} {{done}} {{who}}',
+			}),
 			// For the calendar layout, which draws the titles of its entries as plain text.
 			{ field: 'day', type: 'date', schema: {}, meta: { interface: 'datetime', hidden: true } },
 		],
@@ -71,7 +98,7 @@ async function seed(api: Api) {
 			bookmark: 'Calendar',
 			layout: 'calendar',
 			layout_options: {
-				calendar: { template: '{{title}}: {{links}} | {{counted}} | {{own}} | {{unnamed}} | {{capped}}', startDateField: 'day', viewInfo: { type: 'dayGridMonth', startDateStr: DAY } },
+				calendar: { template: '{{title}}: {{links}} | {{counted}} | {{own}} | {{unnamed}} | {{capped}} | {{tasks}}', startDateField: 'day', viewInfo: { type: 'dayGridMonth', startDateStr: DAY } },
 			},
 		})
 	).id;
@@ -88,10 +115,14 @@ async function seed(api: Api) {
 		wrong: { not: 'a list' },
 		capped: LINKS,
 		long: [...LINKS, { service: 'blog' }, { service: 'feed' }],
+		tasks: [
+			{ state: 'doing', done: false, who: 'Ada' },
+			{ state: 'done', done: true, who: 'Ben' },
+		],
 	});
 
-	await api.post(`/items/${COLLECTION}`, { title: 'One', day: DAY, links: LINKS.slice(0, 1), counted: LINKS.slice(0, 1), own: null, stock: null, plain: null, unnamed: null, wrong: null, capped: null, long: null });
-	await api.post(`/items/${COLLECTION}`, { title: 'None', day: DAY, links: [], counted: [], own: [], stock: [], plain: [], unnamed: [], wrong: [], capped: [], long: [] });
+	await api.post(`/items/${COLLECTION}`, { title: 'One', day: DAY, links: LINKS.slice(0, 1), counted: LINKS.slice(0, 1), own: null, stock: null, plain: null, unnamed: null, wrong: null, capped: null, long: null, tasks: null });
+	await api.post(`/items/${COLLECTION}`, { title: 'None', day: DAY, links: [], counted: [], own: [], stock: [], plain: [], unnamed: [], wrong: [], capped: [], long: [], tasks: [] });
 }
 
 test.beforeAll(async ({ api }) => {
@@ -160,7 +191,7 @@ test('the display shows the summaries of the rows in the table layout, or their 
 	expect(Math.abs((await part('.ird-more')).y - (await part('.ird-line')).y)).toBeLessThanOrEqual(1);
 
 	// No rows: the app's own sign for no value, for `null` and for an empty list alike.
-	for (const field of ['own', 'stock', 'plain', 'unnamed', 'wrong', 'capped', 'long']) await expect(cell(page, 'One', field).locator('.null')).toHaveCount(1);
+	for (const field of ['own', 'stock', 'plain', 'unnamed', 'wrong', 'capped', 'long', 'tasks']) await expect(cell(page, 'One', field).locator('.null')).toHaveCount(1);
 	for (const field of COLUMNS.slice(1)) {
 		await expect(cell(page, 'None', field).locator('.null')).toHaveCount(1);
 		await expect(cell(page, 'None', field).locator('.inline-repeater-display')).toHaveCount(0);
@@ -181,14 +212,52 @@ test('the display shows the summaries of the rows in the table layout, or their 
 	expect(await cell(page, 'One', 'counted').locator('.ird-line').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(false);
 });
 
+test('a summary is drawn with the displays of the sub-fields, as the header of a row in the form is', async ({ page }) => {
+	await page.goto(`/admin/content/${COLLECTION}`);
+	await expect(page.locator('table tbody tr.table-row')).toHaveCount(3);
+
+	const tasks = cell(page, 'Full', 'tasks').locator('.inline-repeater-display');
+	const rows = tasks.locator('.ird-line > .ird-row');
+
+	// One renderer for each row, in a line.
+	await expect(rows).toHaveCount(2);
+
+	// A choice is its label, drawn by the display the sub-field names, and not the value which is stored.
+	await expect(rows.nth(0).locator('.display-labels')).toHaveText('In Progress');
+	await expect(rows.nth(1).locator('.display-labels')).toHaveText('Finished');
+	await expect(tasks).not.toContainText('doing');
+
+	// A boolean is the icon of its display, and a sub-field without a display its value.
+	await expect(rows.nth(0).locator('.v-icon')).toHaveCount(1);
+	await expect(rows.nth(1).locator('.v-icon')).toHaveCount(1);
+	await expect(tasks).not.toContainText('true');
+	await expect(rows.nth(0)).toContainText('Ada');
+	await expect(rows.nth(1)).toContainText('Ben');
+
+	// The rows follow each other on one line: the second starts after the first, at the same height, and a cell
+	// with labels is no higher than one without.
+	const box = async (index: number) => (await rows.nth(index).locator('.display-labels').boundingBox())!;
+	expect((await box(1)).x).toBeGreaterThan((await box(0)).x + (await box(0)).width);
+	expect(Math.abs((await box(1)).y - (await box(0)).y)).toBeLessThanOrEqual(1);
+	expect((await cell(page, 'Full', 'tasks').boundingBox())!.height).toBe((await cell(page, 'None', 'tasks').boundingBox())!.height);
+
+	// The form draws the same: the header of the first row of the item.
+	await page.locator('table tbody tr.table-row').filter({ has: page.getByText('Full', { exact: true }) }).click();
+	const header = page.locator('main .field[data-field="tasks"] .ir-row').first().locator('.ir-summary');
+	await expect(header.locator('.display-labels')).toHaveText('In Progress');
+	await expect(header.locator('.v-icon')).toHaveCount(1);
+	await expect(header).toContainText('Ada');
+});
+
 test('the display as plain text is the same line, in the titles of the calendar layout', async ({ page }) => {
 	await page.goto(`/admin/content/${COLLECTION}?bookmark=${calendar}`);
 
-	// The calendar renders its template to a string, for which the app asks the display of each field for text.
+	// The calendar renders its template to a string, for which the app asks the display of each field for text. Text
+	// has no displays of sub-fields in it: the last field shows its values as they are stored.
 	const entry = page.locator('.fc-event', { hasText: 'Full' });
 	await expect(entry).toHaveCount(1);
 	await expect(entry).toHaveText(
-		'Full: video · https://example.com/a, photos · https://example.com/b, code · https://example.com/c | 3 Items | https://example.com/a, https://example.com/b, https://example.com/c | video, Row 2 | video, photos +1 more',
+		'Full: video · https://example.com/a, photos · https://example.com/b, code · https://example.com/c | 3 Items | https://example.com/a, https://example.com/b, https://example.com/c | video, Row 2 | video, photos +1 more | doing false Ada, done true Ben',
 	);
 });
 

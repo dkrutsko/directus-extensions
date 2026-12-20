@@ -21,7 +21,7 @@ A repeater interface for JSON fields in [Directus](https://directus.io) whose ro
 - **The same data and options as the stock Repeater.** A JSON array of objects, or `null`; `fields`, `template`, `addLabel`, `sort`, `limit` and `placeholder` with the stock meaning.
 - **Looks like Directus** in light, dark and custom themes, follows right-to-left languages, and does not animate for people who ask for less motion.
 - **A display for layouts.** In tables and other layouts a field shows the summaries of its first rows on one line and how many more there are, or the number of rows alone, from the same template as the form.
-- **Self-contained.** One app bundle of about 50 KB, with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
+- **Self-contained.** One app bundle of about 52 KB, with the interface and the display, which imports only `vue` and `@directus/extensions-sdk`.
 
 ![The same form in the dark theme](https://raw.githubusercontent.com/dkrutsko/directus-extensions/main/packages/inline-repeater/docs/images/form-dark.png)
 
@@ -163,13 +163,13 @@ To show the rows in the table, the cards and the other layouts, open the field i
 
 | Option | Key | Default | Description |
 |---|---|---|---|
-| Show | `show` | `rows` | "Row Summaries" (`rows`): the summaries of the first rows on one line, one after the other, then how many more rows there are. Where the column ends they are cut off with an ellipsis, and the number of the rest stays. "Number of Rows" (`count`): how many rows there are, in the app's words ("3 Items"). |
+| Show | `show` | `rows` | "Row Summaries" (`rows`): the summaries of the first rows on one line, one after the other, then how many more rows there are. A summary is the template with each value drawn by the display of its sub-field. Where the column ends they are cut off with an ellipsis, and the number of the rest stays. "Number of Rows" (`count`): how many rows there are, in the app's words ("3 Items"). |
 | Rows Shown | `limit` | 3 | How many summaries are shown. The rows after them are summed up as "+2 more". |
 | Display Template | `format` | the template of the interface | The summary of a row in layouts, where it should differ from the one in the form. It is the key the stock Formatted JSON value display stores its template under, so a field which changes from that display to this one keeps its template, and the other way round. |
 
 - A field without rows shows the app's sign for no value.
 - A row whose summary is empty is named by its place ("Row 2"). Where there is no template at all, because the field has no sub-fields, the rows are counted.
-- The values are shown as they are stored. The displays of the sub-fields, which the header of a row in the form draws, are not used here.
+- A summary is drawn as the header of a row in the form is: each value through the display of its sub-field, so a choice shows its label and a boolean its icon.
 
 ### Recipes
 
@@ -238,7 +238,7 @@ Refusing to save an item whose rows lack a required value relies on a part of th
 - All rows are in the page at once. There is no paging, which is fine for hundreds of closed rows and slow for hundreds of open ones.
 - The package ships no translations. The name and the description of the interface in the list of interfaces are English in every language; its other texts are the app's where the app has the same text, and English until the project translates them: see "Translations".
 - With **Starting Rows** set to open rows, a sub-field whose interface reports a value of its own as soon as it is drawn marks the item as edited when the item opens, where it otherwise would when its row is opened.
-- The display shows plain values, not the displays of the sub-fields, and has no list of the rows to open. Where the app asks it for text instead of drawing it, as the calendar layout does for its titles, "Row 2" and "3 Items" are English.
+- The display has no list of the rows to open. Where the app asks it for text instead of drawing it, as the calendar layout does for its titles, the values are as they are stored, without the displays of the sub-fields, and "Row 2", "3 Items" and "+2 more" are English.
 - A default value is typed as text. The settings do not check it against the interface of the sub-field, such as the choices of a dropdown.
 
 ## Development

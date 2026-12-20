@@ -59,7 +59,7 @@ describe('shownOf', () => {
 	});
 
 	it('is the summary of each row, made as the interface makes it', () => {
-		expect(shownOf(ROWS, {}, LINKS)).toEqual({ kind: 'rows', summaries: ['video · https://example.com/a', 'photos · https://example.com/b'], places: [1, 2], rest: 0 });
+		expect(shownOf(ROWS, {}, LINKS)).toEqual({ kind: 'rows', summaries: ['video · https://example.com/a', 'photos · https://example.com/b'], places: [1, 2], items: ROWS, rest: 0 });
 		expect(shownOf(ROWS, null, LINKS)).toEqual(shownOf(ROWS, {}, LINKS));
 	});
 
@@ -69,12 +69,19 @@ describe('shownOf', () => {
 
 	it('leaves a row without a summary to be named by its place, and leaves out what is no row', () => {
 		const shown = shownOf(['text', { service: 'video' }, {}, null, { url: 'x' }], { format: '{{service}}' }, LINKS);
-		expect(shown).toEqual({ kind: 'rows', summaries: ['video', null, null], places: [2, 3, 5], rest: 0 });
+		expect(shown).toEqual({ kind: 'rows', summaries: ['video', null, null], places: [2, 3, 5], items: [{ service: 'video' }, {}, { url: 'x' }], rest: 0 });
 	});
 
 	it('draws the default value of a sub-field where the row has no key, as the header of a row does', () => {
 		const fields = [{ ...field('kind'), schema: { default_value: 'draft' } }];
 		expect(shownOf([{}, { kind: 'final' }], {}, { fields })).toMatchObject({ summaries: ['draft', 'final'] });
+	});
+
+	it('hands on the rows it shows, each over the default values of its sub-fields, for the template renderer', () => {
+		const fields = [{ ...field('kind'), schema: { default_value: 'draft' } }, field('note')];
+		const shown = shownOf([{ note: 'x', extra: 1 }, 'text', { kind: 'final' }, { kind: 'late' }], { limit: 2 }, { fields });
+
+		expect(shown).toMatchObject({ items: [{ kind: 'draft', note: 'x', extra: 1 }, { kind: 'final' }], places: [1, 3], rest: 1 });
 	});
 
 	it('reads a template which the stock Formatted JSON value display left with the field, spaces and all', () => {
@@ -86,7 +93,7 @@ describe('shownOf', () => {
 	});
 
 	it('shows the first three rows and says how many there are after them', () => {
-		expect(shownOf(FIVE, {}, SERVICES)).toEqual({ kind: 'rows', summaries: ['a', 'b', 'c'], places: [1, 2, 3], rest: 2 });
+		expect(shownOf(FIVE, {}, SERVICES)).toEqual({ kind: 'rows', summaries: ['a', 'b', 'c'], places: [1, 2, 3], items: FIVE.slice(0, 3), rest: 2 });
 		expect(shownOf(FIVE.slice(0, 3), {}, SERVICES)).toMatchObject({ summaries: ['a', 'b', 'c'], rest: 0 });
 	});
 
@@ -99,7 +106,7 @@ describe('shownOf', () => {
 
 	it('counts only rows among the rest, as it shows only rows', () => {
 		const mixed = ['x', { service: 'a' }, null, { service: 'b' }, 7, { service: 'c' }, 'y'];
-		expect(shownOf(mixed, { limit: 2 }, SERVICES)).toEqual({ kind: 'rows', summaries: ['a', 'b'], places: [2, 4], rest: 1 });
+		expect(shownOf(mixed, { limit: 2 }, SERVICES)).toEqual({ kind: 'rows', summaries: ['a', 'b'], places: [2, 4], items: [{ service: 'a' }, { service: 'b' }], rest: 1 });
 	});
 
 	it('counts the rows when it is asked to', () => {

@@ -13,8 +13,8 @@
 // sub-fields and the template of a row are the field's: Directus hands a
 // display the options of the field's interface, so a field is configured
 // once, in its interface. They are the same keys under the stock Repeater.
-import { readFields, summaryText, templateOf } from './fields';
-import { isRow, readValue } from './rows';
+import { newRow, readFields, summaryText, templateOf } from './fields';
+import { isRow, readValue, type Row } from './rows';
 
 /** What the display shows: the summary of every row (`rows`), or the number of rows (`count`). */
 export type Show = 'rows' | 'count';
@@ -42,13 +42,16 @@ export function readShown(limit: unknown): number {
  * - `rows`: the summary of each of the first rows, in stored order, and how
  *   many rows there are after them (`rest`). A row without a summary has
  *   `null`, to be named by its place; an element which is no row is left out,
- *   and is not counted among the rest.
+ *   and is not counted among the rest. `items` are the same rows over the
+ *   default values of their sub-fields, which is what the header of a row in
+ *   the form is drawn from, for a caller which draws the summaries with the
+ *   displays of the sub-fields instead of as text.
  * - `count`: the number of elements of the list.
  * - `other`: the value is not a list, and is shown as the text it is.
  */
 export type Shown =
 	| { kind: 'none' }
-	| { kind: 'rows'; summaries: (string | null)[]; places: number[]; rest: number }
+	| { kind: 'rows'; summaries: (string | null)[]; places: number[]; items: Row[]; rest: number }
 	| { kind: 'count'; count: number }
 	| { kind: 'other'; text: string };
 
@@ -79,6 +82,8 @@ export function shownOf(value: unknown, own: unknown, inherited: unknown): Shown
 	const limit = readShown(isRow(own) ? own['limit'] : null);
 	const summaries: (string | null)[] = [];
 	const places: number[] = [];
+	const items: Row[] = [];
+	const defaults = newRow(fields);
 	let rest = 0;
 
 	// A table draws this in every row: only the rows which are shown get a summary, however many the value holds.
@@ -88,12 +93,13 @@ export function shownOf(value: unknown, own: unknown, inherited: unknown): Shown
 		if (summaries.length < limit) {
 			summaries.push(summaryText(template, item, fields) || null);
 			places.push(index + 1);
+			items.push({ ...defaults, ...item });
 		} else {
 			rest++;
 		}
 	});
 
-	return summaries.length > 0 ? { kind: 'rows', summaries, places, rest } : { kind: 'count', count: reading.items.length };
+	return summaries.length > 0 ? { kind: 'rows', summaries, places, items, rest } : { kind: 'count', count: reading.items.length };
 }
 
 /** What stands between two summaries. */
