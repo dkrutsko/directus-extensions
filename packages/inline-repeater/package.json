@@ -1,7 +1,7 @@
 {
   "name": "directus-extension-inline-repeater",
   "description": "Inline Repeater interface and display for Directus: a list of rows in a JSON field, each edited in place in the item form, stored exactly as the stock Repeater stores it",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "author": {
     "name": "David Krutsko",

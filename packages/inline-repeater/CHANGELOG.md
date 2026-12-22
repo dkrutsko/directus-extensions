@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- First release published by the manual Publish workflow through npm trusted publishing, which validates the trusted publisher configuration. No functional changes.
+
 ## 1.0.0
 
 - Initial release. The **Inline Repeater** interface (`inline-repeater`) for `json` fields: the stock Repeater with its rows edited in place. A row opens where it is, like an accordion, and shows the stock form of its sub-fields, so several rows can be open at once and nothing opens in a drawer.
