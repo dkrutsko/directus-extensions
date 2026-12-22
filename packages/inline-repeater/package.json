@@ -1,0 +1,85 @@
+{
+  "name": "directus-extension-inline-repeater",
+  "description": "Inline Repeater interface and display for Directus: a list of rows in a JSON field, each edited in place in the item form, stored exactly as the stock Repeater stores it",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": {
+    "name": "David Krutsko",
+    "email": "dave@krutsko.net",
+    "url": "https://krutsko.net"
+  },
+  "homepage": "https://github.com/dkrutsko/directus-extensions/tree/main/packages/inline-repeater#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dkrutsko/directus-extensions.git",
+    "directory": "packages/inline-repeater"
+  },
+  "bugs": {
+    "url": "https://github.com/dkrutsko/directus-extensions/issues"
+  },
+  "icon": "view_agenda",
+  "keywords": [
+    "directus",
+    "directus-extension",
+    "directus-extension-bundle",
+    "repeater",
+    "inline",
+    "list",
+    "json",
+    "accordion",
+    "interface",
+    "display"
+  ],
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "directus:extension": {
+    "type": "bundle",
+    "path": {
+      "app": "dist/app.js",
+      "api": "dist/api.js"
+    },
+    "entries": [
+      {
+        "type": "interface",
+        "name": "inline-repeater-interface",
+        "source": "src/interface.ts"
+      },
+      {
+        "type": "display",
+        "name": "inline-repeater-display",
+        "source": "src/display.ts"
+      }
+    ],
+    "host": "^11.15.0",
+    "partial": false
+  },
+  "scripts": {
+    "build": "directus-extension build",
+    "dev": "directus-extension build -w --no-minify",
+    "link": "directus-extension link",
+    "validate": "directus-extension validate",
+    "check": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "prepublishOnly": "npm run check && npm run build && npm test && npm run validate"
+  },
+  "engines": {
+    "node": ">= 22.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
+  },
+  "devDependencies": {
+    "@directus/extensions-sdk": "17.1.4",
+    "@directus/format-title": "12.1.2",
+    "@directus/tsconfig": "^4.0",
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "vitest": "3.2.4",
+    "vue": "^3.5.24",
+    "vue-tsc": "^3.2"
+  }
+}

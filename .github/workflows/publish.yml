@@ -16,6 +16,7 @@ on:
         options:
           # packages:start (the lines up to packages:end are written by `npm run sync`)
           - color-picker
+          - inline-repeater
           - json-relations
           - json-table
           - list-m2a-viewable
